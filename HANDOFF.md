@@ -337,6 +337,7 @@ npm run tauri build
 - 2026-11-13 提交 `a7bee98` 才首次納入自動填入相關檔案（先前一直是未追蹤或未提交）。`src-tauri/gen/android/app/src/main/assets/argovault-af.html` 是 `syncAutofillAsset` 每次建置從 `src/index.html` 複製的產物，已列入 `.gitignore` 並停止追蹤（`c8edaed`）。  
 - 根目錄的舊備份 `index.html.before-patch` 已移除（`a67124c`）。  
 - 提交前檢查：`git ls-files | grep -E '\.(bin|jks|keystore|apk|dmg|sha256)$'` 不應有輸出。  
+- 發佈：標籤為版本號本身（附註標籤，訊息 `ArgoVault <版本>`），Release 標題同訊息。Ubuntu 主機的 `gh` 裝在 `~/.local/bin`（2026-12-04 安裝並登入），以 `gh release create <版本> <附件…> --verify-tag --title … --notes-file …` 建立；附件沿用檔名 `app-universal-release-aligned-debugSigned.apk` 與 `ArgoVault_<版本>_amd64.deb`。  
 
 ## 12. 交接時附上的檔案與快照指令
 
@@ -391,7 +392,7 @@ tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.h
 
 - 2026-12-04：Android 以生物辨識為預設解鎖方式（解鎖頁於啟動與回到前景時自動跳出驗證，主碼對話框亦同，見 6.4）；自動填入改為就地模式（透明驗證畫面，單筆符合直接填入，見 6.5）；記住上次使用的設定檔（`cfg.last`，見 4.2）。同日實機通過 8.2 第 8 至 12 項（原生 App 與外觀目視除外）。
 
-- 2026-12-04：版本改為 0.3.3（Android 版本碼 3003），於 Ubuntu 主機建置 arm64-v8a APK（SHA-256 `3bcdc83afd0ebef4d74c349ecd7fca862438ef47c05a410032d4233ef96348f3`，uber-apk-signer 1.3.0 簽署，憑證與 GitHub 0.3.2 APK 比對一致；內容與實機測試的建置只差版本號，未再安裝實測）與 amd64 `.deb`（SHA-256 `47a63d5fd8e1356226331bf25000122e0e5ee3af63dd2beb9972fd5bdba9e056`，相依 `libwebkit2gtk-4.1-0`、`libgtk-3-0`；以 `xvfb-run` 確認可啟動並建立資料目錄，未做介面實測）。未附 macOS 與 Windows 安裝檔。  
+- 2026-12-04：版本改為 0.3.3（Android 版本碼 3003），於 Ubuntu 主機建置 arm64-v8a APK（SHA-256 `3bcdc83afd0ebef4d74c349ecd7fca862438ef47c05a410032d4233ef96348f3`，uber-apk-signer 1.3.0 簽署，憑證與 GitHub 0.3.2 APK 比對一致；內容與實機測試的建置只差版本號，未再安裝實測）與 amd64 `.deb`（SHA-256 `47a63d5fd8e1356226331bf25000122e0e5ee3af63dd2beb9972fd5bdba9e056`，相依 `libwebkit2gtk-4.1-0`、`libgtk-3-0`；以 `xvfb-run` 確認可啟動並建立資料目錄，未做介面實測）。未附 macOS 與 Windows 安裝檔。已公開發佈 [GitHub Release 0.3.3](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.3)（標籤 `0.3.3` 指向 `83b4fca`），發佈後下載兩個附件核對雜湊一致。  
 
 ## 參考資料
 
