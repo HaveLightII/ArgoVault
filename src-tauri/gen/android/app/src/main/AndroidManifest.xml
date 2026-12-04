@@ -46,6 +46,7 @@
         </intent-filter>
         <meta-data android:name="android.autofill" android:resource="@xml/autofill_service" />
     </service>
-    <activity android:name=".AutofillAuthActivity" android:exported="false" android:theme="@style/Theme.AppCompat.DayNight.NoActionBar" android:windowSoftInputMode="adjustResize" />
+    <!-- configChanges：旋轉等變更不重建畫面，避免生物辨識進行中頁面被重新載入 -->
+    <activity android:name=".AutofillAuthActivity" android:exported="false" android:theme="@style/Theme.pypasswords.Autofill" android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode" android:windowSoftInputMode="adjustResize" />
 </application>
 </manifest>

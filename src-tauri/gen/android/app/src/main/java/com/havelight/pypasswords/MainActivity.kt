@@ -88,7 +88,8 @@ class MainActivity : TauriActivity() {
       WebViewCompat.addWebMessageListener(webView, "WebsiteSave", origins) { _, message, _, mainFrame, channel ->
         if (mainFrame) {
           when (message.data) {
-            "ready" -> { saveChannel = channel; signalSave() }
+            // idle：沒有待儲存的登入資料，頁面此時才可自動跳出生物辨識解鎖。
+            "ready" -> { saveChannel = channel; if (saveTicket == null) channel.postMessage("idle") else signalSave() }
             "claim" -> if (channel === saveChannel) deliverSave()
             saveTicket -> clearSave()
           }

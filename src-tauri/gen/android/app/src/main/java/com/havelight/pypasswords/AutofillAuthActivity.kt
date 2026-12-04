@@ -1,6 +1,8 @@
 package com.havelight.pypasswords
 
 import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.util.Base64
@@ -29,6 +31,7 @@ import java.io.File
 @RequiresApi(Build.VERSION_CODES.O)
 class AutofillAuthActivity : AppCompatActivity() {
   private lateinit var web: WebView
+  private lateinit var root: FrameLayout
   private var passId: AutofillId? = null
   private var userId: AutofillId? = null
 
@@ -54,7 +57,10 @@ class AutofillAuthActivity : AppCompatActivity() {
       .put("cert", intent.getStringExtra("cert") ?: "")
       .put("label", intent.getStringExtra("label") ?: "")
 
+    // 視窗（Theme.pypasswords.Autofill）與 WebView 皆透明：就地模式只在原畫面上顯示生物辨識、進度與選單，
+    // 需要完整畫面時由頁面呼叫 PwAF.opaque()。
     web = WebView(this)
+    web.setBackgroundColor(Color.TRANSPARENT)
     val s = web.settings
     s.javaScriptEnabled = true
     s.domStorageEnabled = true
@@ -73,7 +79,7 @@ class AutofillAuthActivity : AppCompatActivity() {
     web.addJavascriptInterface(PwAF(this, req.toString()), "PwAF")
     web.addJavascriptInterface(PwBio(this, web), "PwBio")
 
-    val root = FrameLayout(this)
+    root = FrameLayout(this)
     root.addView(web, FrameLayout.LayoutParams(-1, -1))
     setContentView(root)
     ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
@@ -90,6 +96,12 @@ class AutofillAuthActivity : AppCompatActivity() {
   fun cancelFlow() {
     setResult(RESULT_CANCELED)
     finish()
+  }
+
+  // 完整畫面：系統列內縮的區域不在 WebView 內，補上與頁面相同的底色（index.html 的 --bg）。
+  fun opaque() {
+    val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    if (::root.isInitialized) root.setBackgroundColor(Color.parseColor(if (night) "#0E141A" else "#E8ECEF"))
   }
 
   fun deliver(user: String, pass: String) {
@@ -161,5 +173,10 @@ class PwAF(private val act: AutofillAuthActivity, private val reqJson: String) {
   @JavascriptInterface
   fun cancel() {
     act.runOnUiThread { act.cancelFlow() }
+  }
+
+  @JavascriptInterface
+  fun opaque() {
+    act.runOnUiThread { act.opaque() }
   }
 }

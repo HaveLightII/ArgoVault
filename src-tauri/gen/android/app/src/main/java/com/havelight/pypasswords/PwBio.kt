@@ -64,6 +64,11 @@ class PwBio(private val activity: FragmentActivity, private val webView: WebView
     onOk: (Cipher) -> Unit,
     onFail: (String, String) -> Unit
   ) {
+    // 畫面已進背景時 BiometricPrompt.authenticate 只記錄錯誤、不回呼，頁面會一直等待；在此直接回報取消。
+    if (activity.supportFragmentManager.isStateSaved) {
+      onFail("cancel", BiometricPrompt.ERROR_CANCELED.toString())
+      return
+    }
     val cb = object : BiometricPrompt.AuthenticationCallback() {
       override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
         val c = result.cryptoObject?.cipher

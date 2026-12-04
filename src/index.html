@@ -111,9 +111,15 @@ input,textarea,select,.hash{-webkit-user-select:text;user-select:text}
 body.af #bGen,body.af #bSet,body.af #bLock,body.af .tabs,body.af #bImpG,body.af #bDelG{display:none!important}
 .afit{display:block;text-align:left;margin:8px 0;padding:12px 14px}
 .afit small{display:block;color:var(--mu);font-size:12.5px;margin-top:2px;font-weight:400}
+body.afq{background:none}
+body.afq .top,body.afq #gate{display:none!important}
+body.afq #busy{background:none}
+body.afq #afp{align-self:center;margin:0;padding:20px;border-radius:16px;background:var(--bg);box-shadow:0 18px 50px -12px #000a;max-height:calc(100dvh - 80px);overflow:auto}
+body.afq #afp h1{font-size:22px}
 </style>
 </head>
 <body>
+<script>if(window.PwAF){document.body.className="af afq";addEventListener("error",()=>{document.body.classList.remove("afq");try{PwAF.opaque()}catch(e){}})}</script>
 <header class="top">
  <div class="brand"><b>ArgoVault</b><span class="chip" id="prof" data-nt hidden></span></div>
  <div class="acts"><button class="btn" id="bGen">生成密碼</button><button class="btn" id="bSet">設定</button><button class="btn pri" id="bLock" hidden>鎖定</button></div>
@@ -400,7 +406,7 @@ const WEAK=new Set(["password","123456","12345678","qwerty","111111","123456789"
 let S=null,idle,revT,edT,hidT,clipTimer=null,pend=null;
 
 /* ---------- 設定 ---------- */
-const DEF={lang:"",fmt:"PWV3",auto:false,weak:true,secure:false,pin:null,idle:5,bg:60,rev:30,len:20,clip:true,reauth:true,afUser:"accountName"};
+const DEF={lang:"",fmt:"PWV3",auto:false,weak:true,secure:false,pin:null,idle:5,bg:60,rev:30,len:20,clip:true,reauth:true,afUser:"accountName",last:""};
 let cfg={...DEF};
 const FMTID={PWV3:"PWV3",PWV2:"PWV2",FERNET:"PWV1"};
 function cfgClean(){
@@ -410,6 +416,7 @@ function cfgClean(){
  cfg.auto=!!cfg.auto;cfg.weak=cfg.weak!==false;cfg.secure=!!cfg.secure;cfg.clip=cfg.clip!==false;cfg.reauth=cfg.reauth!==false;cfg.afUser=pick(cfg.afUser,["accountName","linkedAccount"],"accountName");
  cfg.idle=pick(+cfg.idle,[1,3,5,10,30],5);cfg.bg=pick(+cfg.bg,[30,60,300,900],60);cfg.rev=pick(+cfg.rev,[15,30,60],30);
  cfg.len=Math.min(64,Math.max(12,Math.round(+cfg.len)||20));
+ cfg.last=typeof cfg.last==="string"?cfg.last:"";
  const p=cfg.pin;cfg.pin=p&&typeof p.s==="string"&&typeof p.h==="string"&&Number.isInteger(p.i)?p:null;
 }
 async function cfgLoad(){
@@ -438,6 +445,8 @@ async function cfgSave(){
   else localStorage.setItem(SETKEY,json);
  }catch(e){toast(t("設定儲存失敗：{m}",{m:e.message||e}),1)}
 }
+/* 記住上次解鎖的設定檔：解鎖頁預先選取它，預設的生物辨識驗證與就地自動填入也以它為對象 */
+const cfgLast=n=>{if(cfg.last!==n){cfg.last=n;cfgSave()}};
 
 /* ---------- 多語系 ---------- */
 const autoLang=()=>/^zh/i.test(navigator.language||"")?"zh":"en";
@@ -485,6 +494,7 @@ const EN={
 "開啟系統設定":"Open system settings",
 "填入的帳號欄位":"Field used as the username",
 "啟用後，請在 Chrome 設定的「自動填入服務」選「使用其他服務自動填入」。紀錄需填寫「網站網址」才會自動比對；每次填入都要先解鎖。":"After enabling, choose \"Autofill using another service\" under Autofill services in Chrome settings. A record needs a Website URL to be matched automatically; every fill requires unlocking first.",
+"上次使用的設定檔若已啟用生物辨識解鎖，會直接在原畫面驗證，恰有一筆符合的紀錄時直接填入。":"If the last used profile has biometric unlock enabled, it is verified right on the current screen, and a single matching record is filled in directly.",
 "自動填入模式為唯讀":"Autofill mode is read-only",
 "生物辨識解鎖":"Biometric unlock",
 "分享至其他裝置":"Share to another device",
@@ -713,6 +723,7 @@ async function saveFile(name,data){
 /* 回傳實際儲存的檔名（取消為 false）；Android 的 content URI 不一定帶檔名，認不出時回傳預設名稱 */
  if(!tauriApi){download(name,data);await new Promise(r=>setTimeout(r,400));return name}
  const bytes=typeof data==="string"?enc.encode(data):data;
+ bioHold=true;
  const target=await tauriApi.dialog.save({defaultPath:name});
  if(!target)return false;
  await tauriApi.fs.writeFile(target,bytes);
@@ -797,14 +808,15 @@ function ask(reason,bio){return new Promise(res=>{
   const r=await bioCall("unlock",nm,t("生物辨識驗證"),t("改用主碼"));
   if(!d.open)return;
   if(r.code==="ok"){askBio=true;return done(unb64(r.data))}
-  if(r.code==="cancel")return;
+  if(r.code==="cancel")return i.focus();
   if(r.code==="invalidated"||r.code==="missing"){bioRemove(nm);refreshBio();ab.hidden=true;ae.textContent=t("生物辨識資料已變更或已失效，請以主碼解鎖後重新啟用");ae.hidden=false;return}
   ae.textContent=t(r.code==="lockout"?"嘗試次數過多，生物辨識已暫時鎖定，請改用主碼":"生物辨識失敗：{c}",{c:r.data||r.code});ae.hidden=false;
  };
  $("#aOk").onclick=()=>{if(!i.value)return;const b=enc.encode(i.value);i.value="";done(b)};
  $("#aNo").onclick=()=>done(null);
  i.onkeydown=e=>{if(isEnter(e)){e.preventDefault();$("#aOk").click()}};
- d.onclose=()=>{if(!d.open)res(null)};d.showModal();i.focus();
+ d.onclose=()=>{if(!d.open)res(null)};d.showModal();
+ if(!ab.hidden&&bioFirst()){ab.focus();ab.click()}else i.focus();
 })}
 async function authOpen(reason,soft){
  if(soft&&!cfg.reauth&&S&&S.ses){
@@ -830,9 +842,9 @@ async function commit(o,recs){await storePut(S.profile,await seal(o.fmt,o.salt,o
 
 /* ---------- 畫面 ---------- */
 function refreshGate(){
- const p=profiles(),cur=$("#uSel").value;
+ const p=profiles(),cur=[cfg.last,$("#uSel").value].find(n=>p.includes(n));
  $("#uSel").innerHTML=p.map(n=>`<option>${esc(n)}</option>`).join("");
- if(p.includes(cur))$("#uSel").value=cur;
+ if(cur)$("#uSel").value=cur;
  tab(p.length?"U":"C");
 }
 function tab(k){document.querySelectorAll(".tabs button").forEach(b=>b.classList.toggle("on",b.dataset.t===k));$("#pU").hidden=k!=="U";$("#pC").hidden=k!=="C";refreshBio()}
@@ -927,6 +939,8 @@ const bioCall=(fn,...a)=>new Promise(res=>{const id=String(++bioSeq);bioCbs[id]=
 const bioStatus=()=>{try{return bioApi?String(bioApi.status()):"none"}catch{return"none"}};
 const bioHas=n=>{try{return !!bioApi&&!!n&&!!bioApi.has(n)}catch{return false}};
 const bioRemove=n=>{try{if(bioApi&&n)bioApi.remove(n)}catch{}};
+/* Android：已啟用生物辨識的設定檔以它為預設驗證方式，不必先點按鈕（桌面版維持手動） */
+const bioFirst=()=>!!bioApi&&!bioApi.desktop&&bioStatus()==="ok";
 function refreshBio(){
  const sel=$("#uSel").value;
  $("#bBio").hidden=!(bioApi&&sel&&!$("#pU").hidden&&bioHas(sel));
@@ -959,6 +973,8 @@ function siteControls(busy){
  $("#siteBio").hidden=!bioHas($("#siteProfile").value);
 }
 function receiveSiteSave(message){
+ /* idle：原生端確認沒有待儲存的登入資料，此時才可自動跳出生物辨識，避免蓋住儲存對話框 */
+ if(message.data==="idle"){bioAuto();return}
  if(message.data==="pending"){if(!document.hidden)siteChannel.postMessage("claim");return}
  presentSiteSave(JSON.parse(message.data));
 }
@@ -1073,9 +1089,22 @@ const afMatch=r=>{
  return !!h&&(q===h||q.endsWith("."+h));
 };
 let afRecs=[],afAll=false,afShown=[],afTimer=null;
+/* 就地模式（body.afq，由 <body> 開頭的 script 在 window.PwAF 存在時設定）：視窗與頁面透明，只在原畫面上顯示生物辨識、進度與選單；需要主碼或發生錯誤時以 afShow() 還原完整畫面 */
+const afInline=()=>document.body.classList.contains("afq");
+function afShow(){
+ if(!afInline())return;
+ document.body.classList.remove("afq");
+ try{afApi.opaque()}catch{}
+ $("#uPw").focus();
+}
+const afForged=()=>!afReq.domain&&afRecs.some(r=>afApps(r).length&&!afMatch(r));
+function afFill(r){
+ try{afApi.fill(String(r[cfg.afUser]||r.accountName||""),String(r.password||""));return true}
+ catch(err){toast(t("填入失敗：{m}",{m:err.message||err}),1);return false}
+}
 function afDraw(){
  const src=afReq.domain||(afReq.label?t("{label}（{pkg}）",afReq):afReq.pkg)||"";
- const forged=!afReq.domain&&afRecs.some(r=>afApps(r).length&&!afMatch(r));
+ const forged=afForged();
  $("#afSrc").textContent=src?t("請求來源：{s}",{s:src}):t("無法取得請求來源");
  afShown=afRecs.filter(r=>afAll||afMatch(r));
  $("#afUl").innerHTML=afShown.map((r,i)=>`<li><button class="btn full afit" data-i="${i}" type="button">${esc(r.accountName||t("（未命名）"))}<small>${esc(r.linkedAccount||r.name||afHost(r.url)||"")}</small></button></li>`).join("");
@@ -1086,23 +1115,28 @@ function afDraw(){
 }
 function afList(o){
  afRecs=o.recs.slice();afAll=false;
+ if(document.hidden){afRecs=[];afApi.cancel();return}
+ /* 就地模式且恰有一筆符合：直接填入，不顯示清單；簽章不符時一律顯示清單與警告 */
+ const hit=afInline()&&!afForged()?afRecs.filter(afMatch):[];
+ if(hit.length===1&&afFill(hit[0])){afRecs=[];return}
  $("#gate").hidden=true;$("#afp").hidden=false;afDraw();
  clearTimeout(afTimer);afTimer=setTimeout(()=>{afRecs=[];afApi.cancel()},90000);
 }
 $("#afUl").addEventListener("click",e=>{
  const b=e.target.closest("[data-i]");if(!b)return;
- const r=afShown[+b.dataset.i];if(!r)return;
- const u=String(r[cfg.afUser]||r.accountName||"");
- try{afApi.fill(u,String(r.password||""))}catch(err){toast(t("填入失敗：{m}",{m:err.message||err}),1)}
+ const r=afShown[+b.dataset.i];if(r)afFill(r);
 });
 $("#afAll").onclick=()=>{afAll=!afAll;afDraw()};
 $("#afNo").onclick=()=>{afRecs=[];afApi.cancel()};
+/* 就地模式：等待驗證或顯示選單時，點卡片以外的空白處即取消（透明畫面必須隨時有出口） */
+document.addEventListener("click",e=>{if(afInline()&&(bioBusy||!$("#afp").hidden)&&e.target.matches("html,body,main")){afRecs=[];afApi.cancel()}});
 document.addEventListener("visibilitychange",()=>{if(afApi&&document.hidden&&!$("#afp").hidden){afRecs=[];afApi.cancel()}});
 const afSupported=()=>{try{return !!bioApi&&typeof bioApi.afEnabled!=="undefined"}catch{return false}};
 const afOn=()=>{try{return !!bioApi.afEnabled()}catch{return false}};
 async function doUnlock(name,pw,fromBio){
  try{
   const raw=storeGet(name),o=await work(t("解鎖中…"),()=>openVault(raw,pw));
+  if(!o)afShow();
   if(!o&&fromBio){bioRemove(name);refreshBio();toast("生物辨識解鎖已停用（主碼可能已變更），請以主碼解鎖後重新啟用",1)}
   if(o){
    if(afApi){afList(o);return}
@@ -1117,7 +1151,7 @@ async function doUnlock(name,pw,fromBio){
     });
     if(ok)note=t("已自動轉換為 {f}",{f:FMTID[to]});
    }
-   S={profile:name,meta:metaOf(o.recs),sel:null,mode:"view",rev:null,ed:null,multi:null,ses:cfg.reauth?null:ses};drop(o);enter();
+   S={profile:name,meta:metaOf(o.recs),sel:null,mode:"view",rev:null,ed:null,multi:null,ses:cfg.reauth?null:ses};drop(o);enter();cfgLast(name);
    if(note)toast(note);
   }
  }finally{pw.fill(0)}
@@ -1127,16 +1161,33 @@ $("#bUnlock").onclick=()=>{
  const pw=enc.encode($("#uPw").value);$("#uPw").value="";if(!pw.length)return;
  return doUnlock(name,pw,false);
 };
-$("#bBio").onclick=async()=>{
- const name=$("#uSel").value;if(!name||!bioHas(name))return refreshBio();
- if(bioStatus()!=="ok")return toast(BIO_MSG,1);
+let bioBusy=false,bioAt=0,bioHold=false;
+async function bioUnlock(){
+ const name=$("#uSel").value;
+ if(bioBusy)return;
+ if(!name||!bioHas(name)){afShow();return refreshBio()}
+ if(bioStatus()!=="ok"){afShow();return toast(BIO_MSG,1)}
+ bioBusy=true;
  const r=await bioCall("unlock",name,t("生物辨識解鎖"),t("改用主碼"));
+ bioBusy=false;bioAt=Date.now();
  if(r.code==="ok")return doUnlock(name,unb64(r.data),true);
+ /* 就地自動填入：使用者自行關閉驗證視窗（返回鍵或點選外側，BiometricPrompt.ERROR_USER_CANCELED＝10）或已切到背景即結束；按「改用主碼」或其他失敗才顯示完整畫面 */
+ if(r.code==="cancel"&&afInline()&&(r.data==="10"||document.hidden)){afApi.cancel();return}
+ afShow();
  if(r.code==="cancel")return;
  if(r.code==="invalidated"||r.code==="missing"){bioRemove(name);refreshBio();return toast("生物辨識資料已變更或已失效，請以主碼解鎖後重新啟用",1)}
  if(r.code==="lockout")return toast("嘗試次數過多，生物辨識已暫時鎖定，請改用主碼",1);
  toast(t("生物辨識失敗：{c}",{c:r.data||r.code}),1);
-};
+}
+/* 解鎖頁選定的設定檔已啟用生物辨識時直接跳出驗證：App 啟動、回到前景、自動填入畫面開啟時呼叫；手動鎖定後不跳。
+   bioHold：剛由本頁開啟系統檔案對話框，回來時略過一次；bioAt：驗證視窗剛關閉時不重跳 */
+function bioAuto(){
+ const hold=bioHold;bioHold=false;
+ if(hold||!bioFirst()||S||bioBusy||Date.now()-bioAt<1500||document.hidden||$("#gate").hidden||$("#pU").hidden||!$("#busy").hidden||document.querySelector("dialog[open]")||!bioHas($("#uSel").value))return false;
+ bioUnlock();return true;
+}
+$("#bBio").onclick=bioUnlock;
+["#fImp","#fCsv"].forEach(q=>$(q).addEventListener("click",()=>{bioHold=true}));
 $("#uSel").addEventListener("change",refreshBio);
 $("#bBioOn").onclick=async()=>{
  $(".more").open=false;if(!S||!bioApi)return;
@@ -1163,7 +1214,7 @@ $("#bCreate").onclick=async()=>{
  const pw=enc.encode(p1),fmt=$("#cFmt").value,salt=rb(16);["#cPw","#cPw2"].forEach(s=>$(s).value="");
  try{
   const ok=await work(t("建立中…"),async()=>{const k=await derive(fmt,pw,salt);await storePut(name,await seal(fmt,salt,k,[]));return true});
-  if(ok){bioRemove(name);$("#cName").value="";S={profile:name,meta:[],sel:null,mode:"view",rev:null,ed:null,multi:null};enter();toast("設定檔已建立")}
+  if(ok){bioRemove(name);$("#cName").value="";S={profile:name,meta:[],sel:null,mode:"view",rev:null,ed:null,multi:null};enter();cfgLast(name);toast("設定檔已建立")}
  }finally{pw.fill(0)}
 };
 $("#q").oninput=renderList;
@@ -1484,7 +1535,7 @@ function renderSet(){
    ${afSupported()?`<h4>${t("自動填入")}</h4>
   <div class="pinrow"><span>${t(afOn()?"目前狀態：已啟用":"目前狀態：未啟用")}</span><span class="sp"></span><button class="btn mini" id="bAfSet" type="button">${t("開啟系統設定")}</button></div>
   <label for="sAfUser">${t("填入的帳號欄位")}</label><select id="sAfUser">${opt("accountName",t("帳號名稱"),cfg.afUser)}${opt("linkedAccount",t("連結帳戶"),cfg.afUser)}</select>
-  <p class="hint">${t("啟用後，請在 Chrome 設定的「自動填入服務」選「使用其他服務自動填入」。紀錄需填寫「網站網址」才會自動比對；每次填入都要先解鎖。")} ${t("提交網站登入表單後，也可透過系統提示將密碼儲存到設定檔。")}</p>`:""}
+  <p class="hint">${t("啟用後，請在 Chrome 設定的「自動填入服務」選「使用其他服務自動填入」。紀錄需填寫「網站網址」才會自動比對；每次填入都要先解鎖。")} ${t("上次使用的設定檔若已啟用生物辨識解鎖，會直接在原畫面驗證，恰有一筆符合的紀錄時直接填入。")} ${t("提交網站登入表單後，也可透過系統提示將密碼儲存到設定檔。")}</p>`:""}
   <div class="fa"><button class="btn dg" id="sReset" type="button">${t("還原預設值")}</button><span class="sp"></span><button class="btn pri" id="sClose" type="button">${t("完成")}</button></div>`;
 }
 $("#dlgSet").addEventListener("click",async e=>{
@@ -1534,7 +1585,7 @@ $("#dlgSet").addEventListener("click",async e=>{
  else if(id==="sReset"){
   if(cfg.pin&&!await pinGate(t("輸入目前的 PIN")))return;
   if(!await askYesNo(t("還原預設值會一併移除 PIN，仍要繼續嗎？")))return;
-  const lang=cfg.lang;cfg={...DEF,lang};if(S)S.ses=null;await cfgSave();$("#cFmt").value=cfg.fmt;renderSet();toast("已還原預設值");
+  const{lang,last}=cfg;cfg={...DEF,lang,last};if(S)S.ses=null;await cfgSave();$("#cFmt").value=cfg.fmt;renderSet();toast("已還原預設值");
  }
 });
 
@@ -1555,10 +1606,9 @@ window.__pwBack=()=>{
 };
 
 /* ---------- 啟動 ---------- */
-addEventListener("error",e=>toast(t("錯誤：{m}",{m:e.message||e}),1));
-addEventListener("unhandledrejection",e=>toast(t("錯誤：{m}",{m:(e.reason&&e.reason.message)||e.reason}),1));
+addEventListener("error",e=>{afShow();toast(t("錯誤：{m}",{m:e.message||e}),1)});
+addEventListener("unhandledrejection",e=>{afShow();toast(t("錯誤：{m}",{m:(e.reason&&e.reason.message)||e.reason}),1)});
 trDom();
-if(afApi)document.body.classList.add("af");
 if(tauriApi||afApi){$("#uSel").innerHTML="<option>"+t("載入設定檔中…")+"</option>";$("#bUnlock").disabled=true}
 Promise.all([cfgLoad(),bioInit(),storeInit().catch(e=>toast(t("讀取資料庫失敗：{m}",{m:e.message||e}),1))]).then(async()=>{
  $("#cFmt").value=cfg.fmt;
@@ -1579,8 +1629,16 @@ Promise.all([cfgLoad(),bioInit(),storeInit().catch(e=>toast(t("讀取資料庫�
   siteChannel.onmessage=receiveSiteSave;
   document.addEventListener("visibilitychange",()=>{if(!document.hidden)siteChannel.postMessage("ready")});
   siteChannel.postMessage("ready");
+ }else if(!afApi){
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden)bioAuto()});
+  bioAuto();
  }
-  if(afApi&&!profiles().length){toast("尚無設定檔，請先建立",1);setTimeout(()=>afApi.cancel(),1800)}
+ if(afApi){
+  const go=()=>{if(!bioAuto())afShow()};
+  if(!profiles().length){afShow();toast("尚無設定檔，請先建立",1);setTimeout(()=>afApi.cancel(),1800)}
+  else if(document.hidden)document.addEventListener("visibilitychange",go,{once:true});
+  else go();
+ }
  console.log("[PW] storeInit 完成："+vaultCache.size+" 個設定檔，"+Math.round(performance.now())+" ms");
 });
 </script>
