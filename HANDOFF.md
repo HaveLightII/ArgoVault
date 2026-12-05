@@ -409,7 +409,7 @@ tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.h
 
 - 2026-12-05：Android 的儲存登入密碼對話框以生物辨識為預設（對話框出現即跳出驗證，通過即儲存，見 6.5）；`saveSiteLogin` 的生物辨識分支補上註冊失效、鎖定與主碼已變更的處理；`EN` 新增「儲存至「{n}」」。自動填入清單的副標加入帳戶類型（`afSub`，見 6.5；headless Chrome 加假 `PwAF` 於完整畫面與就地卡片各通過 9 項）。只改 `src/index.html` 與文件；`README.pdf` 未重新產生。實機驗證用的是版本號仍為 0.3.3 的建置（APK SHA-256 `0abd0bc0e74442a26aa755a0df5ba49a24aa23b9813d195c8658feaf41524787`，版本碼 3003），覆蓋安裝到 SM-A1760（原為 0.3.3 發行版）後完成 8.2 所列的部分驗證。  
 
-- 2026-12-05：版本改為 0.3.4（Android 版本碼 3004；`tauri.conf.json`、`Cargo.toml`、`package.json` 與兩個 lock 檔，README 的下載說明同步）。於 Ubuntu 主機建置 arm64-v8a APK（SHA-256 `b4bfa297900df633dc87df131b7505ac1f4e4f59c05cad4047896a738a157bb8`，uber-apk-signer 1.3.0 簽署，憑證與 GitHub 0.3.3 APK 以 `apksigner verify --print-certs` 比對一致；內容與實機驗證的建置只差版本號）與 amd64 `.deb`（SHA-256 `7f5c273edd458628a4bf5217580ea5ab34a84664e2fff53ea0615ded9fd498d9`，相依 `libwebkit2gtk-4.1-0`、`libgtk-3-0`；解開後以 `xvfb-run` 確認可啟動並建立資料目錄，未做介面實測）。APK 已覆蓋安裝到 SM-A1760：安裝成功、版本顯示 0.3.4、行程啟動且無當機紀錄；當時手機已鎖定，未做畫面檢查。未附 macOS 與 Windows 安裝檔。  
+- 2026-12-05：版本改為 0.3.4（Android 版本碼 3004；`tauri.conf.json`、`Cargo.toml`、`package.json` 與兩個 lock 檔，README 的下載說明同步）。於 Ubuntu 主機建置 arm64-v8a APK（SHA-256 `b4bfa297900df633dc87df131b7505ac1f4e4f59c05cad4047896a738a157bb8`，uber-apk-signer 1.3.0 簽署，憑證與 GitHub 0.3.3 APK 以 `apksigner verify --print-certs` 比對一致；內容與實機驗證的建置只差版本號）與 amd64 `.deb`（SHA-256 `7f5c273edd458628a4bf5217580ea5ab34a84664e2fff53ea0615ded9fd498d9`，相依 `libwebkit2gtk-4.1-0`、`libgtk-3-0`；解開後以 `xvfb-run` 確認可啟動並建立資料目錄，未做介面實測）。APK 已覆蓋安裝到 SM-A1760：安裝成功、版本顯示 0.3.4、行程啟動且無當機紀錄；當時手機已鎖定，未做畫面檢查。未附 macOS 與 Windows 安裝檔。已公開發佈 [GitHub Release 0.3.4](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.4)（標籤 `0.3.4` 指向 `f05627a`），發佈後下載兩個附件核對雜湊一致。  
 
 ## 參考資料
 
