@@ -470,6 +470,7 @@ const EN={
 "沒有符合此 App 的紀錄。可按「顯示所有紀錄」手動選擇；在 App 登入後依系統提示儲存，即可連結。":"No record matches this app. Tap Show all records to choose manually. To link it, sign in to the app and accept the system save prompt.",
 "登入帳號":"Login username",
 "使用生物辨識儲存":"Save with biometrics",
+"儲存至「{n}」":"Save to “{n}”",
 "請確認 {pkg} 提供的網站為 {url}":"Check the website reported by {pkg}: {url}",
 "儲存請求已失效，請重新提交網站表單。":"Save request expired. Submit the form again.",
 "請先完成目前的操作，再重新提交網站表單。":"Finish the current action, then submit the website form again.",
@@ -998,6 +999,8 @@ function presentSiteSave(req){
  $("#siteCancel").disabled=false;siteControls(false);
  siteDialog.showModal();
  siteTimer=setTimeout(()=>{if(!req.writing){closeSiteSave();toast("儲存請求已失效，請重新提交網站表單。",1)}},90000);
+ /* Android：預選的設定檔已啟用生物辨識時直接跳出驗證，通過即儲存；取消後可改帳號、設定檔或輸入主碼。只在對話框出現時跳一次，切換設定檔不跳 */
+ if(bioFirst()&&!bioBusy&&$("#siteUser").value.trim()&&bioHas($("#siteProfile").value)){$("#siteBio").focus();saveSiteLogin(true)}
 }
 const appHit=(r,app)=>Array.isArray(r.apps)&&r.apps.some(a=>a.pkg===app.pkg&&a.cert===app.cert);
 function siteOrigin(url){
@@ -1015,14 +1018,20 @@ async function saveSiteLogin(withBio){
  req.busy=true;siteControls(true);status.textContent=t("解鎖中…");
  try{
   if(withBio){
-   const auth=await bioCall("unlock",name,t("生物辨識驗證"),t("改用主碼"));
+   if(bioStatus()!=="ok")throw new Error(BIO_MSG);
+   const auth=await bioCall("unlock",name,t("儲存至「{n}」",{n:name}),t("改用主碼"));
    if(siteRequest!==req)return;
    if(auth.code==="cancel"){status.textContent="";return}
-   if(auth.code!=="ok")throw new Error(t("生物辨識失敗：{c}",{c:auth.code}));
+   if(auth.code==="invalidated"||auth.code==="missing"){bioRemove(name);refreshBio();throw new Error("生物辨識資料已變更或已失效，請以主碼解鎖後重新啟用")}
+   if(auth.code!=="ok")throw new Error(auth.code==="lockout"?"嘗試次數過多，生物辨識已暫時鎖定，請改用主碼":t("生物辨識失敗：{c}",{c:auth.data||auth.code}));
    pw.fill(0);pw=unb64(auth.data);
   }
   const raw=storeGet(name);
-  opened=await openVault(raw,pw);pw.fill(0);
+  /* 生物辨識通過卻無法開庫（主碼已變更）：比照解鎖頁停用該設定檔的註冊 */
+  opened=await openVault(raw,pw).catch(e=>{
+   if(!withBio)throw e;
+   bioRemove(name);refreshBio();throw new Error("生物辨識解鎖已停用（主碼可能已變更），請以主碼解鎖後重新啟用");
+  });pw.fill(0);
   if(siteRequest!==req)return;
   // App 來源以套件名稱加簽章識別，不可經 siteOrigin（非標準協定的 origin 一律是 "null"）。
   const origin=req.cert?"":siteOrigin(req.url),app=req.cert?{pkg:req.pkg,cert:req.cert,label:req.label||req.pkg}:null;
@@ -1059,7 +1068,7 @@ async function saveSiteLogin(withBio){
  }catch(e){if(siteRequest===req)status.textContent=t(e.message)}
  finally{
   drop(opened);pw.fill(0);
-  if(siteRequest===req){req.busy=false;req.writing=false;$("#siteCancel").disabled=false;siteControls(false)}
+  if(siteRequest===req){req.busy=false;req.writing=false;$("#siteCancel").disabled=false;siteControls(false);if(withBio)$("#siteMaster").focus()}
  }
 }
 $("#siteSubmit").onclick=()=>saveSiteLogin(false);
@@ -1097,6 +1106,8 @@ function afShow(){
  try{afApi.opaque()}catch{}
  $("#uPw").focus();
 }
+/* 清單副標：帳戶類型在前，其後為連結帳戶、姓名或網址主機（擇一），空值略過 */
+const afSub=r=>[r.accountType,r.linkedAccount||r.name||afHost(r.url)].filter(Boolean).join("　");
 const afForged=()=>!afReq.domain&&afRecs.some(r=>afApps(r).length&&!afMatch(r));
 function afFill(r){
  try{afApi.fill(String(r[cfg.afUser]||r.accountName||""),String(r.password||""));return true}
@@ -1107,7 +1118,7 @@ function afDraw(){
  const forged=afForged();
  $("#afSrc").textContent=src?t("請求來源：{s}",{s:src}):t("無法取得請求來源");
  afShown=afRecs.filter(r=>afAll||afMatch(r));
- $("#afUl").innerHTML=afShown.map((r,i)=>`<li><button class="btn full afit" data-i="${i}" type="button">${esc(r.accountName||t("（未命名）"))}<small>${esc(r.linkedAccount||r.name||afHost(r.url)||"")}</small></button></li>`).join("");
+ $("#afUl").innerHTML=afShown.map((r,i)=>`<li><button class="btn full afit" data-i="${i}" type="button">${esc(r.accountName||t("（未命名）"))}<small>${esc(afSub(r))}</small></button></li>`).join("");
  const w=$("#afWarn");
  w.textContent=forged?t("此 App 的簽章與連結時不同，可能不是同一個 App，請勿填入，除非你確定它來自可信來源。"):afAll?t("目前顯示所有紀錄，請確認請求來源是你要登入的網站或 App 再選擇。"):afShown.length?"":t(afReq.domain?"沒有符合此來源的紀錄。請在主程式為該紀錄填寫「網站網址」，或按「顯示所有紀錄」手動選擇。":"沒有符合此 App 的紀錄。可按「顯示所有紀錄」手動選擇；在 App 登入後依系統提示儲存，即可連結。");
  w.hidden=!w.textContent;
