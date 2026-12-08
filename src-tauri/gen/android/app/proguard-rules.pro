@@ -26,3 +26,10 @@
 -keepclassmembers class com.havelight.pypasswords.PwAF {
     @android.webkit.JavascriptInterface <methods>;
 }
+
+-keepclassmembers class com.havelight.pypasswords.AutofillVault {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keepclassmembers class com.havelight.pypasswords.AutofillSaveActivity$SaveVault {
+    @android.webkit.JavascriptInterface <methods>;
+}

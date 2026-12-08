@@ -109,9 +109,9 @@
 - `authOpen(reason, soft)`：`soft` 為真（只有查看密碼）、`reauth` 為假且 `S.ses` 與檔頭 `fmt`、`salt` 相符時，直接 `unseal`，否則退回詢問主碼；成功後若 `reauth` 為假就快取金鑰。  
 - `ask(reason, bio)`：`bio` 為真且該設定檔已註冊生物辨識時，`#dlgAuth` 顯示「生物辨識驗證」鈕，成功即以主碼位元組走原流程；只有 `authOpen` 傳 `true`（查看、新增、編輯、刪除、匯入 CSV 皆可用，啟用生物辨識與變更主碼不用）。失敗訊息顯示在對話框內 `#aErr`（對話框在 top layer，`toast` 會被蓋住）；驗證後主碼無法開庫則停用註冊。  
 - 解鎖流程為 `doUnlock(name, pw, fromBio)`（主碼與生物辨識共用）；生物辨識解鎖後無法開庫（主碼已變）會自動停用該設定檔的註冊。  
-- Android 生物辨識預設（`bioFirst()`：有 `PwBio`、非桌面 shim、狀態 `ok`）：`bioAuto()` 在解鎖頁選定的設定檔已註冊時直接呼叫 `bioUnlock()`（與「生物辨識解鎖」鈕共用）。觸發點只有三處：主程式收到原生端 `idle`（啟動與回到前景，見 6.4）、沒有 `WebsiteSave` 通道時的啟動與 `visibilitychange`、自動填入畫面啟動；手動鎖定與切換設定檔都不觸發。防護：`bioBusy`（進行中）、`bioAt`（驗證視窗關閉後 1.5 秒內不重跳）、`bioHold`（由本頁開啟檔案選擇器或儲存對話框，回來時略過一次）、有對話框或 `#busy` 時不跳。`ask()` 在 `#aBio` 可用時同樣自動點按，取消後才聚焦主碼欄。`presentSiteSave()` 在 `#dlgSiteSave` 出現時，若預選設定檔已註冊、帳號欄非空且沒有進行中的驗證（`bioBusy`），直接呼叫 `saveSiteLogin(true)`（與「使用生物辨識儲存」鈕共用）；只在對話框出現時跳一次，切換設定檔不跳，以生物辨識嘗試而未完成儲存時聚焦主碼欄。  
+- Android 生物辨識預設（`bioFirst()`：有 `PwBio`、非桌面 shim、狀態 `ok`）：`bioAuto()` 在解鎖頁選定的設定檔已註冊時直接呼叫 `bioUnlock()`（與「生物辨識解鎖」鈕共用）。觸發點只有三處：主程式啟動、主程式回到前景（`visibilitychange`）、自動填入畫面啟動；手動鎖定與切換設定檔都不觸發。防護：`bioBusy`（進行中）、`bioAt`（驗證視窗關閉後 1.5 秒內不重跳）、`bioHold`（由本頁開啟檔案選擇器或儲存對話框，回來時略過一次）、有對話框或 `#busy` 時不跳。`ask()` 在 `#aBio` 可用時同樣自動點按，取消後才聚焦主碼欄。`presentSiteSave()` 在 `#dlgSiteSave` 出現時，若預選設定檔已註冊、帳號欄非空且沒有進行中的驗證（`bioBusy`），直接呼叫 `saveSiteLogin(true)`（與「使用生物辨識儲存」鈕共用）；只在對話框出現時跳一次，切換設定檔不跳，以生物辨識嘗試而未完成儲存時聚焦主碼欄。
 - 就地自動填入（`body.afq`）：`<body>` 開頭的小段 script 在 `window.PwAF` 存在時就設定 `af afq`（避免完整畫面閃現）並掛上 `error` 保險。`afq` 期間頁面透明，`.top` 與 `#gate` 隱藏，`#afp` 以卡片呈現。需要主碼或失敗的每一條路徑都必須呼叫 `afShow()`（移除 `afq`、呼叫 `PwAF.opaque()`），否則使用者會面對看不見卻攔截觸控的畫面；全域 `error`、`unhandledrejection` 也會呼叫。另有一個 `document` 層的 `click` 處理：就地模式下驗證進行中（`bioBusy`）或卡片已顯示時，點到 `html`、`body`、`main`（卡片以外的空白處）即 `PwAF.cancel()`，確保透明畫面隨時有出口；「解鎖中」期間不受理，完整畫面不受影響。  
-- 橋接物件（不存在時相關按鈕隱藏）：`window.PwBio`（生物辨識與自動填入設定；Android 為原生橋接，macOS 與 Windows Tauri 為前端 shim，見 6.6、6.7）、`window.WebsiteSave`（僅 Android，`MainActivity` 以 `WebViewCompat.addWebMessageListener` 掛上，傳遞待儲存的網站或原生 App 登入資料，前端對話框 `#dlgSiteSave`）、`window.PwAF`（僅 Android）（自動填入模式，`body.af`，只讀，解鎖後 `afList` 顯示比對清單，不建立 `S`）。
+- 橋接物件（不存在時相關按鈕隱藏）：`window.PwBio`（生物辨識與自動填入設定；Android 為原生橋接，macOS 與 Windows Tauri 為前端 shim，見 6.6、6.7）、`window.WebsiteSave`（僅 Android，`AutofillSaveActivity` 以 `WebViewCompat.addWebMessageListener` 掛上，傳遞待儲存的網站或原生 App 登入資料，前端對話框 `#dlgSiteSave`）、`window.PwAF`（僅 Android）（自動填入模式，`body.af`，只讀，解鎖後 `afList` 顯示比對清單，不建立 `S`）。
 - 過去的陷阱：`lock()` 內不可引用不存在的元素 ID；鍵盤 `onkeydown` 對非 Enter 鍵不可 `return false`（會擋住倒退刪字）；`unseal` 最小長度 28。  
 
 ## 6. 平台整合（6.1 至 6.5 為 Android，6.6 起為桌面與跨平台）
@@ -120,9 +120,10 @@
 
 | 檔案（相對於 `src-tauri/gen/android/app/`） | 職責 |
 | --- | --- |
-| `src/main/java/com/havelight/pypasswords/MainActivity.kt` | 狀態列內縮、`FLAG_SECURE`（監看 `secure.flag`，待儲存網站資料期間也強制開啟）、返回鍵攔截、`onWebViewCreate` 掛上 `PwBio` 與 `WebsiteSave` 訊息通道、接收網站儲存票證 |
+| `src/main/java/com/havelight/pypasswords/MainActivity.kt` | 狀態列內縮、`FLAG_SECURE`（監看 `secure.flag`）、返回鍵攔截、`onWebViewCreate` 掛上 `PwBio` 與 `VaultWrite` 訊息通道 |
 | 同目錄 `PwBio.kt` | 生物辨識橋接（Keystore 加 `BiometricPrompt`）、`afEnabled()`、`afSettings()`、`lanOk()`、`lanAsk()` |
-| 同目錄 `WebsiteSave.kt` | 網站登入資料暫存於程序記憶體，以限時（90 秒）、單次票證交給主畫面 |
+| 同目錄 `WebsiteSave.kt` | 網站登入資料暫存於程序記憶體，以限時（90 秒）、單次票證交給儲存彈窗 |
+| 同目錄 `AutofillSaveActivity.kt`、`VaultFiles.kt` | 透明儲存視窗、一次性領取登入資料、核對密文版本與原子替換 |
 | 同目錄 `ArgoAutofillService.kt` | `AutofillService`：解析欄位與 `webDomain`，回傳需驗證的 `Dataset`，附 `SaveInfo`；`onSaveRequest` 交給 `WebsiteSave` |
 | 同目錄 `AutofillAuthActivity.kt` | 驗證畫面：透明視窗加透明 WebView，載入 `assets/argovault-af.html`；內含 `PwAF` 橋接 |
 | `src/main/res/xml/autofill_service.xml` | 自動填入服務設定 |
@@ -148,7 +149,7 @@ JS `window.__pwBack()` 回傳 `true` 表示已處理；`MainActivity` 以 `OnBac
 - 啟用：先以主碼驗證，再把主碼位元組交給 `PwBio.enroll`；原生端建立每設定檔一把 Keystore AES-256-GCM 金鑰（`setUserAuthenticationRequired(true)`、`setInvalidatedByBiometricEnrollment(true)`，Android 11 以上 `setUserAuthenticationParameters(0, AUTH_BIOMETRIC_STRONG)`），經 `BiometricPrompt` 加 `CryptoObject` 通過後加密主碼，密文與 IV 存私有 `SharedPreferences`（`pw_bio`），別名為設定檔名 SHA-256 前 32 個十六進位字元。  
 - 包裝主碼而非衍生金鑰：轉換格式與重新加鹽不會使其失效。主碼變更後前端以新主碼重新註冊（取消則停用）；新增指紋、密文遺失、解密後無法開庫都會清除註冊並提示。建立同名、匯入覆蓋、刪除設定檔也清除。  
 - 回傳協定：`window.__pwBioDone(id, code, data)`；`code` 為 `ok`、`cancel`、`lockout`、`missing`、`invalidated`、`error`。只接受 `BIOMETRIC_STRONG`（許多裝置的臉部辨識只屬 Class 2，不符）；主碼的 base64 字串會短暫存在於 JS 堆積。威脅模型：便利功能，強度低於主碼（Android Developers, n.d.-a）。  
-- 預設解鎖方式（2026-12-04，僅 Android）：解鎖頁選定的設定檔已註冊時自動跳出 `BiometricPrompt`，時機為 App 啟動與回到前景；手動鎖定後不跳。主程式借用 `WebsiteSave` 通道判斷時機：頁面送 `ready`，`MainActivity` 在沒有待儲存票證時回 `idle`，頁面收到才呼叫 `bioAuto()`，避免蓋住儲存對話框。查看、新增、編輯、刪除的主碼對話框同樣自動跳出，儲存登入密碼對話框亦同（2026-12-05，見 6.5）。桌面版（6.6、6.7）維持手動。  
+- 預設解鎖方式（2026-12-04，僅 Android）：解鎖頁選定的設定檔已註冊時自動跳出 `BiometricPrompt`，時機為 App 啟動與回到前景；手動鎖定後不跳。查看、新增、編輯、刪除的主碼對話框同樣自動跳出，儲存登入密碼對話框亦同（2026-12-05，見 6.5）。桌面版（6.6、6.7）維持手動。
 - 取消時回傳的資料是 `BiometricPrompt` 錯誤碼：`10` 使用者關閉（返回鍵、點外側）、`13`「改用主碼」鈕、`5` 系統取消（常數已以 `javap` 對 `biometric-1.1.0.aar` 核對）。`PwBio.prompt` 在 `supportFragmentManager.isStateSaved`（畫面已進背景）時直接回 `cancel` 加 `5`：此時 `BiometricPrompt.authenticate` 只記錄錯誤而不回呼，頁面會一直等待（已以 `javap -c` 核對同一 AAR 的 `BiometricPrompt.authenticateInternal`）。  
 
 ### 6.5 Android 自動填入（Chrome 與原生 App）
@@ -168,9 +169,11 @@ JS `window.__pwBack()` 回傳 `true` 表示已處理；`MainActivity` 以 `OnBac
 - 已知限制：不支援先填帳號、下一頁才填密碼的多步驟登入；只針對 Chrome；網域取決於瀏覽器是否提供；`afUser` 是暫時做法（紀錄沒有專屬登入帳號欄位），不合用時可改為新增獨立欄位。  
 - 已驗證（2026-11-13）：資料集層級驗證一次點擊即填入；`profiles()` 找得到檔案；`assets/` 額外檔案未被清除。未驗證：Argon2id 的 Blob Worker 可在該 WebView 運作。  
 
-網站儲存使用 Android `SaveInfo`。使用者同意系統提示後，服務核對同一次請求的欄位 ID、表單與網站，透過一次性票證啟動主畫面。登入資料只傳給主畫面內建來源的 WebView。主程式使用既有的設定檔驗證與加密寫入流程，更新密碼前依網站來源與登入帳號精確比對並要求確認。手動取消、切到背景或逾時會清除待儲存資料。  
+網站儲存使用 Android `SaveInfo`。使用者同意系統提示後，服務核對同一次請求的欄位 ID、表單與網站，透過一次性票證啟動透明的 `AutofillSaveActivity`，在來源畫面上顯示儲存對話框。登入資料只傳給內建 WebView 的主框架。彈窗沿用設定檔驗證與加密流程，`VaultFiles` 會核對原密文的 SHA-256、保留備份並原子替換檔案，更新密碼前依網站來源與登入帳號精確比對並要求確認。手動取消、切到背景或逾時會清除待儲存資料。
 
-儲存對話框的生物辨識（2026-12-05，僅 Android，網站與 App 來源共用）：預選設定檔（已解鎖者，否則解鎖頁選定者，即 `cfg.last`）已註冊且 `bioFirst()` 成立時，對話框一出現就跳出 `BiometricPrompt`，標題為「儲存至「<設定檔>」」；通過即寫入，更新密碼與連結 App 的確認照舊。帳號欄空白、設定檔未註冊、桌面版都不自動跳。取消（「改用主碼」或返回鍵）後留在對話框、不重跳，可改帳號、設定檔或輸入主碼。`saveSiteLogin` 的生物辨識分支比照解鎖頁處理結果：`invalidated`、`missing` 清除註冊，`lockout` 提示改用主碼，驗證通過卻無法開庫（主碼已變更）時停用註冊。前提是 `BiometricPrompt` 顯示期間 WebView 不觸發 `visibilitychange`（否則對話框會被 `closeSiteSave` 關掉）；2026-12-05 於 SM-A1760（Android 17）實機成立：指紋視窗顯示與關閉後，對話框與已填的帳號都還在。其他機型未測。  
+儲存對話框的生物辨識（2026-12-05，僅 Android，網站與 App 來源共用）：預選設定檔（`cfg.last`，若不存在則使用清單第一個）已註冊且 `bioFirst()` 成立時，對話框一出現就跳出 `BiometricPrompt`，標題為「儲存至「<設定檔>」」；通過即寫入，更新密碼與連結 App 的確認照舊。帳號欄空白、設定檔未註冊、桌面版都不自動跳。取消（「改用主碼」或返回鍵）後留在對話框、不重跳，可改帳號、設定檔或輸入主碼。`saveSiteLogin` 的生物辨識分支比照解鎖頁處理結果：`invalidated`、`missing` 清除註冊，`lockout` 提示改用主碼，驗證通過卻無法開庫（主碼已變更）時停用註冊。前提是 `BiometricPrompt` 顯示期間 WebView 不觸發 `visibilitychange`（否則對話框會被 `closeSiteSave` 關掉）；2026-12-05 於 SM-A1760（Android 17）實機成立：指紋視窗顯示與關閉後，對話框與已填的帳號都還在。其他機型未測。
+
+2026-12-08 於 SM-A1760（Android 17）以獨立測試套件將合成登入請求交給儲存彈窗。已測主碼錯誤後重試、新增、確認或拒絕更新、連結原生 App、重複略過、返回來源畫面，以及 PWV1、PWV2、PWV3 的密文讀回。主程式 WebView 存活時也驗證了快取更新、拒絕過期寫入及後續編輯。此輪使用主碼驗證。
 
 2026-11-19 於 SM-T500（Android 12）以 Chrome 提交本機測試表單，實測系統提示、選擇設定檔、主碼驗證、新增、確認更新與解密讀回。網站以 Android 提供的通訊協定與主機識別，本次 Chrome 未提供連接埠。PWV1 至 PWV3 的新增、重複略過、更新確認與取消另以測試資料驗證。  
 
@@ -179,9 +182,9 @@ JS `window.__pwBack()` 回傳 `true` 表示已處理；`MainActivity` 以 `OnBac
 - 填入：`afMatch` 比對紀錄 `apps` 內的 `pkg` 與 `cert`；套件相同但簽章不同時不列為符合並顯示警告（優先於「顯示所有紀錄」的提示）。尚未連結該 App 的紀錄仍支援舊的「`url` 等於套件名稱」比對。
 - 儲存（`saveSiteLogin` 的 App 分支）：`apps` 符合且帳號相同則確認後更新密碼；否則若恰有一筆帳號與密碼皆相同的紀錄，詢問是否連結（同套件的舊連結會被取代）；其餘新增一筆（`accountType` 預填 App 名稱）。編輯頁可逐項移除連結。  
 - 需要 `QUERY_ALL_PACKAGES`：實測沒有此權限時查不到來源 App 的簽章，服務就不附 `SaveInfo`。  
-- App 來源的儲存由服務直接 `startActivity` 開主畫面，不回傳 `IntentSender`：測試 App 登入後即 `finish()`，回傳 `IntentSender` 時主畫面沒有被開啟（Android 14 模擬器實測；原因推測是系統經由已結束的畫面啟動，未查證原始碼）。網站來源維持原做法。  
+- App 來源的儲存由服務直接 `startActivity` 開啟獨立的儲存彈窗，不回傳 `IntentSender`：測試 App 登入後即 `finish()`，回傳 `IntentSender` 時主畫面沒有被開啟（Android 14 模擬器實測；原因推測是系統經由已結束的畫面啟動，未查證原始碼）。網站來源維持原做法。
 - 系統在填入值未被修改時不跳儲存提示，所以用「顯示所有紀錄」手動選取不會建立連結；待辦（階段二）：選取後留下不含密碼的待辦，主程式下次解鎖時詢問是否連結。階段三：放寬 `isInput`（目前要求 `className` 含 `EditText`，Compose、Flutter 是否符合未測）、多步驟登入。  
-- 測試方式：自製最小 App（兩個 `EditText` 與一個呼叫 `finish()` 的按鈕），以 `aapt2`、`javac`、`d8` 建置；換另一把金鑰重簽後重裝可測簽章不符。主畫面儲存對話框期間 `FLAG_SECURE` 使截圖為空，可用 `uiautomator dump`（需連續執行兩次才會出現 WebView 內容）。  
+- 測試方式：自製最小 App（兩個 `EditText` 與一個呼叫 `finish()` 的按鈕），以 `aapt2`、`javac`、`d8` 建置；換另一把金鑰重簽後重裝可測簽章不符。儲存彈窗的 `FLAG_SECURE` 使截圖為空，可用 `uiautomator dump`（需連續執行兩次才會出現 WebView 內容）。
 
 ### 6.6 macOS 生物辨識解鎖（Touch ID，實機 OK）
 
@@ -340,7 +343,7 @@ npm run tauri build
 - 介面測試：Playwright 以 `add_init_script` 在載入前注入假的 `window.__TAURI__`（記憶體檔案系統）、`window.PwBio`、`window.PwAF`，再以 `file://` 開啟 `index.html`，逐項操作並檢查 `pageerror`。測試用 PWV2（PBKDF2 由瀏覽器原生執行），PWV3 每次約 1.7 秒。  
 - 用 `cut -c` 截斷含中文的輸出會產生無效 UTF-8，改用 Python 截取。  
 - Ubuntu 主機沒有 Playwright 內建的 Chromium，但有 `google-chrome`：在暫存目錄 `npm install playwright-core`，`chromium.launch` 的 `executablePath` 指向 `/usr/bin/google-chrome` 即可做同樣的介面測試（2026-12-04 的 29 項流程以此執行；腳本未納入倉庫）。  
-- 測儲存登入密碼流程必須注入假的 `window.__TAURI__`（記憶體檔案系統）與 `window.WebsiteSave`：`localStorage` 模式的 `storeGet` 每次回傳新陣列，`saveSiteLogin` 的 `storeGet(name)!==raw` 檢查必然失敗並顯示「設定檔已變更」（該流程本來就只在 Tauri 內可達）。之後可直接呼叫 `presentSiteSave(req)`，或以 `WebsiteSave.onmessage({data})` 模擬原生端的 `pending`、`idle` 與登入資料（2026-12-05 的 59 項以此執行；腳本未納入倉庫）。  
+- 在瀏覽器測試 Android 儲存彈窗時，注入 `window.PwSave`（設定檔清單、設定、密文讀取與替換）與 `window.WebsiteSave`（`ready`、`pending`、`claim`、登入資料與結束訊息）。Android 填入畫面使用另一個唯讀的 `PwAF` 橋接。
 - adb 實機測試：`uiautomator dump` 可讀 WebView 內的元素與 `id`（剛切換畫面時常為空或失敗，先刪舊檔再讀，避免拿到過期座標）；`adb reverse` 加本機 http server，以 `localhost` 與 `127.0.0.1` 當兩個網域測比對；Chrome 分頁格線上方的搜尋框會蓋住第一列的關閉鈕。SM-A1760 上 `adb shell input text` 打進 Chrome 欄位常掉字（`argotest` 變成 `argote` 或 `arg`），測試不要依賴輸入內容，或輸入後讀回確認。三星的指紋視窗是視窗 `BiometricPromptRoot`（套件 `com.samsung.android.biometrics.app.setting`），顯示時為 `mCurrentFocus`，`uiautomator dump` 讀得到標題（`id/title`）與取消鈕（`id/button_negative`）；系統儲存提示的按鈕是 `android:id/autofill_save_yes`。  
 - 互通測試：取 `/*A2*/…/*A2END*/` 與 `/*CORE*/…/*COREEND*/` 合併成一個 JS，開頭加 `globalThis.crypto??=require('crypto').webcrypto;`，與 Python 產生的檔案互相讀寫。  
 
@@ -362,7 +365,7 @@ npm run tauri build
 cd ~/gits/ArgoVault
 a=src-tauri/gen/android/app
 k=$a/src/main/java/com/havelight/pypasswords
-tar -czf ~/ArgoVault_snapshot_$(date +%Y%m%d).tar.gz HANDOFF.md README.md package.json src/index.html browser-extension/ src-tauri/src/browser/ src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/build.rs src-tauri/Info.plist src-tauri/capabilities/default.json src-tauri/src/lib.rs src-tauri/src/sync.rs src-tauri/src/main.rs src-tauri/macos/bio.swift $a/build.gradle.kts $a/proguard-rules.pro $a/src/main/AndroidManifest.xml $a/src/main/res/xml/autofill_service.xml $a/src/main/res/values/strings.xml $k/MainActivity.kt $k/PwBio.kt $k/ArgoAutofillService.kt $k/WebsiteSave.kt $k/AutofillAuthActivity.kt $a/src/main/res/layout/autofill_item.xml
+tar -czf ~/ArgoVault_snapshot_$(date +%Y%m%d).tar.gz HANDOFF.md README.md package.json src/index.html browser-extension/ src-tauri/src/browser/ src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/build.rs src-tauri/Info.plist src-tauri/capabilities/default.json src-tauri/src/lib.rs src-tauri/src/sync.rs src-tauri/src/main.rs src-tauri/macos/bio.swift $a/build.gradle.kts $a/proguard-rules.pro $a/src/main/AndroidManifest.xml $a/src/main/res/xml/autofill_service.xml $a/src/main/res/values/strings.xml $k/MainActivity.kt $k/PwBio.kt $k/ArgoAutofillService.kt $k/WebsiteSave.kt $k/AutofillSaveActivity.kt $k/VaultFiles.kt $k/AutofillAuthActivity.kt $a/src/main/res/layout/autofill_item.xml
 tar -tzf ~/ArgoVault_snapshot_$(date +%Y%m%d).tar.gz
 ```
 

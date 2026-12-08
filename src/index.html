@@ -111,7 +111,12 @@ input,textarea,select,.hash{-webkit-user-select:text;user-select:text}
 body.af #bGen,body.af #bSet,body.af #bLock,body.af .tabs,body.af #bImpG,body.af #bDelG{display:none!important}
 .afit{display:block;text-align:left;margin:8px 0;padding:12px 14px}
 .afit small{display:block;color:var(--mu);font-size:12.5px;margin-top:2px;font-weight:400}
-body.afq{background:none}
+body.saving,body.afq{background:none}
+body.saving > header,body.saving > main{display:none}
+body.saving #dlgSiteSave::backdrop{background:transparent}
+#dlgSiteSave .brandName{display:none}
+body.saving #dlgSiteSave .brandName{display:block;color:var(--ac);font-weight:600;margin:0 0 4px}
+body.saving #siteSource{overflow-wrap:anywhere}
 body.afq .top,body.afq #gate{display:none!important}
 body.afq #busy{background:none}
 body.afq #afp{align-self:center;margin:0;padding:20px;border-radius:16px;background:var(--bg);box-shadow:0 18px 50px -12px #000a;max-height:calc(100dvh - 80px);overflow:auto}
@@ -119,7 +124,7 @@ body.afq #afp h1{font-size:22px}
 </style>
 </head>
 <body>
-<script>if(window.PwAF){document.body.className="af afq";addEventListener("error",()=>{document.body.classList.remove("afq");try{PwAF.opaque()}catch(e){}})}</script>
+<script>if(window.PwSave)document.body.className="saving";else if(window.PwAF){document.body.className="af afq";addEventListener("error",()=>{document.body.classList.remove("afq");try{PwAF.opaque()}catch(e){}})}</script>
 <header class="top">
  <div class="brand"><b>ArgoVault</b><span class="chip" id="prof" data-nt hidden></span></div>
  <div class="acts"><button class="btn" id="bGen">生成密碼</button><button class="btn" id="bSet">設定</button><button class="btn pri" id="bLock" hidden>鎖定</button></div>
@@ -174,6 +179,7 @@ body.afq #afp h1{font-size:22px}
 </main>
 
 <dialog id="dlgSiteSave" aria-labelledby="siteSaveTitle">
+ <p class="brandName" data-nt>ArgoVault</p>
  <h3 id="siteSaveTitle">儲存登入密碼</h3>
  <p id="siteSource" class="note" data-nt></p>
  <label for="siteUser">登入帳號</label><input id="siteUser" autocomplete="off">
@@ -398,7 +404,7 @@ async function seal(fmt,salt,k,recs){
  }
  pl.fill(0);return out;
 }
-async function openVault(raw,pw){const h=hdr(raw),keys=await derive(h.fmt,pw,h.salt);return{fmt:h.fmt,salt:h.salt,keys,recs:await unseal(h.fmt,keys,h.body)}}
+async function openVault(raw,pw){const h=hdr(raw),keys=await derive(h.fmt,pw,h.salt);return{raw,fmt:h.fmt,salt:h.salt,keys,recs:await unseal(h.fmt,keys,h.body)}}
 /*COREEND*/
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const SYM="!@#$%^&*()-_=+[]{}",PRE="pwv:",NAME_RE=/^[\w\-\u4e00-\u9fff]+$/,SETKEY="pwv-settings";
@@ -423,7 +429,7 @@ async function cfgLoad(){
  try{
   let raw=null;
   if(tauriApi){const b=await tauriApi.fs.readFile(await tauriApi.path.join(await tauriApi.path.appDataDir(),"settings.json")).catch(()=>null);if(b)raw=dec.decode(b)}
-  else if(afApi)raw=afApi.settings();
+  else if(saveApi||afApi)raw=(saveApi||afApi).settings();
    else raw=localStorage.getItem(SETKEY);
   if(raw)cfg={...DEF,...JSON.parse(raw)};
  }catch{cfg={...DEF}}
@@ -662,7 +668,7 @@ function toast(m,err){const el=$("#toast");el.textContent=t(m);el.className="on"
 const isEnter=e=>(e.key==="Enter"||e.keyCode===13)&&!e.isComposing;
 function download(name,part){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([part]));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1e3)}
 async function work(msg,fn){$("#busyT").textContent=msg;$("#busy").hidden=false;await new Promise(r=>setTimeout(r,40));try{return await fn()}catch(e){toast(e.message,1);return null}finally{$("#busy").hidden=true}}
-const tauriApi=window.__TAURI__??null,afApi=window.PwAF||null;
+const tauriApi=window.__TAURI__??null,afApi=window.PwAF||null,saveApi=window.PwSave||null;
 let clipPending=false;
 async function copy(text){try{if(tauriApi)await tauriApi.clipboardManager.writeText(text);else await navigator.clipboard.writeText(text);clipPending=cfg.clip;toast(cfg.clip?"已複製。貼上後請自行清除剪貼簿，App 不會代為清除":"已複製")}catch{toast("無法存取剪貼簿",1)}}
 function clipClear(){
@@ -675,13 +681,19 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden&&clipPendi
 const vaultCache=new Map();
 const isVaultBytes=u=>{try{return !!hdr(u).fmt&&u.length>=48}catch{return false}};
 const vaultPath=async(name,ext=".bin")=>tauriApi.path.join(await tauriApi.path.appDataDir(),"vault",name+ext);
+function readAutofillVault(api,name){
+ for(const ext of [".bin",".bin.bak"]){
+  const data=api.read(name,ext);
+  if(data){const bytes=unb64(data);if(isVaultBytes(bytes))return bytes}
+ }
+ return null;
+}
 async function storeInit(){
+ if(saveApi)return;
  if(afApi){
   for(const name of JSON.parse(afApi.profiles())){
-   for(const ext of [".bin",".bin.bak"]){
-    const x=afApi.read(name,ext);if(!x)continue;
-    const u=unb64(x);if(isVaultBytes(u)){vaultCache.set(name,u);break}
-   }
+   const bytes=readAutofillVault(afApi,name);
+   if(bytes)vaultCache.set(name,bytes);
   }
   return;
  }
@@ -697,27 +709,65 @@ async function storeInit(){
   const read=ext=>fs.readFile(dir+"/"+name+ext).catch(()=>null);
   let bytes=await read(".bin");
   if(!bytes||!isVaultBytes(bytes))bytes=await read(".bin.bak");
-  if(bytes&&isVaultBytes(bytes))vaultCache.set(name,bytes);
+  if(bytes&&isVaultBytes(bytes)&&!vaultCache.has(name))vaultCache.set(name,bytes);
  }));
 }
-const profiles=()=>tauriApi||afApi?[...vaultCache.keys()].sort():Object.keys(localStorage).filter(k=>k.startsWith(PRE)).map(k=>k.slice(PRE.length)).sort();
+const profiles=()=>saveApi?JSON.parse(saveApi.profiles()):tauriApi||afApi?[...vaultCache.keys()].sort():Object.keys(localStorage).filter(k=>k.startsWith(PRE)).map(k=>k.slice(PRE.length)).sort();
 const storeGet=name=>{if(tauriApi||afApi)return vaultCache.get(name)??null;const v=localStorage.getItem(PRE+name);return v?unb64(v):null};
-async function storePut(name,bytes){
- if(afApi)throw new Error("自動填入模式為唯讀");
+const vaultWriter=window.VaultWrite,pendingWrites=new Map();
+if(vaultWriter){
+ vaultWriter.onmessage=({data})=>{
+  const msg=JSON.parse(data);
+  if(msg.id){pendingWrites.get(msg.id)?.(msg.result);return}
+  vaultCache.set(msg.name,unb64(msg.bytes));
+  if(S?.profile===msg.name){
+   const i=S.meta.findIndex(r=>r.id===msg.meta.id);
+   if(i<0)S.meta.push(msg.meta);else S.meta[i]=msg.meta;
+   stopRev();if(S.ed)renderList();else render();
+  }
+ };
+ vaultWriter.postMessage("ready");
+}
+function checkWrite(result){
+ if(result==="changed")throw new Error("設定檔已變更，請重新驗證。");
+ if(result==="expired")throw new Error("儲存請求已失效，請重新提交網站表單。");
+ if(result!=="ok")throw new Error("寫入驗證失敗，原資料未變更");
+}
+async function finishVaultWrite(id,op,name,expected){
+ const digest=expected?await sha(expected):"";
+ const result=await new Promise(resolve=>{
+  pendingWrites.set(id,resolve);
+  vaultWriter.postMessage(JSON.stringify({id,op,name,expected:digest}));
+ }).finally(()=>pendingWrites.delete(id));
+ checkWrite(result);
+}
+async function storePut(name,bytes,expected=storeGet(name)){
+ if(afApi||saveApi)throw new Error("自動填入模式為唯讀");
  if(!tauriApi){localStorage.setItem(PRE+name,b64(bytes));return}
- const fs=tauriApi.fs,main=await vaultPath(name),tmp=await vaultPath(name,".bin.tmp"),bak=await vaultPath(name,".bin.bak");
+ const id=hex(rb(8));
+ const fs=tauriApi.fs,main=await vaultPath(name),tmp=await vaultPath(name,vaultWriter?"."+id+".bin.tmp":".bin.tmp"),bak=await vaultPath(name,".bin.bak");
  await fs.writeFile(tmp,bytes);
  const back=await fs.readFile(tmp);
- if(back.length!==bytes.length||back.some((v,i)=>v!==bytes[i]))throw new Error("寫入驗證失敗，原資料未變更");
+ if(back.length!==bytes.length||back.some((v,i)=>v!==bytes[i])){
+  await fs.remove(tmp).catch(()=>{});
+  throw new Error("寫入驗證失敗，原資料未變更");
+ }
+ if(vaultWriter){
+  try{await finishVaultWrite(id,"put",name,expected)}
+  catch(e){await fs.remove(tmp).catch(()=>{});throw e}
+  if(storeGet(name)===expected)vaultCache.set(name,bytes.slice());
+  return;
+ }
  const cur=await fs.readFile(main).catch(()=>null);
  if(cur&&isVaultBytes(cur))await fs.copyFile(main,bak);
  await fs.rename(tmp,main);
  vaultCache.set(name,bytes.slice());
 }
-async function storeDel(name){
- if(afApi)throw new Error("自動填入模式為唯讀");
+async function storeDel(name,expected){
+ if(afApi||saveApi)throw new Error("自動填入模式為唯讀");
  if(!tauriApi){localStorage.removeItem(PRE+name);return}
- for(const ext of [".bin",".bin.bak",".bin.tmp"])await tauriApi.fs.remove(await vaultPath(name,ext)).catch(()=>{});
+ if(vaultWriter)await finishVaultWrite(hex(rb(8)),"delete",name,expected);
+ else for(const ext of [".bin",".bin.bak",".bin.tmp"])await tauriApi.fs.remove(await vaultPath(name,ext)).catch(()=>{});
  vaultCache.delete(name);
 }
 async function saveFile(name,data){
@@ -839,7 +889,7 @@ async function authOpen(reason,soft){
  }finally{pw.fill(0)}
 }
 const drop=o=>{if(o){o.recs=null;o.keys=null}};
-async function commit(o,recs){await storePut(S.profile,await seal(o.fmt,o.salt,o.keys,recs));S.meta=metaOf(recs)}
+async function commit(o,recs){await storePut(S.profile,await seal(o.fmt,o.salt,o.keys,recs),o.raw);S.meta=metaOf(recs)}
 
 /* ---------- 畫面 ---------- */
 function refreshGate(){
@@ -956,26 +1006,25 @@ async function bioRenew(name,pw){
 /* ---------- Android 與桌面瀏覽器的儲存請求 ---------- */
 const siteDialog=$("#dlgSiteSave"),siteChannel=window.WebsiteSave;
 const desktopSave=!!tauriApi&&!!window.PwBio?.desktop;
-function finishSiteRequest(id){
- if(siteChannel)siteChannel.postMessage(id);
+function finishSiteRequest(id,notice=""){
+ if(siteChannel)siteChannel.postMessage(JSON.stringify({id,notice:t(notice)}));
  else if(desktopSave)tauriApi.core.invoke("browser_finish",{id}).catch(()=>{});
 }
 let siteRequest=null,siteTimer=null;
-function closeSiteSave(){
+function closeSiteSave(notice=""){
  const req=siteRequest;if(!req)return;
  siteRequest=null;clearTimeout(siteTimer);
  if(req.confirming&&$("#dlgAsk").open)$("#askNo").click();
  req.password="";
  $("#siteMaster").value="";$("#siteUser").value="";$("#siteSource").textContent="";$("#siteStatus").textContent="";
- siteDialog.close();finishSiteRequest(req.id);
+ siteDialog.close();finishSiteRequest(req.id,notice);
+ if(notice&&!siteChannel)toast(notice);
 }
 function siteControls(busy){
  for(const id of ["siteSubmit","siteBio","siteProfile","siteMaster","siteUser"])$("#"+id).disabled=busy;
  $("#siteBio").hidden=!bioHas($("#siteProfile").value);
 }
 function receiveSiteSave(message){
- /* idle：原生端確認沒有待儲存的登入資料，此時才可自動跳出生物辨識，避免蓋住儲存對話框 */
- if(message.data==="idle"){bioAuto();return}
  if(message.data==="pending"){if(!document.hidden)siteChannel.postMessage("claim");return}
  presentSiteSave(JSON.parse(message.data));
 }
@@ -988,17 +1037,20 @@ function presentSiteSave(req){
  if(!req.id)return;
  const names=profiles();
  if(!names.length||S?.ed||document.querySelector("dialog[open]")||!$("#busy").hidden||document.hidden){
-  finishSiteRequest(req.id);
-  return toast(names.length?"請先完成目前的操作，再重新提交網站表單。":"請先建立設定檔，再重新提交網站表單。",1);
+  const notice=names.length?"請先完成目前的操作，再重新提交網站表單。":"請先建立設定檔，再重新提交網站表單。";
+  finishSiteRequest(req.id,notice);
+  if(!siteChannel)toast(notice,1);
+  return;
  }
  siteRequest=req;
  $("#siteSource").textContent=req.cert?t("App：{label}（{pkg}）",req):req.pkg?t("請確認 {pkg} 提供的網站為 {url}",req):t("網站：{url}",req);
  $("#siteUser").value=req.user;
  $("#siteProfile").replaceChildren(...names.map(name=>new Option(name,name)));
- $("#siteProfile").value=S?.profile||$("#uSel").value||names[0];
+ const preferred=saveApi?cfg.last:S?.profile||$("#uSel").value;
+ $("#siteProfile").value=names.includes(preferred)?preferred:names[0];
  $("#siteCancel").disabled=false;siteControls(false);
  siteDialog.showModal();
- siteTimer=setTimeout(()=>{if(!req.writing){closeSiteSave();toast("儲存請求已失效，請重新提交網站表單。",1)}},90000);
+ siteTimer=setTimeout(()=>{if(!req.writing){closeSiteSave("儲存請求已失效，請重新提交網站表單。")}},90000);
  /* Android：預選的設定檔已啟用生物辨識時直接跳出驗證，通過即儲存；取消後可改帳號、設定檔或輸入主碼。只在對話框出現時跳一次，切換設定檔不跳 */
  if(bioFirst()&&!bioBusy&&$("#siteUser").value.trim()&&bioHas($("#siteProfile").value)){$("#siteBio").focus();saveSiteLogin(true)}
 }
@@ -1026,7 +1078,8 @@ async function saveSiteLogin(withBio){
    if(auth.code!=="ok")throw new Error(auth.code==="lockout"?"嘗試次數過多，生物辨識已暫時鎖定，請改用主碼":t("生物辨識失敗：{c}",{c:auth.data||auth.code}));
    pw.fill(0);pw=unb64(auth.data);
   }
-  const raw=storeGet(name);
+  const raw=saveApi?readAutofillVault(saveApi,name):storeGet(name);
+  if(!raw)throw new Error("設定檔已變更，請重新驗證。");
   /* 生物辨識通過卻無法開庫（主碼已變更）：比照解鎖頁停用該設定檔的註冊 */
   opened=await openVault(raw,pw).catch(e=>{
    if(!withBio)throw e;
@@ -1038,14 +1091,14 @@ async function saveSiteLogin(withBio){
   const userOf=r=>(r[cfg.afUser]||r.accountName)===user;
   const confirm=async m=>{req.confirming=true;const yes=await askYesNo(m);req.confirming=false;return yes};
   const matches=opened.recs.filter(r=>(app?appHit(r,app):origin&&siteOrigin(r.url)===origin)&&userOf(r));
-  if(matches.some(r=>r.password===req.password)){closeSiteSave();toast("此帳號與密碼已儲存");return}
+  if(matches.some(r=>r.password===req.password)){closeSiteSave("此帳號與密碼已儲存");return}
   if(matches.length>1)throw new Error(app?"有多筆紀錄符合此 App 與帳號，請在保管庫選擇要更新的紀錄。":"有多筆紀錄符合此網站與帳號，請在保管庫選擇要更新的紀錄。");
-  let done="已加密儲存";
+  let done="已加密儲存",saved;
   if(matches.length){
    const yes=await confirm(app?t("要更新「{profile}」內 {label} 的帳號「{user}」密碼嗎？",{profile:name,label:app.label,user}):t("要更新「{profile}」內 {url} 的帳號「{user}」密碼嗎？",{profile:name,url:req.url,user}));
    if(siteRequest!==req)return;
    if(!yes){closeSiteSave();return}
-   matches[0].password=req.password;
+   saved=matches[0];saved.password=req.password;
   }else{
    // 同帳號同密碼的既有紀錄（例如網站版）：詢問是否連結，避免重複。
    const same=app?opened.recs.filter(r=>userOf(r)&&r.password===req.password):[];
@@ -1054,17 +1107,20 @@ async function saveSiteLogin(withBio){
     link=await confirm(t("「{profile}」已有相同帳號與密碼的紀錄「{rec}」。要把 {label} 連結到該紀錄嗎？選「否」會另存一筆新紀錄。",{profile:name,rec:same[0].accountName,label:app.label}));
     if(siteRequest!==req)return;
    }
-   if(link){same[0].apps=[...(Array.isArray(same[0].apps)?same[0].apps:[]).filter(a=>a.pkg!==app.pkg),app];done="已連結 App"}
-   else opened.recs.push({id:hex(rb(4)),accountType:app?app.label:"",accountName:user,linkedAccount:cfg.afUser==="linkedAccount"?user:"",name:"",notes:[],url:app?"":req.url,...(app?{apps:[app]}:{}),password:req.password});
+   if(link){saved=same[0];saved.apps=[...(Array.isArray(same[0].apps)?same[0].apps:[]).filter(a=>a.pkg!==app.pkg),app];done="已連結 App"}
+   else {saved={id:hex(rb(4)),accountType:app?app.label:"",accountName:user,linkedAccount:cfg.afUser==="linkedAccount"?user:"",name:"",notes:[],url:app?"":req.url,...(app?{apps:[app]}:{}),password:req.password};opened.recs.push(saved)}
   }
   status.textContent=t("加密儲存中…");
   const bytes=await seal(opened.fmt,opened.salt,opened.keys,opened.recs);
   if(siteRequest!==req)return;
-  if(storeGet(name)!==raw)throw new Error("設定檔已變更，請重新驗證。");
+  if(!saveApi&&storeGet(name)!==raw)throw new Error("設定檔已變更，請重新驗證。");
+  const expected=saveApi?await sha(raw):null;
+  if(siteRequest!==req)return;
   req.writing=true;$("#siteCancel").disabled=true;
-  await storePut(name,bytes);
+  if(saveApi)checkWrite(saveApi.replace(name,expected,b64(bytes),JSON.stringify(metaOf([saved])[0])));
+  else await storePut(name,bytes,raw);
   if(S?.profile===name){stopRev();S.meta=metaOf(opened.recs);render()}
-  closeSiteSave();toast(done);
+  closeSiteSave(done);
  }catch(e){if(siteRequest===req)status.textContent=t(e.message)}
  finally{
   drop(opened);pw.fill(0);
@@ -1074,11 +1130,11 @@ async function saveSiteLogin(withBio){
 $("#siteSubmit").onclick=()=>saveSiteLogin(false);
 $("#siteBio").onclick=()=>saveSiteLogin(true);
 $("#siteMaster").onkeydown=e=>{if(isEnter(e)){e.preventDefault();saveSiteLogin(false)}};
-$("#siteCancel").onclick=closeSiteSave;
+$("#siteCancel").onclick=()=>closeSiteSave();
 $("#siteProfile").onchange=()=>{$("#siteMaster").value="";siteControls(false)};
 siteDialog.oncancel=e=>{e.preventDefault();if(!siteRequest?.writing)closeSiteSave()};
 document.addEventListener("visibilitychange",()=>{if(document.hidden&&!siteRequest?.writing)closeSiteSave()});
-addEventListener("pagehide",closeSiteSave);
+addEventListener("pagehide",()=>closeSiteSave());
 
 /* ---------- 自動填入（僅 AutofillAuthActivity 的 WebView，window.PwAF 存在時啟用） ---------- */
 const afReq=(()=>{try{return afApi?JSON.parse(afApi.request()):null}catch{return null}})()||{domain:"",pkg:""};
@@ -1158,7 +1214,7 @@ async function doUnlock(name,pw,fromBio){
      const salt=rb(16),k=await derive(to,pw,salt),out=await seal(to,salt,k,o.recs);
      const back=await unseal(to,k,hdr(out).body);
      if(JSON.stringify(back)!==JSON.stringify(o.recs))throw new Error("轉換驗證失敗，原資料未變更");
-     await storePut(name,out);ses={fmt:to,salt,keys:k};return true;
+     await storePut(name,out,raw);ses={fmt:to,salt,keys:k};return true;
     });
     if(ok)note=t("已自動轉換為 {f}",{f:FMTID[to]});
    }
@@ -1220,11 +1276,12 @@ $("#bCreate").onclick=async()=>{
  if(!NAME_RE.test(name))return toast("設定檔名稱僅允許字母、數字、底線、連字號、中文字元",1);
  if(!p1)return toast("主碼不可為空",1);
  if(p1!==p2)return toast("兩次輸入的主碼不一致",1);
- if(storeGet(name)&&!await askYesNo(t("同名設定檔已存在，重設將清空所有紀錄，是否繼續？")))return;
+ const expected=storeGet(name);
+ if(expected&&!await askYesNo(t("同名設定檔已存在，重設將清空所有紀錄，是否繼續？")))return;
  const w=cfg.weak?weakReason(p1):null;if(w&&!await askYesNo(t("警告：{w}\n仍要使用此主碼嗎？",{w:t(w)})))return;
  const pw=enc.encode(p1),fmt=$("#cFmt").value,salt=rb(16);["#cPw","#cPw2"].forEach(s=>$(s).value="");
  try{
-  const ok=await work(t("建立中…"),async()=>{const k=await derive(fmt,pw,salt);await storePut(name,await seal(fmt,salt,k,[]));return true});
+  const ok=await work(t("建立中…"),async()=>{const k=await derive(fmt,pw,salt);await storePut(name,await seal(fmt,salt,k,[]),expected);return true});
   if(ok){bioRemove(name);$("#cName").value="";S={profile:name,meta:[],sel:null,mode:"view",rev:null,ed:null,multi:null};enter();cfgLast(name);toast("設定檔已建立")}
  }finally{pw.fill(0)}
 };
@@ -1271,8 +1328,15 @@ $("#dt").onclick=async e=>{
   if(Array.isArray(E.rec.apps)){rec.apps=[...$("#dt").querySelectorAll("[data-app]")].map(e=>E.rec.apps[+e.dataset.app]);if(!rec.apps.length)delete rec.apps}
   if(!rec.accountName)return toast("帳號名稱不可為空",1);
   const ok=await work(t("加密儲存中…"),async()=>{
-   const recs=await unseal(E.fmt,E.keys,hdr(rawVault()).body);
-   if(E.rec.id){const i=recs.findIndex(r=>r.id===E.rec.id);if(i<0)throw new Error("找不到原紀錄");recs[i]=rec}else recs.push(rec);
+   E.raw=rawVault();
+   const recs=await unseal(E.fmt,E.keys,hdr(E.raw).body);
+   if(E.rec.id){
+    const i=recs.findIndex(r=>r.id===E.rec.id);
+    if(i<0)throw new Error("找不到原紀錄");
+    const original={...recs[i],notes:recs[i].notes||[]};
+    if(vaultWriter&&JSON.stringify(original)!==JSON.stringify(E.rec))throw new Error("設定檔已變更，請重新驗證。");
+    recs[i]=rec;
+   }else recs.push(rec);
    await commit(E,recs);return true;
   });
   if(ok){endEdit();S.sel=rec.id;render();toast("已加密儲存")}
@@ -1411,19 +1475,22 @@ $("#iNo").onclick=()=>{pend=null;$("#dlgImp").close()};
 $("#iOk").onclick=async()=>{
  const name=$("#iName").value.trim(),er=m=>{$("#iErr").textContent=t(m);$("#iErr").hidden=false};
  if(!NAME_RE.test(name))return er("設定檔名稱僅允許字母、數字、底線、連字號、中文字元");
- if(storeGet(name)&&!await askYesNo(t("匯入將覆蓋同名設定檔現有資料庫，是否繼續？")))return;
+ const expected=storeGet(name);
+ if(expected&&!await askYesNo(t("匯入將覆蓋同名設定檔現有資料庫，是否繼續？")))return;
  if(!pend)return er("匯入資料已失效，請重新選擇檔案");
- try{await storePut(name,pend)}catch(e){return er(e.message||String(e))}
+ try{await storePut(name,pend,expected)}catch(e){return er(e.message||String(e))}
  pend=null;bioRemove(name);$("#dlgImp").close();
  if(S)lock();refreshGate();$("#uSel").value=name;toast("匯入完成，請輸入主碼解鎖");
 };
 async function delDb(name){
  if(!name)return toast("沒有可刪除的設定檔",1);
+ const expected=storeGet(name);
  const a=await askText(t("將永久刪除設定檔「{n}」的加密資料庫，無法復原。\n建議先匯出備份。\n請輸入設定檔名稱以確認：",{n:name}));
  if(a===null)return;
  if(a.trim()!==name)return toast("名稱不符，已取消",1);
  if(!await pinGate(t("請輸入刪除用 PIN")))return;
- await storeDel(name);bioRemove(name);if(S)lock();else refreshGate();toast(t("已刪除設定檔「{n}」",{n:name}));
+ try{await storeDel(name,expected)}catch(e){return toast(e.message,1)}
+ bioRemove(name);if(S)lock();else refreshGate();toast(t("已刪除設定檔「{n}」",{n:name}));
 }
 $("#bDel").onclick=()=>{$(".more").open=false;delDb(S.profile)};
 $("#bDelG").onclick=()=>delDb($("#uSel").value);
@@ -1470,7 +1537,7 @@ $("#cvOk").onclick=async()=>{
    const o=await openVault(raw,pw),salt=rb(16),k=await derive(fmt,pw,salt),out=await seal(fmt,salt,k,o.recs);
    const back=await unseal(fmt,k,hdr(out).body);
    if(JSON.stringify(back)!==JSON.stringify(o.recs))throw new Error("轉換驗證失敗，原資料未變更");
-   await storePut(S.profile,out);drop(o);return true;
+   await storePut(S.profile,out,raw);drop(o);return true;
   });
   if(ok){if(S)S.ses=null;toast(t("已轉換為 {f}",{f:fmtName(fmt)}))}
  }finally{pw.fill(0)}
@@ -1498,7 +1565,7 @@ $("#pwOk").onclick=async()=>{
    const o=await openVault(raw,oldPw),salt=rb(16),k=await derive(fmt,newPw,salt),out=await seal(fmt,salt,k,o.recs);
    const back=await unseal(fmt,k,hdr(out).body);
    if(JSON.stringify(back)!==JSON.stringify(o.recs))throw new Error("轉換驗證失敗，原資料未變更");
-   await storePut(S.profile,out);drop(o);return true;
+   await storePut(S.profile,out,raw);drop(o);return true;
   });
   if(ok){if(S)S.ses=null;toast("主碼已變更，請記得更新備份");if(S&&bioHas(S.profile))await bioRenew(S.profile,newPw)}
   else if(S){$("#dlgPw").showModal();$("#pwOld").focus()}
@@ -1602,6 +1669,7 @@ $("#dlgSet").addEventListener("click",async e=>{
 
 /* ---------- Android 返回鍵（由 MainActivity.kt 呼叫；回傳 true 表示已處理） ---------- */
 window.__pwBack=()=>{
+ if(saveApi&&siteRequest?.confirming){closeSiteSave();return true}
  const layers=[["#dlgSync","#syNo"],["#dlgAsk","#askNo"],["#dlgSiteSave","#siteCancel"],["#dlgAuth","#aNo"],["#dlgConv","#cvNo"],["#dlgPw","#pwNo"],["#dlgImp","#iNo"],["#dlg","#gClose"],["#dlgSet","#sClose"]];
  for(const[d,b]of layers)if($(d).open){$(b).click();return true}
  if(!$("#busy").hidden)return true;
@@ -1625,7 +1693,7 @@ Promise.all([cfgLoad(),bioInit(),storeInit().catch(e=>toast(t("讀取資料庫�
  $("#cFmt").value=cfg.fmt;
  applyLang();
  try{await cfgFlag()}catch{}
- $("#bUnlock").disabled=false;refreshGate();
+ $("#bUnlock").disabled=false;if(!saveApi)refreshGate();
  if(desktopSave){
   const claim=async()=>{
    if(document.hidden)return;
@@ -1636,7 +1704,7 @@ Promise.all([cfgLoad(),bioInit(),storeInit().catch(e=>toast(t("讀取資料庫�
   document.addEventListener("visibilitychange",()=>{if(!document.hidden)claim()});
   await claim();
  }
- if(tauriApi&&siteChannel){
+ if(saveApi&&siteChannel){
   siteChannel.onmessage=receiveSiteSave;
   document.addEventListener("visibilitychange",()=>{if(!document.hidden)siteChannel.postMessage("ready")});
   siteChannel.postMessage("ready");

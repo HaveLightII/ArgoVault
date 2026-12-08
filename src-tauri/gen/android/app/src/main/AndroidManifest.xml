@@ -48,5 +48,6 @@
     </service>
     <!-- configChanges：旋轉等變更不重建畫面，避免生物辨識進行中頁面被重新載入 -->
     <activity android:name=".AutofillAuthActivity" android:exported="false" android:theme="@style/Theme.pypasswords.Autofill" android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode" android:windowSoftInputMode="adjustResize" />
+    <activity android:name=".AutofillSaveActivity" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="" android:theme="@style/Theme.pypasswords.Autofill" android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode" android:windowSoftInputMode="adjustResize" />
 </application>
 </manifest>

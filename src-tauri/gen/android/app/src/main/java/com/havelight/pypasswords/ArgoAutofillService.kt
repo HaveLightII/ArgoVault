@@ -191,7 +191,7 @@ class ArgoAutofillService : AutofillService() {
             val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_CANCEL_CURRENT
             callback.onSuccess(PendingIntent.getActivity(this, 0, intent, flags).intentSender)
           } else {
-            startActivity(intent)
+            startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK))
             callback.onSuccess()
           }
           return

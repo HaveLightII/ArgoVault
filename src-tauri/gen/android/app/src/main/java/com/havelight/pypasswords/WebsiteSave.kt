@@ -18,6 +18,9 @@ internal object WebsiteSave {
   private var login: JSONObject? = null
   private val expire = Runnable { login = null; ticket = null }
 
+  // Main-thread notification for an already running main WebView.
+  var onSaved: ((String, String, String) -> Unit)? = null
+
   fun stage(context: Context, url: String, pkg: String, user: String, password: String, cert: String, label: String): Intent {
     handler.removeCallbacks(expire)
     val id = UUID.randomUUID().toString()
@@ -26,8 +29,7 @@ internal object WebsiteSave {
     login = JSONObject().put("url", url).put("pkg", pkg).put("user", user).put("password", password)
       .put("cert", cert).put("label", label)
     handler.postDelayed(expire, TTL)
-    return Intent(context, MainActivity::class.java).putExtra(EXTRA, id)
-      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    return Intent(context, AutofillSaveActivity::class.java).putExtra(EXTRA, id)
   }
 
   fun ticket(intent: Intent): String? = intent.getStringExtra(EXTRA)?.also { intent.removeExtra(EXTRA) }

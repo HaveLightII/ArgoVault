@@ -5,7 +5,6 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
-import android.util.Base64
 import android.view.WindowManager
 import android.view.autofill.AutofillId
 import android.view.autofill.AutofillManager
@@ -24,39 +23,18 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewAssetLoader
-import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 
-@RequiresApi(Build.VERSION_CODES.O)
-class AutofillAuthActivity : AppCompatActivity() {
-  private lateinit var web: WebView
-  private lateinit var root: FrameLayout
-  private var passId: AutofillId? = null
-  private var userId: AutofillId? = null
-
-  @Suppress("DEPRECATION")
-  private fun idExtra(name: String): AutofillId? =
-    if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(name, AutofillId::class.java)
-    else intent.getParcelableExtra<AutofillId>(name)
+abstract class AutofillWindow : AppCompatActivity() {
+  protected lateinit var web: WebView
+  protected lateinit var root: FrameLayout
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
-    passId = idExtra("passId")
-    userId = idExtra("userId")
-    if (passId == null) {
-      setResult(RESULT_CANCELED)
-      finish()
-      return
-    }
-    val req = JSONObject()
-      .put("domain", intent.getStringExtra("domain") ?: "")
-      .put("scheme", intent.getStringExtra("scheme") ?: "")
-      .put("pkg", intent.getStringExtra("pkg") ?: "")
-      .put("cert", intent.getStringExtra("cert") ?: "")
-      .put("label", intent.getStringExtra("label") ?: "")
+    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+  }
 
+  protected fun loadWindow(configure: (WebView) -> Unit) {
     // 視窗（Theme.pypasswords.Autofill）與 WebView 皆透明：就地模式只在原畫面上顯示生物辨識、進度與選單，
     // 需要完整畫面時由頁面呼叫 PwAF.opaque()。
     web = WebView(this)
@@ -72,11 +50,11 @@ class AutofillAuthActivity : AppCompatActivity() {
       .build()
     web.webViewClient = object : WebViewClient() {
       override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-        loader.shouldInterceptRequest(request.url)
+        loader.shouldInterceptRequest(request.url) ?: WebResourceResponse("text/plain", "utf-8", null)
 
       override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
     }
-    web.addJavascriptInterface(PwAF(this, req.toString()), "PwAF")
+    configure(web)
     web.addJavascriptInterface(PwBio(this, web), "PwBio")
 
     root = FrameLayout(this)
@@ -87,10 +65,51 @@ class AutofillAuthActivity : AppCompatActivity() {
       v.setPadding(b.left, b.top, b.right, b.bottom)
       insets
     }
+    web.loadUrl("https://appassets.androidplatform.net/assets/argovault-af.html")
+  }
+
+  override fun onDestroy() {
+    if (::web.isInitialized) {
+      root.removeView(web)
+      web.removeJavascriptInterface("PwAF")
+      web.removeJavascriptInterface("PwSave")
+      web.removeJavascriptInterface("PwBio")
+      web.destroy()
+    }
+    super.onDestroy()
+  }
+}
+
+@RequiresApi(Build.VERSION_CODES.O)
+class AutofillAuthActivity : AutofillWindow() {
+  private var passId: AutofillId? = null
+  private var userId: AutofillId? = null
+
+  @Suppress("DEPRECATION")
+  private fun idExtra(name: String): AutofillId? =
+    if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(name, AutofillId::class.java)
+    else intent.getParcelableExtra<AutofillId>(name)
+
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    passId = idExtra("passId")
+    userId = idExtra("userId")
+    if (passId == null) {
+      setResult(RESULT_CANCELED)
+      finish()
+      return
+    }
+    val req = JSONObject()
+      .put("domain", intent.getStringExtra("domain") ?: "")
+      .put("scheme", intent.getStringExtra("scheme") ?: "")
+      .put("pkg", intent.getStringExtra("pkg") ?: "")
+      .put("cert", intent.getStringExtra("cert") ?: "")
+      .put("label", intent.getStringExtra("label") ?: "")
+
+    loadWindow { it.addJavascriptInterface(PwAF(this, req.toString()), "PwAF") }
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() { cancelFlow() }
     })
-    web.loadUrl("https://appassets.androidplatform.net/assets/argovault-af.html")
   }
 
   fun cancelFlow() {
@@ -101,7 +120,7 @@ class AutofillAuthActivity : AppCompatActivity() {
   // 完整畫面：系統列內縮的區域不在 WebView 內，補上與頁面相同的底色（index.html 的 --bg）。
   fun opaque() {
     val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-    if (::root.isInitialized) root.setBackgroundColor(Color.parseColor(if (night) "#0E141A" else "#E8ECEF"))
+    root.setBackgroundColor(Color.parseColor(if (night) "#0E141A" else "#E8ECEF"))
   }
 
   fun deliver(user: String, pass: String) {
@@ -115,55 +134,12 @@ class AutofillAuthActivity : AppCompatActivity() {
     setResult(RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, b.build()))
     finish()
   }
-
-  override fun onDestroy() {
-    if (::web.isInitialized) {
-      web.removeJavascriptInterface("PwAF")
-      web.removeJavascriptInterface("PwBio")
-      web.destroy()
-    }
-    super.onDestroy()
-  }
 }
 
 @RequiresApi(Build.VERSION_CODES.O)
-class PwAF(private val act: AutofillAuthActivity, private val reqJson: String) {
-  private val dataDir = act.applicationInfo.dataDir
-  private val vaultDir = File(dataDir, "vault")
-
+class PwAF(private val act: AutofillAuthActivity, private val reqJson: String) : AutofillVault(act.dataDir, 64L * 1024 * 1024) {
   @JavascriptInterface
   fun request(): String = reqJson
-
-  @JavascriptInterface
-  fun profiles(): String {
-    val arr = JSONArray()
-    vaultDir.listFiles()
-      ?.filter { it.isFile && it.name.endsWith(".bin") }
-      ?.map { it.name.removeSuffix(".bin") }
-      ?.sorted()
-      ?.forEach { arr.put(it) }
-    return arr.toString()
-  }
-
-  @JavascriptInterface
-  fun read(name: String, ext: String): String {
-    if (ext != ".bin" && ext != ".bin.bak") return ""
-    if (name.isEmpty() || name.contains('/') || name.contains('\\') || name.contains("..")) return ""
-    val f = File(vaultDir, name + ext)
-    return try {
-      if (f.isFile && f.length() < 64L * 1024 * 1024) Base64.encodeToString(f.readBytes(), Base64.NO_WRAP) else ""
-    } catch (e: Exception) {
-      ""
-    }
-  }
-
-  @JavascriptInterface
-  fun settings(): String = try {
-    val f = File(dataDir, "settings.json")
-    if (f.isFile) f.readText() else "{}"
-  } catch (e: Exception) {
-    "{}"
-  }
 
   @JavascriptInterface
   fun fill(user: String, pass: String) {
