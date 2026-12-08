@@ -15,7 +15,7 @@ An offline, multi-profile password manager: a single-file HTML frontend packaged
 
 ### 簡介
 
-0.3.4 提供 Android arm64-v8a APK 與 Linux amd64 `.deb`；Android 版可從 0.3.3 保留資料覆蓋升級。[下載與發行說明](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.4)
+0.3.5 提供 Android arm64-v8a APK 與 Linux amd64 `.deb`。Android 版可從 0.3.4 覆蓋升級，保留既有設定檔。[下載與發行說明](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.5)
 
 ArgoVault（原名 PyPasswords）是原 Python 命令列程式 `PyPasswords.py` 的 HTML 重寫版。所有資料只存在本機，以主碼加密；前端是單一檔案 `src/index.html`，使用原生 JavaScript，沒有任何外部相依，程式碼中也沒有網路請求（`fetch`、`XMLHttpRequest`、`WebSocket`）。  
 
@@ -66,7 +66,7 @@ ArgoVault（原名 PyPasswords）是原 Python 命令列程式 `PyPasswords.py` 
 
 ### 在 Android 登入後儲存密碼
 
-從 `main` 建置的 Android 版會在目前畫面上方顯示 ArgoVault 儲存彈窗。若安裝的是 0.3.4 發行版，點系統的「儲存」會開啟 ArgoVault 主畫面。
+從 0.3.5 起，點 Android 系統的「儲存」後，可直接在原網站或 App 上方的 ArgoVault 彈窗儲存密碼。
 
 1. 先在 ArgoVault 建立設定檔，再到 Android 系統設定將 ArgoVault 選為自動填入服務。使用 Chrome 時，也要在 Chrome 的自動填入設定選擇「使用其他自動填入服務」。
 2. 在支援自動填入的網站或 App 送出登入表單，點 Android 提示中的「儲存」。在 ArgoVault 彈窗核對網站網址或 App 名稱與套件名稱，確認或補上登入帳號，然後選擇設定檔。
@@ -164,7 +164,7 @@ GPL-3.0 license
 
 ### Overview
 
-Release 0.3.4 includes an Android arm64-v8a APK and a Linux amd64 `.deb`; the APK can be installed over 0.3.3 while keeping existing profiles. [Download and release notes](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.4)
+Release 0.3.5 includes an Android arm64-v8a APK and a Linux amd64 `.deb`. You can install the APK over 0.3.4 and keep your existing profiles. [Download and release notes](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.5)
 
 ArgoVault (formerly PyPasswords) is an HTML rewrite of the original Python command-line tool `PyPasswords.py`. All data stays on the device and is encrypted with a master password. The frontend is a single file, `src/index.html`, written in vanilla JavaScript with no external dependencies and no network requests (`fetch`, `XMLHttpRequest`, `WebSocket`).  
 
@@ -215,7 +215,7 @@ Language, default encryption format, auto-convert to the default format on unloc
 
 ### Save a password on Android
 
-Android builds from `main` show an ArgoVault popup over the current screen. If you installed the 0.3.4 release, tapping the system save prompt opens the main ArgoVault screen.
+Starting in 0.3.5, tap **Save** in the Android system prompt to save your password in an ArgoVault popup over the website or app where you signed in.
 
 1. Create a profile in ArgoVault and select ArgoVault as the autofill service in Android settings. In Chrome, also select **Autofill using another service** in its autofill settings.
 2. Submit a login form on a website or in an app that supports Android autofill, then tap **Save** in the Android prompt. In the ArgoVault popup, check the website address or the app name and package name, review or enter the username, and select a profile.
