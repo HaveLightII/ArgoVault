@@ -31,8 +31,7 @@ ArgoVault（原名 PyPasswords）是原 Python 命令列程式 `PyPasswords.py` 
 - 管理資料：轉換加密格式、變更主碼、刪除資料庫。  
 - 生物辨識解鎖（僅 Android，選用）：每個設定檔可在「更多」啟用，之後解鎖頁出現生物辨識按鈕；主碼永遠可用；查看、新增、編輯、刪除等需再輸入主碼的對話框也可用生物辨識驗證。Android 上已啟用的設定檔以生物辨識為預設：開啟 App 或回到前景時，解鎖頁直接跳出驗證，上述對話框亦同，不必先點按鈕；按「改用主碼」即可改輸入主碼。  
 - 瀏覽器自動填入（僅 Android，選用）：在系統設定選 ArgoVault 為自動填入服務後，於 Chrome 登入頁點欄位即出現建議，解鎖（主碼或生物辨識）後只列出網址符合的紀錄（每筆顯示帳號名稱與帳戶類型），點選即填入；每次填入都要解鎖，填入操作只讀取資料庫。上次使用的設定檔若已啟用生物辨識解鎖，點選建議後不切換到 ArgoVault 畫面，直接在原畫面驗證：恰有一筆符合的紀錄時直接填入，多筆或沒有符合時在原畫面顯示選單，按「改用主碼」才顯示完整的解鎖畫面。
-- 網站密碼儲存（Android 8 以上）：先建立 ArgoVault 設定檔，在 Android 選 ArgoVault 為自動填入服務，並在 Chrome 的自動填入服務設定選擇其他服務。提交支援的網站登入表單時，點系統的「儲存」，在原網頁上的 ArgoVault 彈出視窗核對來源與帳號、選擇設定檔，以主碼或已啟用的生物辨識驗證。預選的設定檔（上次使用的設定檔，若已刪除則選清單第一個）若已啟用生物辨識解鎖，儲存畫面一出現就直接跳出驗證，通過即儲存；要改帳號或設定檔時按「改用主碼」回到儲存畫面。同一網站與帳號的密碼變更時會再詢問是否更新。
-- Android 原生 App 登入（Android 8 以上）：將 ArgoVault 設為系統自動填入服務。在支援的登入表單送出帳密後，點系統的「儲存」，直接在彈出視窗核對 App 與帳號，再驗證設定檔（已啟用生物辨識解鎖時同樣直接跳出驗證）。若恰有一筆相同帳密，可連結既有紀錄；同一 App 與帳號的密碼變更時，會先詢問是否更新。下次登入可解鎖回填。詳情頁可查看已連結的 App，編輯頁可移除連結。
+- Android 8 以上支援儲存網站與原生 App 的登入資料，也可將 App 連結至既有紀錄。操作步驟見[在 Android 登入後儲存密碼](#在-android-登入後儲存密碼)。
 - 介面語言：繁體中文、English、跟隨系統。  
 - 設定集中於「設定」對話框，見下方「設定項目」。  
 
@@ -54,7 +53,7 @@ ArgoVault（原名 PyPasswords）是原 Python 命令列程式 `PyPasswords.py` 
 - 密碼預設遮罩，顯示後自動隱藏；閒置與切到背景後自動鎖定，時間可在設定中調整。  
 - 寫入時先寫暫存檔並讀回比對，通過檢查才取代原檔，並保留 `.bak`。  
 - 刪除用 PIN（選用）：刪除資料庫、單筆刪除、多選刪除時須輸入；PIN 以 PBKDF2-SHA256 雜湊儲存。  
-- 禁止截圖與螢幕錄影（僅 Android，選用）。  
+- Android 主畫面可在設定中禁止截圖與螢幕錄影。自動填入驗證畫面與儲存彈窗一律啟用這項保護。
 - 生物辨識解鎖（僅 Android，選用）：主碼以需要強生物辨識（Class 3）的 Android Keystore 金鑰加密後存放；新增指紋會使其失效，主碼變更時自動重新註冊或停用。便利功能，強度低於主碼。  
 - 自動填入（僅 Android，選用）：鎖定時不洩漏任何帳號，只提供需驗證的建議；網站的請求網域須等於紀錄網址的主機或其子網域才列入預設清單（`evil-example.com` 不符合 `example.com`），其他紀錄須手動展開並顯示警告；切到背景或閒置 90 秒即取消。以生物辨識就地驗證且恰有一筆符合時直接填入，不再顯示清單。
 - 原生 App 回填時會核對已連結 App 的套件名稱與簽署憑證。簽章不同時會顯示警告，並從預設清單排除該紀錄。
@@ -64,6 +63,18 @@ ArgoVault（原名 PyPasswords）是原 Python 命令列程式 `PyPasswords.py` 
 ### 設定項目
 
 語言、預設加密格式、解鎖時自動轉換為預設格式、啟用密碼強度檢查、生成密碼預設長度、禁止截圖與螢幕錄影、閒置自動鎖定、切到背景後鎖定、查看密碼顯示時間、查看密碼前是否再次輸入主碼、自動填入的帳號欄位（僅 Android）、複製密碼後提醒清除剪貼簿、刪除用 PIN。設定存於 `settings.json`（另含上次使用的設定檔名稱，解鎖頁會預先選取它），不加密，PIN 只存雜湊。  
+
+### 在 Android 登入後儲存密碼
+
+從 `main` 建置的 Android 版會在目前畫面上方顯示 ArgoVault 儲存彈窗。若安裝的是 0.3.4 發行版，點系統的「儲存」會開啟 ArgoVault 主畫面。
+
+1. 先在 ArgoVault 建立設定檔，再到 Android 系統設定將 ArgoVault 選為自動填入服務。使用 Chrome 時，也要在 Chrome 的自動填入設定選擇「使用其他自動填入服務」。
+2. 在支援自動填入的網站或 App 送出登入表單，點 Android 提示中的「儲存」。在 ArgoVault 彈窗核對網站網址或 App 名稱與套件名稱，確認或補上登入帳號，然後選擇設定檔。
+3. 輸入該設定檔的主碼，點「儲存」。彈窗預選上次使用的設定檔，若該設定檔已刪除則選清單第一個。帳號已有值且預選設定檔已啟用生物辨識時，會直接提示驗證。要先修改帳號或設定檔，可點「改用主碼」回到彈窗。
+
+同一來源與帳號的密碼已有紀錄時，相同密碼會略過，密碼有變更則會先詢問是否更新。若原生 App 還沒有對應紀錄，而設定檔內恰有一筆相同帳密，在連結提示點「確認」會連結到那筆紀錄，點「取消」會另存一筆。要放棄整次儲存，可按 Android 返回鍵。往後可在紀錄詳情查看已連結的 App，也可在編輯時移除連結。
+
+儲存完成或在帳號與主碼畫面點「取消」後，彈窗會關閉。若在儲存前切到背景或請求逾時（90 秒），請重新送出登入表單。
 
 ### 從桌面 Chrome 或 Edge 儲存網站密碼
 
@@ -96,7 +107,7 @@ npm install
 npm run tauri android build -- --apk --target aarch64
 ```
 
-輸出為 `src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk`，需自行對齊並簽署後才能安裝（例如以 uber-apk-signer）。改了 `src/index.html` 必須重新建置；建置時會自動複製一份給自動填入畫面（`assets/argovault-af.html`，為建置產物，不納入版控）。  
+輸出為 `src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk`，需自行對齊並簽署後才能安裝（例如以 uber-apk-signer）。改了 `src/index.html` 必須重新建置；建置時會自動複製一份給自動填入畫面與儲存彈窗（`assets/argovault-af.html`，為建置產物，不納入版控）。
 
 macOS 版：  
 
@@ -120,7 +131,7 @@ Android 版已在三星 arm64 實機測試；macOS 版可建置，但尚未完�
 | --- | --- |
 | `src/index.html` | 全部前端（介面、加密、儲存層） |
 | `src-tauri/` | Tauri 2 專案（Rust、設定、權限、圖示） |
-| `src-tauri/gen/android/` | Android 專案，含 `MainActivity.kt`（狀態列內縮、禁止截圖、返回鍵）、`PwBio.kt`（生物辨識橋接）、`ArgoAutofillService.kt` 與 `AutofillAuthActivity.kt`（自動填入服務與驗證畫面）、`res/layout/autofill_item.xml`（建議按鈕版面） |
+| `src-tauri/gen/android/` | Android 專案，含 `MainActivity.kt`（狀態列內縮、禁止截圖、返回鍵）、`PwBio.kt`（生物辨識橋接）、`ArgoAutofillService.kt` 與 `AutofillAuthActivity.kt`（自動填入服務與驗證畫面）、`AutofillSaveActivity.kt`（儲存彈窗）、`VaultFiles.kt`（設定檔寫入與版本檢查）、`res/layout/autofill_item.xml`（建議按鈕版面） |
 | `browser-extension/`、`src-tauri/src/browser/` | 桌面 Chrome／Edge 擴充功能與原生通訊 |
 | `HANDOFF.md` | 開發交接文件 |
 
@@ -169,8 +180,7 @@ Opened directly in a browser, data is kept in `localStorage`; inside Tauri it is
 - Data management: convert encryption format, change the master password, delete a database.  
 - Biometric unlock (Android only, optional): enable it per profile under More; the unlock screen then shows a biometric button. The master password always works; the re-authentication dialogs (viewing, adding, editing, deleting and so on) also accept biometric verification. On Android an enrolled profile uses biometrics by default: the unlock screen shows the prompt as soon as the app opens or returns to the foreground, and so do those dialogs, with no extra tap; choose **Use master password** to type it instead.  
 - Browser autofill (Android only, optional): after choosing ArgoVault as the autofill service in system settings, tapping a field on a Chrome login page shows a suggestion; after unlocking (master password or biometrics) only records whose URL matches are listed (each shows the account name and account type), and one tap fills the fields. Every fill requires unlocking. If the last used profile has biometric unlock enabled, tapping the suggestion does not switch to the ArgoVault screen; the prompt appears right over the current screen. A single matching record is filled in directly, several or no matches show a picker in place, and **Use master password** opens the full unlock screen.
-- Save website passwords (Android 8+). Create a profile, select ArgoVault as the Android autofill service, and enable autofill using another service in Chrome. After submitting a supported login form, tap the system save prompt. In the ArgoVault popup over the page, review the source and username, select a profile, and authenticate with the master password or enrolled biometrics. If the preselected profile (the last one used, or the first available profile) has biometric unlock enabled, the prompt appears as soon as the save screen opens and the login is saved once you pass it; tap Use master password to return to the save screen and change the username or profile. Updating an existing login requires confirmation.
-- Android app logins (Android 8+). Select ArgoVault as the system autofill service. After submitting a supported login form, tap **Save**, then check the app and username and authenticate in the popup (the biometric prompt likewise appears right away when biometric unlock is enabled). If exactly one record has the same credentials, you can link it. ArgoVault asks before updating a changed password for the same app and username. Unlock to fill the next login. View linked apps in the record details and remove links in the editor.
+- Android 8 and later can save website and app logins and link an app to an existing record. [Save a password on Android](#save-a-password-on-android)
 - UI language: Traditional Chinese, English, or follow the system.  
 - Preferences are collected in one Settings dialog (see "Settings" below).  
 
@@ -192,7 +202,7 @@ The plaintext is JSON: `{"records":[...]}`. Argon2id is a hand-written JavaScrip
 - Passwords are masked by default and hidden again automatically; the app locks after idle time or after being in the background, both configurable.  
 - Writes go to a temporary file first and are read back and compared before replacing the original, which is kept as `.bak`.  
 - Optional deletion PIN: required to delete a database, a single record or multiple records; stored as a PBKDF2-SHA256 hash.  
-- Optional screenshot and screen-recording block (Android only).  
+- On Android, you can block screenshots and screen recording in the main app. The autofill authentication screen and save popup always use this protection.
 - Optional biometric unlock (Android only): the master password is encrypted with an Android Keystore key that requires a strong (Class 3) biometric; enrolling a new fingerprint invalidates it, and changing the master password re-enrolls or disables it. A convenience feature, weaker than the master password.  
 - Autofill (Android only, optional): while locked it exposes no accounts, only an authentication-required suggestion; for websites, the request domain must equal the record URL host or be a subdomain of it (`evil-example.com` does not match `example.com`), other records must be revealed manually with a warning; it is cancelled when the app goes to the background or after 90 seconds idle. After in-place biometric verification a single matching record is filled without showing the list.
 - For native app autofill, ArgoVault checks the linked app’s package name and signing certificate. A certificate mismatch displays a warning and excludes the record from the default list.
@@ -202,6 +212,18 @@ The plaintext is JSON: `{"records":[...]}`. Argon2id is a hand-written JavaScrip
 ### Settings
 
 Language, default encryption format, auto-convert to the default format on unlock, password strength check, default generated length, block screenshots and screen recording, idle auto-lock, lock after background, password reveal time, re-entering the master password before revealing a password, the field used as the autofill username (Android only), clipboard reminder after copying, and the deletion PIN. Settings are stored in `settings.json` (which also records the name of the last used profile, preselected on the unlock screen), unencrypted; only a hash of the PIN is stored.  
+
+### Save a password on Android
+
+Android builds from `main` show an ArgoVault popup over the current screen. If you installed the 0.3.4 release, tapping the system save prompt opens the main ArgoVault screen.
+
+1. Create a profile in ArgoVault and select ArgoVault as the autofill service in Android settings. In Chrome, also select **Autofill using another service** in its autofill settings.
+2. Submit a login form on a website or in an app that supports Android autofill, then tap **Save** in the Android prompt. In the ArgoVault popup, check the website address or the app name and package name, review or enter the username, and select a profile.
+3. Enter the profile’s master password and tap **Save**. ArgoVault preselects the last profile used, or the first in the list if that profile was deleted. If the username is filled in and the selected profile has biometric unlock enabled, authentication starts automatically. Choose **Use master password** to edit the username or change profiles first.
+
+For the same source and username, ArgoVault skips an identical password and asks before updating a changed one. If an Android app has no matching record and exactly one record has the same credentials, tap **OK** in the link prompt to link the app or **Cancel** to save a separate record. Press Android Back to abandon the save. The record details show linked apps, and you can remove a link in the editor.
+
+The popup closes when you finish or tap **Cancel** on the screen with the username and master password. If you leave it before saving or the request expires after 90 seconds, submit the login form again.
 
 ### Save website passwords from desktop Chrome or Edge
 
@@ -234,7 +256,7 @@ npm install
 npm run tauri android build -- --apk --target aarch64
 ```
 
-The output is `src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk`; align and sign it yourself before installing (for example with uber-apk-signer). Changing `src/index.html` requires a rebuild; the build also copies it for the autofill screen (`assets/argovault-af.html`, a build artifact that is not tracked in git).  
+The output is `src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk`; align and sign it yourself before installing (for example with uber-apk-signer). Changing `src/index.html` requires a rebuild; the build also copies it for the autofill screen and save popup (`assets/argovault-af.html`, a build artifact that is not tracked in git).
 
 macOS:  
 
@@ -258,7 +280,7 @@ The Android build has been tested on a Samsung arm64 device; the macOS build is 
 | --- | --- |
 | `src/index.html` | The entire frontend (UI, cryptography, storage layer) |
 | `src-tauri/` | Tauri 2 project (Rust, configuration, permissions, icons) |
-| `src-tauri/gen/android/` | Android project, including `MainActivity.kt` (status bar insets, screenshot block, back key), `PwBio.kt` (biometric bridge), `ArgoAutofillService.kt` and `AutofillAuthActivity.kt` (autofill service and authentication screen), and `res/layout/autofill_item.xml` (suggestion layout) |
+| `src-tauri/gen/android/` | Android project, including `MainActivity.kt` (status bar insets, screenshot block, back key), `PwBio.kt` (biometric bridge), `ArgoAutofillService.kt` and `AutofillAuthActivity.kt` (autofill service and authentication screen), `AutofillSaveActivity.kt` (save popup), `VaultFiles.kt` (profile writes and version checks), and `res/layout/autofill_item.xml` (suggestion layout) |
 | `browser-extension/`, `src-tauri/src/browser/` | Desktop Chrome / Edge extension and native messaging host |
 | `HANDOFF.md` | Development handoff document (Traditional Chinese) |
 

@@ -1,6 +1,6 @@
 # ArgoVault 交接文件
 
-最後更新：2026-12-05（目前版本 0.3.4）。原名 PyPasswords（2026-11-11 改名）。本文件不內嵌程式碼，程式以快照檔（第 12 節）一併提供。
+更新於 2026-12-08。已發行版本為 0.3.4，`main` 的 Android 儲存彈窗自提交 `42ef200` 起提供。原名 PyPasswords（2026-11-11 改名）。本文件不內嵌程式碼，程式以快照檔（第 12 節）一併提供。
 
 ## 1. 專案與目前狀態
 
@@ -27,6 +27,7 @@
 | 非瀏覽器 App 的自動填入與儲存（見 6.5 末段） | SM-T500 實機（Android 12）以原生測試 App 通過新增、更新確認、更新後回填、詳情顯示與移除連結。Chrome 157 通過網站儲存與回填。連結既有紀錄與簽章不符警告亦已在 SM-T500 與 Android 14 模擬器驗證。SM-A1760 與第三方 App 相容性待測（2026-11-23） |
 | Android 以生物辨識為預設解鎖、就地自動填入、記住上次使用的設定檔（見 6.4、6.5） | 2026-12-04 實作；前端流程以 headless Chrome 加假橋接通過 29 項；隨 0.3.3 發行（`versionCode` 3003）；實機 SM-A076B（Android 17）以 adb 驅動通過 8.2 第 8 至 12 項，原生 App 的就地填入與畫面外觀（無法截圖）未驗證 |
 | 儲存登入密碼對話框以生物辨識為預設（僅 Android，見 6.5） | 2026-12-05 實作，只改 `src/index.html`；前端流程以 headless Chrome 加假橋接通過 59 項；同日實機 SM-A1760（Android 17，Chrome 160）以 adb 驅動通過 8.2 第 13 項中不需按指紋的部分（自動跳出、取消後對話框仍在且不重跳、驗證中按 Home）；指紋通過後寫入、原生 App 來源未實測；隨 0.3.4 發行（`versionCode` 3004） |
+| Android 在來源畫面儲存密碼（`42ef200`，見 6.5、8.2） | SM-A1760（Android 17）獨立測試套件已用主碼完成新增、更新、連結與取消。發行前仍需從系統儲存提示走完生物辨識流程。 |
 | 桌面 Chrome／Edge 儲存網站密碼（擴充功能，見 6.9） | macOS Chrome 與 Edge 實測 OK；Windows 僅在 Wine 驗證原生通訊，實機待驗證 |
 
 ## 2. 使用者偏好（需遵守）
@@ -96,7 +97,7 @@
 - 主碼輸入後立即轉 `Uint8Array` 並清空輸入框，用畢 `fill(0)`；Argon2id 在 Blob Worker 執行，緩衝運算後清零，Worker 用完即終止。JavaScript 無法保證覆寫字串記憶體。  
 - 查看密碼預設遮罩，自動隱藏並倒數；編輯期間只保留不可匯出的 `CryptoKey`，儲存時重新解密最新資料後合併，編輯表單閒置 120 秒取消。  
 - `pagehide` 立即鎖定；進背景立即清除已顯示密碼與編輯表單，超過設定時間整體鎖定。  
-- 寫入：先寫 `.bin.tmp`，讀回比對，現有檔通過格式檢查才複製為 `.bin.bak`，最後改名取代；啟動時清掉殘留 `.tmp`。  
+- App 將密文寫入暫存檔並讀回比對，保留可用的 `.bin.bak` 後才替換主檔。Android 主畫面的 `VaultWrite` 和儲存彈窗共用 `VaultFiles.change`，寫入前會檢查剛才開啟的密文版本（見 6.5）。
 
 ## 5. `index.html` 結構與不可破壞的約定
 
@@ -129,13 +130,16 @@
 | `src/main/res/xml/autofill_service.xml` | 自動填入服務設定 |
 | `src/main/res/layout/autofill_item.xml` | 自動填入建議的 `RemoteViews` 版面（固定深藍底 `#234E70`、白字、App 圖示，不隨系統主題） |
 | `src/main/res/values/themes.xml` | `Theme.pypasswords.Autofill`：驗證畫面的透明視窗（`windowIsTranslucent`、無轉場動畫、背景調暗 0.4） |
-| `src/main/AndroidManifest.xml` | `INTERNET`、`USE_BIOMETRIC`、`ACCESS_LOCAL_NETWORK`、`QUERY_ALL_PACKAGES` 權限、服務與驗證畫面宣告（驗證畫面套用上述 theme 並宣告 `configChanges`，旋轉不重建） |
+| `src/main/AndroidManifest.xml` | `INTERNET`、`USE_BIOMETRIC`、`ACCESS_LOCAL_NETWORK`、`QUERY_ALL_PACKAGES` 權限、服務、填入驗證與儲存彈窗宣告。兩個 Activity 共用透明主題及 `configChanges`，可在旋轉時保留畫面 |
 | `build.gradle.kts` | `androidx.biometric:1.1.0`、`androidx.webkit:1.14.0`、`minSdk = 24`、`compileSdk`／`targetSdk = 37`、任務 `syncAutofillAsset`（把 `src/index.html` 複製成 `assets/argovault-af.html`，掛在 `preBuild`） |
-| `proguard-rules.pro` | 保留 `PwBio`、`PwAF` 的 `@JavascriptInterface` 方法 |
+| `proguard-rules.pro` | 保留 `PwBio`、`PwAF`、`AutofillVault` 與儲存彈窗 `SaveVault` 的 `@JavascriptInterface` 方法 |
+| `src/test/java/com/havelight/pypasswords/VaultFilesTest.kt` | JUnit 測試涵蓋過期的替換與刪除請求，以及從備份復原後的寫入 |
 
 ### 6.2 禁止截圖
 
 JS 把 `1` 或 `0` 寫入 `<AppData>/secure.flag`；`MainActivity` 在 `onCreate` 讀取並對視窗加減 `FLAG_SECURE`，以 `FileObserver` 監看（同時監看 `filesDir` 作保險），切換即時生效。依賴「`appDataDir` 就是 `dataDir`」（`run-as ls` 已支持）。最近工作畫面縮圖會變黑，屬預期。  
+
+`AutofillWindow` 會為填入驗證畫面和儲存彈窗設定 `FLAG_SECURE`。主畫面關閉「禁止截圖與螢幕錄影」時，這兩個視窗仍有截圖保護。
 
 ### 6.3 返回鍵
 
@@ -152,7 +156,7 @@ JS `window.__pwBack()` 回傳 `true` 表示已處理；`MainActivity` 以 `OnBac
 - 預設解鎖方式（2026-12-04，僅 Android）：解鎖頁選定的設定檔已註冊時自動跳出 `BiometricPrompt`，時機為 App 啟動與回到前景；手動鎖定後不跳。查看、新增、編輯、刪除的主碼對話框同樣自動跳出，儲存登入密碼對話框亦同（2026-12-05，見 6.5）。桌面版（6.6、6.7）維持手動。
 - 取消時回傳的資料是 `BiometricPrompt` 錯誤碼：`10` 使用者關閉（返回鍵、點外側）、`13`「改用主碼」鈕、`5` 系統取消（常數已以 `javap` 對 `biometric-1.1.0.aar` 核對）。`PwBio.prompt` 在 `supportFragmentManager.isStateSaved`（畫面已進背景）時直接回 `cancel` 加 `5`：此時 `BiometricPrompt.authenticate` 只記錄錯誤而不回呼，頁面會一直等待（已以 `javap -c` 核對同一 AAR 的 `BiometricPrompt.authenticateInternal`）。  
 
-### 6.5 Android 自動填入（Chrome 與原生 App）
+### 6.5 Android 自動填入與儲存（Chrome 與原生 App）
 
 流程：Chrome 登入頁點欄位 → 系統顯示「ArgoVault」建議 → `AutofillAuthActivity` 解鎖（主碼或指紋）→ 顯示網址符合的紀錄 → 點選後回傳 `Dataset`，欄位被填入。上次使用的設定檔已註冊生物辨識時改走就地模式（下列第一項）。  
 
@@ -169,11 +173,11 @@ JS `window.__pwBack()` 回傳 `true` 表示已處理；`MainActivity` 以 `OnBac
 - 已知限制：不支援先填帳號、下一頁才填密碼的多步驟登入；只針對 Chrome；網域取決於瀏覽器是否提供；`afUser` 是暫時做法（紀錄沒有專屬登入帳號欄位），不合用時可改為新增獨立欄位。  
 - 已驗證（2026-11-13）：資料集層級驗證一次點擊即填入；`profiles()` 找得到檔案；`assets/` 額外檔案未被清除。未驗證：Argon2id 的 Blob Worker 可在該 WebView 運作。  
 
-網站儲存使用 Android `SaveInfo`。使用者同意系統提示後，服務核對同一次請求的欄位 ID、表單與網站，透過一次性票證啟動透明的 `AutofillSaveActivity`，在來源畫面上顯示儲存對話框。登入資料只傳給內建 WebView 的主框架。彈窗沿用設定檔驗證與加密流程，`VaultFiles` 會核對原密文的 SHA-256、保留備份並原子替換檔案，更新密碼前依網站來源與登入帳號精確比對並要求確認。手動取消、切到背景或逾時會清除待儲存資料。
+網站儲存使用 Android `SaveInfo`。使用者同意系統提示後，服務核對同一次請求的欄位 ID、表單與網站，透過一次性票證啟動透明的 `AutofillSaveActivity`，在來源畫面上顯示儲存對話框。登入資料只傳給內建 WebView 的主框架。彈窗沿用設定檔驗證與加密流程，更新密碼前會依來源與登入帳號比對並要求確認。手動取消、切到背景或逾時會清除待儲存資料。
 
 儲存對話框的生物辨識（2026-12-05，僅 Android，網站與 App 來源共用）：預選設定檔（`cfg.last`，若不存在則使用清單第一個）已註冊且 `bioFirst()` 成立時，對話框一出現就跳出 `BiometricPrompt`，標題為「儲存至「<設定檔>」」；通過即寫入，更新密碼與連結 App 的確認照舊。帳號欄空白、設定檔未註冊、桌面版都不自動跳。取消（「改用主碼」或返回鍵）後留在對話框、不重跳，可改帳號、設定檔或輸入主碼。`saveSiteLogin` 的生物辨識分支比照解鎖頁處理結果：`invalidated`、`missing` 清除註冊，`lockout` 提示改用主碼，驗證通過卻無法開庫（主碼已變更）時停用註冊。前提是 `BiometricPrompt` 顯示期間 WebView 不觸發 `visibilitychange`（否則對話框會被 `closeSiteSave` 關掉）；2026-12-05 於 SM-A1760（Android 17）實機成立：指紋視窗顯示與關閉後，對話框與已填的帳號都還在。其他機型未測。
 
-2026-12-08 於 SM-A1760（Android 17）以獨立測試套件將合成登入請求交給儲存彈窗。已測主碼錯誤後重試、新增、確認或拒絕更新、連結原生 App、重複略過、返回來源畫面，以及 PWV1、PWV2、PWV3 的密文讀回。主程式 WebView 存活時也驗證了快取更新、拒絕過期寫入及後續編輯。此輪使用主碼驗證。
+主畫面送出 `VaultWrite` 請求，彈窗透過 `PwSave.replace` 寫入。兩者以開啟設定檔時的密文 SHA-256 核對磁碟上的版本。若另一個視窗已寫入，`VaultFiles.change` 會回傳 `changed`，由使用者重新驗證。彈窗成功寫入後，`WebsiteSave.onSaved` 會通知已開啟的主畫面更新密文快取及該筆紀錄的清單資料。
 
 2026-11-19 於 SM-T500（Android 12）以 Chrome 提交本機測試表單，實測系統提示、選擇設定檔、主碼驗證、新增、確認更新與解密讀回。網站以 Android 提供的通訊協定與主機識別，本次 Chrome 未提供連接埠。PWV1 至 PWV3 的新增、重複略過、更新確認與取消另以測試資料驗證。  
 
@@ -182,7 +186,7 @@ JS `window.__pwBack()` 回傳 `true` 表示已處理；`MainActivity` 以 `OnBac
 - 填入：`afMatch` 比對紀錄 `apps` 內的 `pkg` 與 `cert`；套件相同但簽章不同時不列為符合並顯示警告（優先於「顯示所有紀錄」的提示）。尚未連結該 App 的紀錄仍支援舊的「`url` 等於套件名稱」比對。
 - 儲存（`saveSiteLogin` 的 App 分支）：`apps` 符合且帳號相同則確認後更新密碼；否則若恰有一筆帳號與密碼皆相同的紀錄，詢問是否連結（同套件的舊連結會被取代）；其餘新增一筆（`accountType` 預填 App 名稱）。編輯頁可逐項移除連結。  
 - 需要 `QUERY_ALL_PACKAGES`：實測沒有此權限時查不到來源 App 的簽章，服務就不附 `SaveInfo`。  
-- App 來源的儲存由服務直接 `startActivity` 開啟獨立的儲存彈窗，不回傳 `IntentSender`：測試 App 登入後即 `finish()`，回傳 `IntentSender` 時主畫面沒有被開啟（Android 14 模擬器實測；原因推測是系統經由已結束的畫面啟動，未查證原始碼）。網站來源維持原做法。
+- Android 9 以上的網站儲存會透過 `SaveCallback.onSuccess(IntentSender)` 開啟彈窗。原生 App 送出登入後可能立即結束 Activity，因此服務直接呼叫 `startActivity` 開啟獨立工作。Android 8 的網站儲存也走直接啟動路徑。
 - 系統在填入值未被修改時不跳儲存提示，所以用「顯示所有紀錄」手動選取不會建立連結；待辦（階段二）：選取後留下不含密碼的待辦，主程式下次解鎖時詢問是否連結。階段三：放寬 `isInput`（目前要求 `className` 含 `EditText`，Compose、Flutter 是否符合未測）、多步驟登入。  
 - 測試方式：自製最小 App（兩個 `EditText` 與一個呼叫 `finish()` 的按鈕），以 `aapt2`、`javac`、`d8` 建置；換另一把金鑰重簽後重裝可測簽章不符。儲存彈窗的 `FLAG_SECURE` 使截圖為空，可用 `uiautomator dump`（需連續執行兩次才會出現 WebView 內容）。
 
@@ -302,7 +306,9 @@ npm run tauri build
 - 指紋視窗顯示時按 Home：視窗消失；再開主程式只出現解鎖頁的指紋視窗（標題「生物辨識解鎖」），沒有殘留的儲存對話框。  
 - 未測：指紋通過後的寫入與更新確認（需使用者按指紋，且會寫入真實設定檔）、原生 App 來源、預選設定檔未啟用的情形；自動填入清單副標的帳戶類型（需解鎖）也未在實機目視。  
 
-檢查清單（第 8 至 12 項為 2026-12-04 新增；第 13 項為 2026-12-05 新增，實測範圍見上段）：  
+2026-12-08 於 SM-A1760（Android 17）以獨立測試套件將合成登入請求交給儲存彈窗。已測主碼錯誤後重試、新增、確認或拒絕更新、連結原生 App、重複略過、返回來源畫面，以及 PWV1、PWV2、PWV3 的密文讀回。主程式 WebView 存活時也驗證了快取更新、拒絕過期寫入及後續編輯。此輪使用主碼驗證。測試保留手機原有的 ArgoVault 安裝與自動填入服務設定。
+
+以下清單適用於目前的 `main`。12 月 4 日與 5 日的實測紀錄對應當時由主程式承接儲存的版本。
 
 1. 設定頁狀態顯示「已啟用」；Chrome 已選「使用其他服務自動填入」。  
 2. 紀錄填了「網站網址」後，登入頁點欄位出現「ArgoVault」建議。  
@@ -314,12 +320,13 @@ npm run tauri build
 8. 已啟用生物辨識的設定檔：冷啟動與從背景回來都直接跳出指紋視窗；手動鎖定後不跳；取消後可輸入主碼且不會重跳。  
 9. 查看密碼、新增、編輯、刪除：主碼對話框出現時直接跳出指紋視窗，取消後可輸入主碼。  
 10. Chrome 與原生 App 點建議後不切到 ArgoVault 畫面，只有背景變暗與指紋視窗；單筆符合直接填入；多筆符合出現卡片選單，點卡片以外的空白處即取消；按「改用主碼」出現完整畫面且系統列區域底色正常；返回鍵或點外側關閉後回到原畫面，沒有殘留的透明層。  
-11. 接受系統儲存提示開啟主程式時，只出現儲存對話框，不疊上解鎖頁的指紋視窗（2026-12-05 起，儲存對話框自己會跳出標題為「儲存至「<設定檔>」」的指紋視窗，見第 13 項）。  
+11. 從 Chrome 和支援自動填入的原生 App 各送出一次登入。點系統的「儲存」後應直接顯示 `AutofillSaveActivity`，可在彈窗內檢查來源、帳號和設定檔。以主碼儲存或按返回鍵取消後，確認回到來源畫面。
 12. 驗證中旋轉螢幕、驗證中按 Home 再回來，都不會卡在看不見的畫面。  
 13. 儲存對話框（網站與原生 App 各測一次）：預選設定檔已啟用生物辨識時直接跳出指紋視窗，對話框沒有因此被關閉；通過即儲存，同來源同帳號而密碼不同時仍先詢問是否更新；按「改用主碼」或返回鍵後留在對話框、不重跳，可改帳號、設定檔後以主碼或「使用生物辨識儲存」鈕完成；驗證中按 Home 再回來，請求已取消且沒有殘留；預選設定檔未啟用時不跳。  
 
 ### 8.3 未驗證
 
+- 新儲存彈窗仍需在完整 APK 上從 Chrome 與第三方 App 的系統提示一路驗證至實際指紋通過、寫入與更新確認。12 月 8 日獨立套件的測試起點是合成登入請求。
 - 匯出的 `.bin` 與 `.sha256` 以 `sha256sum` 比對、以原 Python 版解密；JS 寫出的 PWV2 由 Python 解密。  
 - Android SAF 寫入是否截斷既有檔、`defaultPath` 是否生效；系統檔案對話框讓 App 進背景時為何不觸發 `pagehide` 鎖定（實測正常，原因未確認）。  
 - 禁止截圖的最近工作畫面縮圖細節；重開偶發卡頓的真正原因（目前未再重現，復發時收集 `adb logcat -v time | grep -iE "\[PW\]|pypasswords|AndroidRuntime|FATAL|ANR|chromium|tauri"`）。  
@@ -365,7 +372,7 @@ npm run tauri build
 cd ~/gits/ArgoVault
 a=src-tauri/gen/android/app
 k=$a/src/main/java/com/havelight/pypasswords
-tar -czf ~/ArgoVault_snapshot_$(date +%Y%m%d).tar.gz HANDOFF.md README.md package.json src/index.html browser-extension/ src-tauri/src/browser/ src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/build.rs src-tauri/Info.plist src-tauri/capabilities/default.json src-tauri/src/lib.rs src-tauri/src/sync.rs src-tauri/src/main.rs src-tauri/macos/bio.swift $a/build.gradle.kts $a/proguard-rules.pro $a/src/main/AndroidManifest.xml $a/src/main/res/xml/autofill_service.xml $a/src/main/res/values/strings.xml $k/MainActivity.kt $k/PwBio.kt $k/ArgoAutofillService.kt $k/WebsiteSave.kt $k/AutofillSaveActivity.kt $k/VaultFiles.kt $k/AutofillAuthActivity.kt $a/src/main/res/layout/autofill_item.xml
+tar -czf ~/ArgoVault_snapshot_$(date +%Y%m%d).tar.gz HANDOFF.md README.md package.json src/index.html browser-extension/ src-tauri/src/browser/ src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/build.rs src-tauri/Info.plist src-tauri/capabilities/default.json src-tauri/src/lib.rs src-tauri/src/sync.rs src-tauri/src/main.rs src-tauri/macos/bio.swift $a/build.gradle.kts $a/proguard-rules.pro $a/src/main/AndroidManifest.xml $a/src/main/res/xml/autofill_service.xml $a/src/main/res/values/strings.xml $k/MainActivity.kt $k/PwBio.kt $k/ArgoAutofillService.kt $k/WebsiteSave.kt $k/AutofillSaveActivity.kt $k/VaultFiles.kt $k/AutofillAuthActivity.kt $a/src/main/res/values/themes.xml $a/src/main/res/layout/autofill_item.xml $a/src/test/java/com/havelight/pypasswords/VaultFilesTest.kt
 tar -tzf ~/ArgoVault_snapshot_$(date +%Y%m%d).tar.gz
 ```
 
@@ -415,6 +422,8 @@ tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.h
 - 2026-12-05：版本改為 0.3.4（Android 版本碼 3004；`tauri.conf.json`、`Cargo.toml`、`package.json` 與兩個 lock 檔，README 的下載說明同步）。於 Ubuntu 主機建置 arm64-v8a APK（SHA-256 `b4bfa297900df633dc87df131b7505ac1f4e4f59c05cad4047896a738a157bb8`，uber-apk-signer 1.3.0 簽署，憑證與 GitHub 0.3.3 APK 以 `apksigner verify --print-certs` 比對一致；內容與實機驗證的建置只差版本號）與 amd64 `.deb`（SHA-256 `7f5c273edd458628a4bf5217580ea5ab34a84664e2fff53ea0615ded9fd498d9`，相依 `libwebkit2gtk-4.1-0`、`libgtk-3-0`；解開後以 `xvfb-run` 確認可啟動並建立資料目錄，未做介面實測）。APK 已覆蓋安裝到 SM-A1760：安裝成功、版本顯示 0.3.4、行程啟動且無當機紀錄；當時手機已鎖定，未做畫面檢查。未附 macOS 與 Windows 安裝檔。已公開發佈 [GitHub Release 0.3.4](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.4)（標籤 `0.3.4` 指向 `f05627a`），發佈後下載兩個附件核對雜湊一致。  
 
 - 2026-12-05：以 `mdtopdf README.md`（`~/.local/bin/mdtopdf`，pandoc 加 xelatex）重新產生 `README.pdf`（10 頁，內容為 0.3.4；先前的版本停在 2026-11-13）。README 開頭的 shields.io 徽章是 SVG，pandoc 抓得到圖時需要 `rsvg-convert`（套件 `librsvg2-bin`），否則 LaTeX 以 `Package svg Error` 失敗；Ubuntu 主機已於同日以 `sudo apt install librsvg2-bin` 安裝，之後可直接執行（macOS 主機是否已有未確認）。`sudo` 須在一般終端機執行：Claude Code 的 `!` 沒有終端機，會以 `A terminal is required to authenticate` 失敗。舊版 PDF 的徽章只有替代文字，新版為圖形。  
+
+- 2026-12-08（`42ef200`）Android 網站與原生 App 的密碼儲存改為來源畫面上的獨立彈窗。主畫面與彈窗共用密文版本檢查。實機與 JUnit 涵蓋範圍見 6.1、8.2。中英文 README 與隨附 PDF 均標示了此流程與 0.3.4 發行版的差異。
 
 ## 參考資料
 
