@@ -15,7 +15,7 @@ An offline, multi-profile password manager: a single-file HTML frontend packaged
 
 ### 簡介
 
-0.3.5 提供 Android arm64-v8a APK 與 Linux amd64 `.deb`。Android 版可從 0.3.4 覆蓋升級，保留既有設定檔。[下載與發行說明](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.5)
+0.3.6 提供 Android arm64-v8a APK。只有密碼欄時，自動填入只會填入密碼。可從 0.3.5 覆蓋升級並保留既有設定檔。[下載與發行說明](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.6)
 
 ArgoVault（原名 PyPasswords）是原 Python 命令列程式 `PyPasswords.py` 的 HTML 重寫版。所有資料只存在本機，以主碼加密；前端是單一檔案 `src/index.html`，使用原生 JavaScript，沒有任何外部相依，程式碼中也沒有網路請求（`fetch`、`XMLHttpRequest`、`WebSocket`）。  
 
@@ -164,7 +164,7 @@ GPL-3.0 license
 
 ### Overview
 
-Release 0.3.5 includes an Android arm64-v8a APK and a Linux amd64 `.deb`. You can install the APK over 0.3.4 and keep your existing profiles. [Download and release notes](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.5)
+Release 0.3.6 includes an Android arm64-v8a APK. Autofill fills only the password on password-only forms. You can install the APK over 0.3.5 and keep your existing profiles. [Download and release notes](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.6)
 
 ArgoVault (formerly PyPasswords) is an HTML rewrite of the original Python command-line tool `PyPasswords.py`. All data stays on the device and is encrypted with a master password. The frontend is a single file, `src/index.html`, written in vanilla JavaScript with no external dependencies and no network requests (`fetch`, `XMLHttpRequest`, `WebSocket`).  
 

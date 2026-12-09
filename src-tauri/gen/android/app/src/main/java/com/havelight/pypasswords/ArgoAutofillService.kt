@@ -30,15 +30,18 @@ class ArgoAutofillService : AutofillService() {
   private class Field(val node: AssistStructure.ViewNode, val id: AutofillId, val domain: String,
                       val scheme: String, val form: AssistStructure.ViewNode)
 
-  private fun fields(structure: AssistStructure): List<Field> {
+  private fun fields(structure: AssistStructure, forFill: Boolean): List<Field> {
     val result = mutableListOf<Field>()
     fun walk(node: AssistStructure.ViewNode, domain: String, scheme: String, form: AssistStructure.ViewNode) {
+      if (forFill && (node.visibility != View.VISIBLE || htmlAttr(node, "hidden") != null)) return
       val host = node.webDomain
       val site = host ?: domain
       val protocol = if (host == null) scheme else if (Build.VERSION.SDK_INT >= 28) node.webScheme.orEmpty() else ""
       val group = if (node.htmlInfo?.tag.equals("form", true) || host != null && host != domain) node else form
       val id = node.autofillId
-      if (id != null && isInput(node)) result.add(Field(node, id, site, protocol, group))
+      if (id != null && isInput(node) && (!forFill || isEditable(node))) {
+        result.add(Field(node, id, site, protocol, group))
+      }
       for (i in 0 until node.childCount) walk(node.getChildAt(i), site, protocol, group)
     }
     for (i in 0 until structure.windowNodeCount) {
@@ -81,6 +84,10 @@ class ArgoAutofillService : AutofillService() {
     return n.className?.contains("EditText") == true
   }
 
+  private fun isEditable(n: AssistStructure.ViewNode) =
+    n.isEnabled && !htmlAttr(n, "type").equals("hidden", true) &&
+      htmlAttr(n, "readonly") == null && htmlAttr(n, "disabled") == null
+
   private fun isPassword(n: AssistStructure.ViewNode): Boolean {
     if (n.autofillHints?.any { it == View.AUTOFILL_HINT_PASSWORD } == true) return true
     if (isNewPassword(n) || autocomplete(n, "current-password")) return true
@@ -98,8 +105,16 @@ class ArgoAutofillService : AutofillService() {
   private fun isUserHint(n: AssistStructure.ViewNode): Boolean {
     val h = n.autofillHints
     if (h?.any { it == View.AUTOFILL_HINT_USERNAME || it == View.AUTOFILL_HINT_EMAIL_ADDRESS } == true) return true
-    return autocomplete(n, "username") || htmlAttr(n, "type")?.equals("email", true) == true
+    if (autocomplete(n, "username") || autocomplete(n, "email") || htmlAttr(n, "type").equals("email", true)) return true
+    val variation = n.inputType and InputType.TYPE_MASK_VARIATION
+    return n.inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT &&
+      (variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS || variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS)
   }
+
+  private val usernameIdentifier = Regex("user[-_]?name|e[-_]?mail(?:[-_]?address)?", RegexOption.IGNORE_CASE)
+
+  private fun hasUserIdentifier(n: AssistStructure.ViewNode) =
+    sequenceOf(n.idEntry, htmlAttr(n, "name"), htmlAttr(n, "id")).filterNotNull().any(usernameIdentifier::matches)
 
   override fun onFillRequest(request: FillRequest, cancel: CancellationSignal, callback: FillCallback) {
     val structure = request.fillContexts.last().structure
@@ -108,7 +123,7 @@ class ArgoAutofillService : AutofillService() {
       callback.onSuccess(null)
       return
     }
-    val visible = fields(structure).filter { it.node.visibility == View.VISIBLE }
+    val visible = fields(structure, forFill = true)
     val focused = visible.firstOrNull { it.node.isFocused }
     val form = focused?.let { f -> visible.filter { it.form === f.form } }
     val pw = form?.firstOrNull { isPassword(it.node) } ?: visible.firstOrNull { isPassword(it.node) }
@@ -117,8 +132,8 @@ class ArgoAutofillService : AutofillService() {
       return
     }
     val inputs = visible.filter { it.form === pw.form && it.domain == pw.domain && it.scheme == pw.scheme }
-    val user = inputs.firstOrNull { !isPassword(it.node) && isUserHint(it.node) }
-      ?: inputs.takeWhile { it !== pw }.lastOrNull { !isPassword(it.node) }
+    val candidates = inputs.filter { it.id != pw.id && !isPassword(it.node) }
+    val user = candidates.firstOrNull { isUserHint(it.node) } ?: candidates.firstOrNull { hasUserIdentifier(it.node) }
 
     val app = if (pw.domain.isBlank()) appInfo(pkg) else null
     val intent = Intent(this, AutofillAuthActivity::class.java)
@@ -138,7 +153,12 @@ class ArgoAutofillService : AutofillService() {
     val zh = resources.configuration.locales.get(0).language == "zh"
     val pres = RemoteViews(packageName, R.layout.autofill_item)
     pres.setTextViewText(R.id.afTitle, "ArgoVault")
-    pres.setTextViewText(R.id.afSub, if (zh) "解鎖並填入帳號密碼" else "Unlock to fill credentials")
+    val subtitle = when {
+      user == null -> if (zh) "解鎖並填入密碼" else "Unlock to fill password"
+      zh -> "解鎖並填入帳號密碼"
+      else -> "Unlock to fill credentials"
+    }
+    pres.setTextViewText(R.id.afSub, subtitle)
     val ds = Dataset.Builder()
     ds.setValue(pw.id, null, pres)
     if (user != null) ds.setValue(user.id, null, pres)
@@ -175,7 +195,7 @@ class ArgoAutofillService : AutofillService() {
     val url = state?.getString("url")
     val cert = state?.getString("cert")
     if (structure != null && state != null && pkg != null && pkg != packageName && pkg == state.getString("pkg") && (url != null) != (cert != null)) {
-      val fields = fields(structure)
+      val fields = fields(structure, forFill = false)
       val pw = fields.firstOrNull { it.id == state.getParcelable<AutofillId>("password") }
       val app = if (cert != null) appInfo(pkg) else null
       // 網站：同一網站；App：欄位不屬於任何網頁，且簽章與填入請求時相同。

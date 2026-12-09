@@ -130,7 +130,7 @@ class AutofillAuthActivity : AutofillWindow() {
     val b = Dataset.Builder()
     b.setValue(pid, AutofillValue.forText(pass), pres)
     val uid = userId
-    if (uid != null && user.isNotEmpty()) b.setValue(uid, AutofillValue.forText(user), pres)
+    if (uid != null && uid != pid && user.isNotEmpty()) b.setValue(uid, AutofillValue.forText(user), pres)
     setResult(RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, b.build()))
     finish()
   }
