@@ -363,6 +363,14 @@ npm run tauri build
 - 提交前檢查：`git ls-files | grep -E '\.(bin|jks|keystore|apk|dmg|sha256)$'` 不應有輸出。  
 - 發佈：標籤為版本號本身（附註標籤，訊息 `ArgoVault <版本>`），Release 標題同訊息。Ubuntu 主機的 `gh` 裝在 `~/.local/bin`（2026-12-04 安裝並登入），以 `gh release create <版本> <附件…> --verify-tag --title … --notes-file …` 建立；附件沿用檔名 `app-universal-release-aligned-debugSigned.apk` 與 `ArgoVault_<版本>_amd64.deb`。  
 
+### F-Droid 送審與更新
+
+首版沿用 Android 套件 `com.havelight.pypasswords`，版本為 0.3.6（3006），架構為 arm64-v8a。建置設定固定在 `2e537c3`，這筆提交在發行標籤之後，只加入 `fastlane/metadata/android/` 的英文、繁體中文商店資料與圖示。後續發行請一併帶入 Fastlane 資料，用新版本碼命名兩個語系的更新說明，並在 GitHub Release 正文保留「版本碼 3006」的格式，將數字換成實際 APK 版本碼，供 F-Droid 自動檢查。
+
+送審時，將 [建置設定](fdroid/metadata/com.havelight.pypasswords.yml) 放在公開的 `fdroiddata` fork 裡的 `metadata/com.havelight.pypasswords.yml`。向 `fdroid/fdroiddata` 的 `master` 建立合併請求，標題填 `New app: ArgoVault`，將[英文送審說明](fdroid/merge-request.md)加到官方表單，依實際驗證結果勾選。審核時可從 APK 下載次數及發行紀錄評估公開開發未滿三個月的例外。 [F-Droid 投稿指南](https://gitlab.com/fdroid/fdroiddata/-/blob/master/CONTRIBUTING.md) · [收錄政策](https://f-droid.org/en/docs/Inclusion_Policy/)
+
+建置設定讓 F-Droid 簽署從原始碼建出的 APK。現有 GitHub 版使用不同的測試金鑰；若日後要改裝 F-Droid 版，須先將**每個設定檔**的加密備份匯出到 App 以外的位置、確認備份可讀且記得主碼，再解除安裝並匯回。
+
 ## 12. 交接時附上的檔案與快照指令
 
 必附：`HANDOFF.md`、`src/index.html`（單一前端來源）。做 Android 或 Tauri 相關工作時加附 6.1 表內的檔案，以及 `tauri.conf.json`、`capabilities/default.json`、`Cargo.toml`、`build.rs`、`Info.plist`、`lib.rs`、`sync.rs`、`main.rs`、`src/browser/`、`macos/bio.swift`、`package.json`；做桌面瀏覽器儲存時加附 `browser-extension/`；改文件時加附 `README.md`。不要附 `target/`、`node_modules/`、建置輸出、圖示、lock 檔、`.git`。  
