@@ -12,6 +12,7 @@
 
 | 項目 | 狀態 |
 | --- | --- |
+| F-Droid 收錄申請（2026-12-09） | 0.3.6 已送審，等待維護者啟動官方 CI。[送審進度與接手方式](#f-droid-送審與更新) |
 | 基本功能、設定、備份、多選刪除、PIN、返回鍵、圖示 | 實機 OK |
 | 查看密碼前是否再輸入主碼（`reauth`） | 實機 OK |
 | 生物辨識解鎖 | 實機 OK |
@@ -367,9 +368,11 @@ npm run tauri build
 
 首版沿用 Android 套件 `com.havelight.pypasswords`，版本為 0.3.6（3006），架構為 arm64-v8a。建置設定固定在 `2e537c3`，這筆提交在發行標籤之後，只加入 `fastlane/metadata/android/` 的英文、繁體中文商店資料與圖示。後續發行請一併帶入 Fastlane 資料，用新版本碼命名兩個語系的更新說明，並在 GitHub Release 正文保留「版本碼 3006」的格式，將數字換成實際 APK 版本碼，供 F-Droid 自動檢查。
 
-2026-12-09 已向 `fdroid/fdroiddata` 送出 0.3.6 的收錄申請，後續審查與修改集中在同一個合併請求。申請附有 APK 下載紀錄，供維護者評估公開開發未滿三個月的例外。[合併請求 !61406](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/61406) · [建置設定](fdroid/metadata/com.havelight.pypasswords.yml) · [送審說明](fdroid/merge-request.md)
+2026-12-09 已向 `fdroid/fdroiddata` 送出 0.3.6 的收錄申請。GitHub 的 `fdroid-submission` 分支保留商店資料、建置設定與送審說明。申請附有 APK 下載紀錄，供維護者評估公開開發未滿三個月的例外。[合併請求 !61406](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/61406) · [建置設定](fdroid/metadata/com.havelight.pypasswords.yml) · [送審說明](fdroid/merge-request.md)
 
-送件當天，GitLab 因送件帳號未通過 CI 身分驗證，在建立工作前就結束了 fork 的 pipeline。已依 F-Droid 投稿表單留言請維護者從官方專案啟動 CI；最新建置結果請查看合併請求的 Pipelines 頁籤。[請求啟動 CI 的留言](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/61406#note_4434407801)
+截至 2026-12-09，本機的 `fdroid lint`、`fdroid checkupdates` 與 `fdroid scanner` 均已通過。GitLab 因送件帳號未完成 CI 身分驗證，將 fork 的合併請求 pipeline 標為失敗。該次執行建立了 0 個工作，APK 建置仍待官方 CI 驗證。[該次 CI 紀錄](https://gitlab.com/test0001.wum/fdroiddata/-/pipelines/3173650270)
+
+已留言請 F-Droid 維護者啟動官方 CI，目前等待回覆。送件人此時無須做額外身分驗證、提供電話或信用卡，也無須重新送件。接手時先查看原合併請求的留言與 Pipelines 頁籤；若維護者提出修改要求，更新 GitLab fork 的 `com.havelight.pypasswords` 分支即可。[已送出的留言](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/61406#note_4434407801) · [Pipelines](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/61406/pipelines) · [F-Droid 投稿指引](https://gitlab.com/fdroid/fdroiddata/-/blob/master/.gitlab/merge_request_templates/Default.md)
 
 建置設定讓 F-Droid 簽署從原始碼建出的 APK。現有 GitHub 版使用不同的測試金鑰；若日後要改裝 F-Droid 版，須先將**每個設定檔**的加密備份匯出到 App 以外的位置、確認備份可讀且記得主碼，再解除安裝並匯回。
 
