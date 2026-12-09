@@ -12,7 +12,7 @@
 
 | 項目 | 狀態 |
 | --- | --- |
-| F-Droid 收錄申請（2026-12-09） | 0.3.6 已送審，等待維護者啟動官方 CI。[送審進度與接手方式](#f-droid-送審與更新) |
+| F-Droid 收錄申請（2026-12-09） | 維護者已關閉 0.3.6 的申請，指出來源倉庫缺少 Fastlane 資料，且公開開發時間尚短。官方 CI 未執行。[送審紀錄與再申請條件](#f-droid-送審與更新) |
 | 基本功能、設定、備份、多選刪除、PIN、返回鍵、圖示 | 實機 OK |
 | 查看密碼前是否再輸入主碼（`reauth`） | 實機 OK |
 | 生物辨識解鎖 | 實機 OK |
@@ -368,11 +368,13 @@ npm run tauri build
 
 首版沿用 Android 套件 `com.havelight.pypasswords`，版本為 0.3.6（3006），架構為 arm64-v8a。建置設定固定在 `2e537c3`，這筆提交在發行標籤之後，只加入 `fastlane/metadata/android/` 的英文、繁體中文商店資料與圖示。後續發行請一併帶入 Fastlane 資料，用新版本碼命名兩個語系的更新說明，並在 GitHub Release 正文保留「版本碼 3006」的格式，將數字換成實際 APK 版本碼，供 F-Droid 自動檢查。
 
-2026-12-09 已向 `fdroid/fdroiddata` 送出 0.3.6 的收錄申請。GitHub 的 `fdroid-submission` 分支保留商店資料、建置設定與送審說明。申請附有 APK 下載紀錄，供維護者評估公開開發未滿三個月的例外。[合併請求 !61406](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/61406) · [建置設定](fdroid/metadata/com.havelight.pypasswords.yml) · [送審說明](fdroid/merge-request.md)
+2026-12-09 16:47（台灣時間），F-Droid 維護者關閉 0.3.6 收錄申請 !61406，指出來源倉庫缺少 Fastlane 資料，且依收錄政策 Quality Control 第 6 點，專案尚未達到收錄條件。送件時，商店資料只在 GitHub 的 `fdroid-submission` 分支，預設分支 `main` 與 `0.3.6` 標籤均未包含。該分支也保留了[建置設定](fdroid/metadata/com.havelight.pypasswords.yml)與[送審說明](fdroid/merge-request.md)。[維護者回覆](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/61406#note_4434594936)
 
-截至 2026-12-09，本機的 `fdroid lint`、`fdroid checkupdates` 與 `fdroid scanner` 均已通過。GitLab 因送件帳號未完成 CI 身分驗證，將 fork 的合併請求 pipeline 標為失敗。該次執行建立了 0 個工作，APK 建置仍待官方 CI 驗證。[該次 CI 紀錄](https://gitlab.com/test0001.wum/fdroiddata/-/pipelines/3173650270)
+本次申請的 `fdroid lint`、`fdroid checkupdates` 與 `fdroid scanner` 已在本機通過。GitLab 因送件帳號未完成 CI 身分驗證，將 fork 的 pipeline 標為失敗，該次執行建立了 0 個工作。關案前 F-Droid 未啟動官方 APK 建置。[Pipeline 紀錄](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/61406/pipelines)
 
-已留言請 F-Droid 維護者啟動官方 CI，目前等待回覆。送件人此時無須做額外身分驗證、提供電話或信用卡，也無須重新送件。接手時先查看原合併請求的留言與 Pipelines 頁籤；若維護者提出修改要求，更新 GitLab fork 的 `com.havelight.pypasswords` 分支即可。[已送出的留言](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/61406#note_4434407801) · [Pipelines](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/61406/pipelines) · [F-Droid 投稿指引](https://gitlab.com/fdroid/fdroiddata/-/blob/master/.gitlab/merge_request_templates/Default.md)
+2026-12-09 已將 Fastlane 提交 `2e537c3` 推到 GitHub 的 `main`，並核對遠端共有 9 個商店檔案。下次發行時，確認送審標籤也包含這些檔案。[主分支商店資料](https://github.com/HaveLightII/ArgoVault/tree/main/fastlane/metadata/android)
+
+F-Droid 原則上要求至少三個月持續公開開發，已有使用者或作者維護其他 F-Droid App 可適用例外。這次申請已附 31 次 APK 下載紀錄，維護者仍引用第 6 點。若從此 GitHub 倉庫建立日 2026-11-11 起持續公開開發，2027-02-11 滿三個月，可屆時用當時的最新發行版再申請。[收錄政策](https://f-droid.org/en/docs/Inclusion_Policy/#quality-control) · [GitHub 倉庫紀錄](https://api.github.com/repos/HaveLightII/ArgoVault)
 
 建置設定讓 F-Droid 簽署從原始碼建出的 APK。現有 GitHub 版使用不同的測試金鑰；若日後要改裝 F-Droid 版，須先將**每個設定檔**的加密備份匯出到 App 以外的位置、確認備份可讀且記得主碼，再解除安裝並匯回。
 
