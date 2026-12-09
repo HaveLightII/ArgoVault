@@ -1,0 +1,1 @@
+Autofill now fills only the password on password-only forms. Search fields, verification codes and unrelated text fields keep their values.

@@ -1,0 +1,1 @@
+Manage passwords in offline profiles and autofill logins after unlocking

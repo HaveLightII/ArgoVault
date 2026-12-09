@@ -1,0 +1,5 @@
+Keep work and personal logins in separate encrypted profiles on your device. Each profile has its own master password. You can search your records, generate passwords and add notes to a login.
+
+On Android 8 and later, you can select ArgoVault as your autofill service. Unlock the profile to fill a matching website or app login. When Android offers to save a login, you can add the record or update an existing password. On supported devices, you can enable biometric unlock for individual profiles.
+
+Export an encrypted backup with a SHA-256 checksum, import records from a CSV file, or transfer a profile between two devices on the same local network using a pairing code. No cloud account is required.
