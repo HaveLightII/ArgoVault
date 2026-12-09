@@ -93,7 +93,7 @@ jobs:
           plist="$app/Contents/Info.plist"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = 0.3.6
           binary=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")
-          lipo -verify_arch arm64 "$app/Contents/MacOS/$binary"
+          lipo "$app/Contents/MacOS/$binary" -verify_arch arm64
           codesign --verify --deep --strict "$app"
           mkdir dist
           cp "$dmg" dist/
@@ -104,3 +104,45 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 7
+
+  publish:
+    name: Attach installers to release 0.3.6
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: installers-*
+          path: dist
+          merge-multiple: true
+
+      - name: Upload and verify the four release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          assets=(
+            ArgoVault_0.3.6_x64-setup.exe
+            ArgoVault_0.3.6_x64_en-US.msi
+            ArgoVault_0.3.6_amd64.deb
+            ArgoVault_0.3.6_aarch64.dmg
+          )
+          release_assets() {
+            gh release view 0.3.6 --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | [.digest, .name] | @tsv'
+          }
+          existing=$(release_assets)
+          for file in "${assets[@]}"; do
+            test -s "$file"
+            digest="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+            if ! grep -Fxq "$digest"$'\t'"$file" <<< "$existing"; then
+              gh release upload 0.3.6 "$file" --repo "$GITHUB_REPOSITORY"
+            fi
+          done
+          published=$(release_assets)
+          for file in "${assets[@]}"; do
+            digest="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+            grep -Fx "$digest"$'\t'"$file" <<< "$published"
+          done
