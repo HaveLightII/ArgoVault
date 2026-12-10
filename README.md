@@ -15,7 +15,7 @@ An offline, multi-profile password manager: a single-file HTML frontend packaged
 
 ### 簡介
 
-0.3.6 提供 Android arm64-v8a APK。只有密碼欄時，自動填入只會填入密碼。可從 0.3.5 覆蓋升級並保留既有設定檔。[下載與發行說明](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.6)
+0.3.7 提供 Android arm64-v8a APK。帳號欄沒有明確標示的表單會再次填入帳號；只有密碼欄時仍只填入密碼。可從 0.3.6 覆蓋升級並保留既有設定檔。[下載與發行說明](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.7)
 
 F-Droid 於 2026-12-09 關閉了 0.3.6 的收錄申請。目前可從上述 GitHub Release 下載 Android 版。[F-Droid 維護者回覆](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/61406#note_4434594936)
 
@@ -166,7 +166,7 @@ GPL-3.0 license
 
 ### Overview
 
-Release 0.3.6 includes an Android arm64-v8a APK. Autofill fills only the password on password-only forms. You can install the APK over 0.3.5 and keep your existing profiles. [Download and release notes](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.6)
+Release 0.3.7 includes an Android arm64-v8a APK. Autofill again fills the username on forms whose username field is not explicitly labeled, and still fills only the password on password-only forms. You can install the APK over 0.3.6 and keep your existing profiles. [Download and release notes](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.7)
 
 F-Droid closed the 0.3.6 submission on December 9, 2026. The Android APK is available from the GitHub release above. [F-Droid maintainer’s reply](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/61406#note_4434594936)
 

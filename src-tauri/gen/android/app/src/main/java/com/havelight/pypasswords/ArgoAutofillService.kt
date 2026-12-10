@@ -111,10 +111,27 @@ class ArgoAutofillService : AutofillService() {
       (variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS || variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS)
   }
 
-  private val usernameIdentifier = Regex("user[-_]?name|e[-_]?mail(?:[-_]?address)?", RegexOption.IGNORE_CASE)
+  private val userWords = Regex("user|login|e[-_]?mail|account|acct|member|帳號|帐号", RegexOption.IGNORE_CASE)
+  private val otherWords = Regex(
+    "search|query|otp|captcha|verif|token|coupon|promo|(?:sms|auth|pin|security|totp|2fa|mfa)[-_ ]?code|^(?:q|code)$|搜尋|搜索|驗證|验证",
+    RegexOption.IGNORE_CASE)
 
-  private fun hasUserIdentifier(n: AssistStructure.ViewNode) =
-    sequenceOf(n.idEntry, htmlAttr(n, "name"), htmlAttr(n, "id")).filterNotNull().any(usernameIdentifier::matches)
+  private fun labels(n: AssistStructure.ViewNode) = listOfNotNull(
+    n.idEntry, htmlAttr(n, "name"), htmlAttr(n, "id"), n.hint, htmlAttr(n, "placeholder"), htmlAttr(n, "aria-label"))
+
+  // 搜尋、驗證碼、數字、網址等欄位：未明確標示為帳號時不可當成帳號欄。
+  private fun isOtherField(n: AssistStructure.ViewNode): Boolean {
+    val type = htmlAttr(n, "type")
+    if (listOf("search", "number", "url", "date").any { it.equals(type, true) }) return true
+    if (autocomplete(n, "one-time-code") || htmlAttr(n, "role").equals("searchbox", true)) return true
+    val cls = n.inputType and InputType.TYPE_MASK_CLASS
+    val v = n.inputType and InputType.TYPE_MASK_VARIATION
+    if (cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_DATETIME) return true
+    if (cls == InputType.TYPE_CLASS_TEXT && v in listOf(InputType.TYPE_TEXT_VARIATION_URI, InputType.TYPE_TEXT_VARIATION_FILTER,
+        InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS, InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE,
+        InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE)) return true
+    return labels(n).any(otherWords::containsMatchIn)
+  }
 
   override fun onFillRequest(request: FillRequest, cancel: CancellationSignal, callback: FillCallback) {
     val structure = request.fillContexts.last().structure
@@ -133,7 +150,11 @@ class ArgoAutofillService : AutofillService() {
     }
     val inputs = visible.filter { it.form === pw.form && it.domain == pw.domain && it.scheme == pw.scheme }
     val candidates = inputs.filter { it.id != pw.id && !isPassword(it.node) }
-    val user = candidates.firstOrNull { isUserHint(it.node) } ?: candidates.firstOrNull { hasUserIdentifier(it.node) }
+    // 依序：明確的帳號提示、名稱或說明文字像帳號、密碼欄前最近的一般文字欄。
+    val plain = candidates.filter { !isOtherField(it.node) }
+    val user = candidates.firstOrNull { isUserHint(it.node) }
+      ?: plain.firstOrNull { labels(it.node).any(userWords::containsMatchIn) }
+      ?: candidates.takeWhile { inputs.indexOf(it) < inputs.indexOf(pw) }.lastOrNull()?.takeIf { it in plain }
 
     val app = if (pw.domain.isBlank()) appInfo(pkg) else null
     val intent = Intent(this, AutofillAuthActivity::class.java)

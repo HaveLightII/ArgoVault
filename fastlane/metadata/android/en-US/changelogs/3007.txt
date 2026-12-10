@@ -1,0 +1,1 @@
+Autofill again fills the username on forms whose username field is not explicitly labeled, such as fields named login, account or member ID. Search and verification code fields are still left untouched.

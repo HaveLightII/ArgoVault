@@ -1,6 +1,6 @@
 # ArgoVault 交接文件
 
-更新於 2026-12-09。0.3.6 版修正 Android 只有密碼欄時的自動填入。0.3.5 版加入 Android 儲存彈窗（`42ef200`），可在原網站或 App 上方儲存密碼。原名 PyPasswords（2026-11-11 改名）。本文件不內嵌程式碼，程式以快照檔（第 12 節）一併提供。
+更新於 2026-12-10。0.3.7 版放寬 Android 自動填入的帳號欄辨識（0.3.6 過嚴，部分帳號填不進去）。0.3.6 版修正 Android 只有密碼欄時的自動填入。0.3.5 版加入 Android 儲存彈窗（`42ef200`），可在原網站或 App 上方儲存密碼。原名 PyPasswords（2026-11-11 改名）。本文件不內嵌程式碼，程式以快照檔（第 12 節）一併提供。
 
 ## 1. 專案與目前狀態
 
@@ -164,7 +164,7 @@ JS `window.__pwBack()` 回傳 `true` 表示已處理；`MainActivity` 以 `OnBac
 - 就地模式（2026-12-04）：解鎖頁預選的設定檔（`cfg.last`，沒有時為排序第一個）已註冊生物辨識且狀態可用時，驗證畫面保持透明（只把背景調暗），直接跳出 `BiometricPrompt`；通過後顯示「解鎖中」小卡，恰有一筆符合且沒有簽章不符就直接 `fill`，否則在原畫面以卡片顯示清單（點卡片以外的空白處即取消）。使用者關閉驗證視窗（錯誤碼 `10`）即結束流程；按「改用主碼」、生物辨識鎖定、註冊失效、主碼已變更等都以 `afShow()` 還原成完整畫面，即原本的流程（點選才填入）。解鎖完成時頁面若已在背景則取消。  
 - 透明畫面的實作：theme `Theme.pypasswords.Autofill`、`web.setBackgroundColor(TRANSPARENT)`；完整畫面時 `PwAF.opaque()` 把根視圖塗成頁面底色（`--bg`，依 `uiMode` 取深淺色），因為系統列內縮的區域不在 WebView 內。  
 
-- 鎖定時 `ArgoAutofillService` 不洩漏任何帳號，只回傳一個 `setAuthentication` 的 `Dataset`（欄位值為 `null`）；請求來自本 App 自己的畫面時略過；找不到密碼欄位時不回應。帳號欄須在同一表單與來源內可見、可編輯，優先依帳號或電子郵件的自動填入提示與輸入型別辨識，其次檢查欄位名稱或 ID（例如 `username`、`email_address`）。只有密碼欄符合時僅填密碼。
+- 鎖定時 `ArgoAutofillService` 不洩漏任何帳號，只回傳一個 `setAuthentication` 的 `Dataset`（欄位值為 `null`）；請求來自本 App 自己的畫面時略過；找不到密碼欄位時不回應。帳號欄須在同一表單與來源內可見、可編輯，優先依帳號或電子郵件的自動填入提示與輸入型別辨識，其次看欄位名稱、ID、提示文字、`placeholder`、`aria-label` 是否含帳號字樣（`userWords`：`user`、`login`、`email`、`account`、`acct`、`member`、「帳號」），最後退回密碼欄前最近的非密碼欄。後兩層會排除 `isOtherField` 認定的搜尋、驗證碼、折扣碼、數字、日期、網址、地址與訊息欄。都不符合時僅填密碼。Chrome 不把 `readonly` 交給服務（`disabled` 與 `type=hidden` 會反映），純唯讀的帳號欄仍會被當成帳號欄，Chrome 是否真的改寫該欄未驗證。
 - `AutofillAuthActivity`：`FLAG_SECURE`、禁止導覽、`WebViewAssetLoader` 載入 `https://appassets.androidplatform.net/assets/argovault-af.html`，同時掛 `PwAF` 與 `PwBio`；`PwAF` 提供 `request()`、`profiles()`、`read(name, ext)`（只讀 `<dataDir>/vault/<name>.bin` 或 `.bin.bak`，拒絕含路徑字元的名稱）、`settings()`、`fill()`、`cancel()`、`opaque()`。  
 - 清單每筆的標題為 `accountName`，副標（`afSub`）為 `accountType`，其後接 `linkedAccount`、`name`、網址主機三者中第一個有值的，以全形空白分隔，空值略過（2026-12-05 起含帳戶類型；先前只有後者）。  
 - 比對（`afMatch`）：請求網域去掉 `www.` 後等於紀錄網址的主機，或為其子網域；`evil-example.com` 不符合 `example.com`。無網域時依下方的 App 套件名稱、簽章與舊資料相容規則比對。沒有符合項目時須按「顯示所有紀錄」手動選，並顯示警告。不使用公共尾碼清單，網址不要填 `co.uk` 這類。
@@ -324,7 +324,7 @@ npm run tauri build
 11. 從 Chrome 和支援自動填入的原生 App 各送出一次登入。點系統的「儲存」後應直接顯示 `AutofillSaveActivity`，可在彈窗內檢查來源、帳號和設定檔。以主碼儲存或按返回鍵取消後，確認回到來源畫面。
 12. 驗證中旋轉螢幕、驗證中按 Home 再回來，都不會卡在看不見的畫面。  
 13. 儲存對話框（網站與原生 App 各測一次）：預選設定檔已啟用生物辨識時直接跳出指紋視窗，對話框沒有因此被關閉；通過即儲存，同來源同帳號而密碼不同時仍先詢問是否更新；按「改用主碼」或返回鍵後留在對話框、不重跳，可改帳號、設定檔後以主碼或「使用生物辨識儲存」鈕完成；驗證中按 Home 再回來，請求已取消且沒有殘留；預選設定檔未啟用時不跳。  
-14. 使用帳號與密碼值不同的紀錄測試自動填入。只有密碼欄時應填入密碼。在密碼欄前加入搜尋欄、驗證碼欄或唯讀帳號欄時，這些欄位應保留原值。改用可編輯且標示為 `username` 的帳號欄時，帳號與密碼應各自填入對應欄位。
+14. 使用帳號與密碼值不同的紀錄測試自動填入。只有密碼欄時應填入密碼。在密碼欄前加入搜尋欄、驗證碼欄或停用的帳號欄時，這些欄位應保留原值。改用可編輯的帳號欄（標示為 `username`、名稱為 `login`，或沒有特徵名稱但緊鄰密碼欄之前）時，帳號與密碼應各自填入對應欄位。2026-12-10 於 SM-A1760 的 Chrome 以本機測試頁核對建議副標與工作階段欄位數：搜尋欄、驗證碼欄、停用欄只填密碼，`name=login` 與無特徵名稱的欄位會填帳號，純唯讀欄仍被當成帳號欄（見 6.5）；未解鎖實際填入。使用者另以原本填不到帳號的登入畫面實測通過。
 
 ### 8.3 未驗證
 
@@ -440,6 +440,8 @@ tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.h
 - 2026-12-05：以 `mdtopdf README.md`（`~/.local/bin/mdtopdf`，pandoc 加 xelatex）重新產生 `README.pdf`（10 頁，內容為 0.3.4；先前的版本停在 2026-11-13）。README 開頭的 shields.io 徽章是 SVG，pandoc 抓得到圖時需要 `rsvg-convert`（套件 `librsvg2-bin`），否則 LaTeX 以 `Package svg Error` 失敗；Ubuntu 主機已於同日以 `sudo apt install librsvg2-bin` 安裝，之後可直接執行（macOS 主機是否已有未確認）。`sudo` 須在一般終端機執行：Claude Code 的 `!` 沒有終端機，會以 `A terminal is required to authenticate` 失敗。舊版 PDF 的徽章只有替代文字，新版為圖形。  
 
 - 2026-12-08（`42ef200`）Android 網站與原生 App 的密碼儲存改為來源畫面上的獨立彈窗。主畫面與彈窗共用密文版本檢查。實機與 JUnit 涵蓋範圍見 6.1、8.2。中英文 README 與隨附 PDF 均標示了此流程與 0.3.4 發行版的差異。
+
+- 2026-12-10：0.3.7（Android 版本碼 3007）放寬帳號欄辨識，規則見 6.5，驗證見 8.2 第 14 項。Ubuntu 主機的 `~/Android/Sdk` 與 `~/bin/uber-apk-signer-1.3.0.jar` 曾遺失，同日從 HDD 舊系統分割區（`sdb7`）複製回來。於 Ubuntu 主機建置 arm64-v8a APK（SHA-256 `d475485bb53e901d43dd40660a2fa0be2af1976ddb677f857fafdd23c970940c`，uber-apk-signer 1.3.0 簽署，憑證摘要 `1e08a903…187b5953`），已覆蓋安裝到原為 0.3.6 的 SM-A1760，版本顯示 0.3.7。只附 APK，未建置桌面安裝檔。
 
 ## 參考資料
 
