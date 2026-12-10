@@ -1,14 +1,14 @@
 # ArgoVault 交接文件
 
-更新於 2026-12-11。0.3.7 版放寬 Android 自動填入的帳號欄辨識（0.3.6 過嚴，部分帳號填不進去）。0.3.6 版修正 Android 只有密碼欄時的自動填入。0.3.5 版加入 Android 儲存彈窗（`42ef200`），可在原網站或 App 上方儲存密碼。原名 PyPasswords（2026-11-11 改名）。本文件不內嵌程式碼，程式以快照檔（第 12 節）一併提供。
+更新於 2026-12-11。最新發行版為 0.3.7（Android 版本碼 3007，只附 APK）；桌面安裝檔停在 0.3.6。各版內容見第 13 節。原名 PyPasswords（2026-11-11 改名）。本文件不內嵌程式碼，程式以快照檔（第 12 節）一併提供。
 
 ## 1. 專案與目前狀態
 
-本機多設定檔密碼庫，是原 Python 命令列程式 `PyPasswords.py` 的 HTML 重寫。前端為單一檔案 `src/index.html`（原生 JavaScript，無外部相依），以 Tauri 2 打包成 Android、macOS、Windows App；也可直接在瀏覽器開啟（資料存 `localStorage`，Tauri 內存 AppData 檔案，以 `window.__TAURI__` 自動切換）。  
+本機多設定檔密碼庫，是原 Python 命令列程式 `PyPasswords.py` 的 HTML 重寫。前端為單一檔案 `src/index.html`（原生 JavaScript，無外部相依），以 Tauri 2 打包成 Android、macOS、Windows 與 Linux（`.deb`）App；也可直接在瀏覽器開啟（資料存 `localStorage`，Tauri 內存 AppData 檔案，以 `window.__TAURI__` 自動切換）。  
 
 - 倉庫：`git@github.com:HaveLightII/ArgoVault.git`（分支 `main`），本機 `~/gits/ArgoVault`。  
 - `identifier` 為 `com.havelight.pypasswords`，不可更動（改了等於另一個 App，資料不通）。crate 與 lib 名稱仍是 `pypasswords`、`libpypasswords_lib.so`（建置輸出已確認），刻意不改。  
-- 手機：三星（2026-11-14 實測裝置為 SM-T500），arm64；安裝的是以 debug 金鑰簽署的 release APK。  
+- 實測裝置皆為三星 arm64：SM-T500（Android 12 平板，沒有強生物辨識）、SM-A1760 與 SM-A076B（Android 17）；安裝的是以 debug 金鑰簽署的 release APK。  
 
 | 項目 | 狀態 |
 | --- | --- |
@@ -16,7 +16,6 @@
 | 基本功能、設定、備份、多選刪除、PIN、返回鍵、圖示 | 實機 OK |
 | 查看密碼前是否再輸入主碼（`reauth`） | 實機 OK |
 | 生物辨識解鎖 | 實機 OK |
-| 改名 ArgoVault | 倉庫與 `strings.xml`、`tauri.conf.json` 已改並建置安裝；使用者未回報桌面名稱 |
 | 瀏覽器自動填入 | 實機 OK：已啟用、建議（自訂版面）清楚可見、解鎖正常、僅列符合紀錄、一次點擊即填入 |
 | 編輯前主碼對話框生物辨識、編輯頁複製鈕、編輯中離開不鎖庫 | 實機 OK（2026-11-13） |
 | macOS 生物辨識解鎖（Touch ID，見 6.6） | 實機 OK（2026-11-14） |
@@ -26,10 +25,12 @@
 | Windows 自動填入 | 2026-11-14 決定暫緩（候選：全域快速鍵自動輸入、瀏覽器擴充功能）；Windows Hello 已實機通過，可再議 |
 | 網站密碼儲存提示（Android `SaveInfo`，見 6.5） | SM-T500（Android 12）Chrome 實機 OK（2026-11-19） |
 | 非瀏覽器 App 的自動填入與儲存（見 6.5 末段） | SM-T500 實機（Android 12）以原生測試 App 通過新增、更新確認、更新後回填、詳情顯示與移除連結。Chrome 157 通過網站儲存與回填。連結既有紀錄與簽章不符警告亦已在 SM-T500 與 Android 14 模擬器驗證。SM-A1760 與第三方 App 相容性待測（2026-11-23） |
-| Android 以生物辨識為預設解鎖、就地自動填入、記住上次使用的設定檔（見 6.4、6.5） | 2026-12-04 實作；前端流程以 headless Chrome 加假橋接通過 29 項；隨 0.3.3 發行（`versionCode` 3003）；實機 SM-A076B（Android 17）以 adb 驅動通過 8.2 第 8 至 12 項，原生 App 的就地填入與畫面外觀（無法截圖）未驗證 |
-| 儲存登入密碼對話框以生物辨識為預設（僅 Android，見 6.5） | 2026-12-05 實作，只改 `src/index.html`；前端流程以 headless Chrome 加假橋接通過 59 項；同日實機 SM-A1760（Android 17，Chrome 160）以 adb 驅動通過 8.2 第 13 項中不需按指紋的部分（自動跳出、取消後對話框仍在且不重跳、驗證中按 Home）；指紋通過後寫入、原生 App 來源未實測；隨 0.3.4 發行（`versionCode` 3004） |
+| Android 以生物辨識為預設解鎖、就地自動填入、記住上次使用的設定檔（見 6.4、6.5） | 0.3.3 起。SM-A076B（Android 17）以 adb 驅動通過 8.2 第 8 至 10 項與第 12 項；原生 App 的就地填入與畫面外觀（無法截圖）未驗證 |
+| 儲存登入密碼對話框以生物辨識為預設（僅 Android，見 6.5） | 0.3.4 起。SM-A1760（Android 17，Chrome 160）通過 8.2 第 13 項中不需按指紋的部分（自動跳出、取消後對話框仍在且不重跳、驗證中按 Home），當時儲存對話框仍由主程式承接；指紋通過後寫入、原生 App 來源未實測 |
+| Android 自動填入的帳號欄辨識（0.3.6、0.3.7，見 6.5） | SM-A1760 的 Chrome 已核對 8.2 第 14 項的建議副標與欄位數，使用者另以原本填不到帳號的登入畫面實測通過 |
 | Android 在來源畫面儲存密碼（0.3.5，`42ef200`，見 6.5、8.2） | SM-A1760（Android 17）獨立測試套件已用主碼完成新增、更新、連結與取消。從系統儲存提示到實際指紋通過及寫入的完整流程仍待實機驗證。 |
 | 桌面 Chrome／Edge 儲存網站密碼（擴充功能，見 6.9） | macOS Chrome 與 Edge 實測 OK；Windows 僅在 Wine 驗證原生通訊，實機待驗證 |
+| Linux `.deb`（見第 7 節） | 只確認程式可啟動並建立資料目錄，未做介面實測；沒有生物辨識、自動填入與瀏覽器擴充功能 |
 
 ## 2. 使用者偏好（需遵守）
 
@@ -43,7 +44,7 @@
 - 使用者常貼終端機輸出，回答前逐行核對並指出實際問題；不要建議把輸出重導向到 `$(tty)`（曾因此誤建 `a`、`not`、`tty` 三個檔案），`git` 長輸出用 `--no-pager`。  
 - 簽署 APK 用 `java -jar ~/bin/uber-apk-signer-1.3.0.jar -a <未簽署 APK>`（內嵌 debug 金鑰）。  
 - 每完成一個步驟就更新本文件，並盡量精簡（不影響交接的前提下）；同時列出交接附檔與快照指令（第 12 節）。  
-- 建置主機有兩台：Ubuntu 26.04（bash，Android 建置）與 macOS 27（zsh，只有 Command Line Tools，無 Xcode、無簽署憑證；macOS 版建置，也可建置 Android：`ANDROID_HOME=~/Android/Sdk`、NDK `28.2.13676358`、JDK 17，簽署工具檔名為 `~/bin/uber-apk-signer.jar`，同為 1.3.0 版與同一把內嵌 debug 金鑰，可覆蓋安裝），指令以當前主機為準。專案實際路徑 `~/gits/ArgoVault`（使用者曾把舊名打成 `~/PyPassword`）。GitHub 帳號 `HaveLightII`。  
+- 建置主機有兩台：Ubuntu 26.04（zsh，Android 與 Linux `.deb` 建置）與 macOS 27（zsh，只有 Command Line Tools，無 Xcode、無簽署憑證；macOS 版建置，也可建置 Android：`ANDROID_HOME=~/Android/Sdk`、NDK `28.2.13676358`、JDK 17，簽署工具檔名為 `~/bin/uber-apk-signer.jar`，同為 1.3.0 版與同一把內嵌 debug 金鑰，可覆蓋安裝），指令以當前主機為準。專案實際路徑 `~/gits/ArgoVault`。GitHub 帳號 `HaveLightII`。  
 
 ## 3. 資料格式
 
@@ -171,16 +172,15 @@ JS `window.__pwBack()` 回傳 `true` 表示已處理；`MainActivity` 以 `OnBac
 - 建議按鈕不可用 `android.R.layout.simple_list_item_1`：文字色來自深色主題而下拉底色為白，呈現空白方塊（實機截圖證實）；現用自訂版面 `autofill_item`，副標依系統語言（`zh` 或英文）。  
 - 切到背景或閒置 90 秒即取消；每次填入都要解鎖；不寫入 vault。  
 - 使用者端設定：系統設定選 ArgoVault 為自動填入服務（設定頁有捷徑）；Chrome 設定的「自動填入服務」選「使用其他服務自動填入」（Android Developers Blog, 2024）。  
-- 已知限制：不支援先填帳號、下一頁才填密碼的多步驟登入；只針對 Chrome；網域取決於瀏覽器是否提供；`afUser` 是暫時做法（紀錄沒有專屬登入帳號欄位），不合用時可改為新增獨立欄位。  
-- 已驗證（2026-11-13）：資料集層級驗證一次點擊即填入；`profiles()` 找得到檔案；`assets/` 額外檔案未被清除。未驗證：Argon2id 的 Blob Worker 可在該 WebView 運作。  
+- 已知限制：只有帳號欄的頁面不回應，先填帳號、下一頁才填密碼的登入只能在密碼頁填入密碼；瀏覽器只測過 Chrome；網域取決於瀏覽器是否提供；`afUser` 是暫時做法（紀錄沒有專屬登入帳號欄位），不合用時可改為新增獨立欄位。  
 
-網站儲存使用 Android `SaveInfo`。使用者同意系統提示後，服務核對同一次請求的欄位 ID、表單與網站，透過一次性票證啟動透明的 `AutofillSaveActivity`，在來源畫面上顯示儲存對話框。登入資料只傳給內建 WebView 的主框架。彈窗沿用設定檔驗證與加密流程，更新密碼前會依來源與登入帳號比對並要求確認。手動取消、切到背景或逾時會清除待儲存資料。
+網站儲存使用 Android `SaveInfo`（Android Developers, n.d.-b）。使用者同意系統提示後，服務核對同一次請求的欄位 ID、表單與網站，透過一次性票證啟動透明的 `AutofillSaveActivity`，在來源畫面上顯示儲存對話框。登入資料只傳給內建 WebView 的主框架。彈窗沿用設定檔驗證與加密流程，更新密碼前會依來源與登入帳號比對並要求確認。手動取消、切到背景或逾時會清除待儲存資料。
 
 儲存對話框的生物辨識（2026-12-05，僅 Android，網站與 App 來源共用）：預選設定檔（`cfg.last`，若不存在則使用清單第一個）已註冊且 `bioFirst()` 成立時，對話框一出現就跳出 `BiometricPrompt`，標題為「儲存至「<設定檔>」」；通過即寫入，更新密碼與連結 App 的確認照舊。帳號欄空白、設定檔未註冊、桌面版都不自動跳。取消（「改用主碼」或返回鍵）後留在對話框、不重跳，可改帳號、設定檔或輸入主碼。`saveSiteLogin` 的生物辨識分支比照解鎖頁處理結果：`invalidated`、`missing` 清除註冊，`lockout` 提示改用主碼，驗證通過卻無法開庫（主碼已變更）時停用註冊。前提是 `BiometricPrompt` 顯示期間 WebView 不觸發 `visibilitychange`（否則對話框會被 `closeSiteSave` 關掉）；2026-12-05 於 SM-A1760（Android 17）實機成立：指紋視窗顯示與關閉後，對話框與已填的帳號都還在。其他機型未測。
 
 主畫面送出 `VaultWrite` 請求，彈窗透過 `PwSave.replace` 寫入。兩者以開啟設定檔時的密文 SHA-256 核對磁碟上的版本。若另一個視窗已寫入，`VaultFiles.change` 會回傳 `changed`，由使用者重新驗證。彈窗成功寫入後，`WebsiteSave.onSaved` 會通知已開啟的主畫面更新密文快取及該筆紀錄的清單資料。
 
-2026-11-19 於 SM-T500（Android 12）以 Chrome 提交本機測試表單，實測系統提示、選擇設定檔、主碼驗證、新增、確認更新與解密讀回。網站以 Android 提供的通訊協定與主機識別，本次 Chrome 未提供連接埠。PWV1 至 PWV3 的新增、重複略過、更新確認與取消另以測試資料驗證。  
+網站以 Android 提供的通訊協定與主機識別；2026-11-19 的實測中 Chrome 未提供連接埠。實測紀錄見 8.2。  
 
 非瀏覽器 App（2026-11-23，階段一）：密碼欄位沒有 `webDomain` 時走 App 模式，來源以套件名稱加簽署憑證雜湊識別（`ArgoAutofillService.appInfo`），不經 `website()`，前端也不經 `siteOrigin`（非標準協定的 origin 一律是 `"null"`）。  
 
@@ -217,7 +217,7 @@ JS `window.__pwBack()` 回傳 `true` 表示已處理；`MainActivity` 以 `OnBac
 - 前端：`#dlgSync` 對話框，`syncShare`、`syncPull`、`syncClose`；拉取成功後把資料包成 `File` 交給既有的 `importBackup`（顯示 SHA-256、可改設定檔名稱、覆蓋確認）。`lock()` 會呼叫 `syncClose()`。瀏覽器版與自動填入畫面不顯示按鈕。  
 - 本機 IP 以 UDP socket 的 `local_addr` 推得（不送出封包），多網卡或無預設路由時可能不準或為空，此時提示自行查看。  
 - Android 區域網路權限（2026-11-15 實測的失敗原因）：Android 17（API 37）對 `targetSdk` 37 的 App 強制 `ACCESS_LOCAL_NETWORK`（執行期權限，屬「附近的裝置」群組）。未授權時 App 連不到區網位址，接受區網連線也間歇逾時；同一台手機的 adb shell 則連得上。處理：manifest 宣告該權限；`PwBio.lanOk()`、`PwBio.lanAsk()`（API 37 以下視為已允許）；前端 `syncLan()` 在分享與拉取前檢查，未授權就請求並提示再按一次。此強制行為係依實機現象與記憶中的 Android 文件判斷，未重新查證官方文件。  
-- macOS：`src-tauri/Info.plist`（Tauri 會併入 bundle）提供 `NSLocalNetworkUsageDescription`。App 在「系統設定 → 隱私權與安全性 → 區域網路」顯示為 `pypasswords`（ad-hoc 簽署的識別名稱 `pypasswords-<雜湊>`，目前重建後不變）。診斷過程曾誤判為 macOS 權限問題，實際上該開關一直是開的；`Info.plist` 是否必要未個別驗證。Mac 當分享端時防火牆未擋（防火牆開啟、未另行設定）。  
+- macOS：`src-tauri/Info.plist`（Tauri 會併入 bundle）提供 `NSLocalNetworkUsageDescription`。App 在「系統設定 → 隱私權與安全性 → 區域網路」顯示為 `pypasswords`（ad-hoc 簽署的識別名稱 `pypasswords-<雜湊>`，目前重建後不變）。`Info.plist` 是否必要未個別驗證。Mac 當分享端時防火牆未擋（防火牆開啟、未另行設定）。  
 - `sync_pull` 的 `connect` 錯誤會以冒號附上系統錯誤訊息（前端 `syncMsg` 顯示在括號內），用來分辨逾時、被拒或本機被擋。  
 - `sync_share_start` 結尾會對自己的連接埠自連一次：這是找到權限原因之前，依「本機連過一次後區網才連得上」的現象加的權宜處理，很可能已無必要；移除前需在 Android 17 上重測手機當分享端。  
 - 已驗證（2026-11-15）：Mac App 與 Android 17（SM-A1760）雙向同步實機成功；`cargo test --lib`（`sync::tests::roundTrip`：正確配對碼來回、錯誤配對碼被拒、錯三次停止、停止後狀態）。未驗證：Android 對 Android、Android 16 以下（SM-X210 裝的是沒有權限處理的較早版本）、Windows、錯誤配對碼與取消的介面流程、Android 進背景時的行為。  
@@ -232,9 +232,9 @@ App「設定 → 連接 Chrome／Edge」會從內嵌資源建立可載入的擴�
 
 平台規格見 [Chrome Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) 與 [Edge Native Messaging](https://learn.microsoft.com/en-us/microsoft-edge/extensions/developer-guide/native-messaging)。  
 
-## 7. 建置與安裝（Android 與 macOS）
+## 7. 建置與安裝
 
-環境（Ubuntu 主機；macOS 主機的 NDK 與簽署工具檔名不同，見第 2 節）：`ANDROID_HOME=$HOME/Android/Sdk`，NDK `27.2.12479018`，JDK 17，Rust 目標 `aarch64-linux-android`，簽署工具 `~/bin/uber-apk-signer-1.3.0.jar`（內含 zipalign 與 debug 金鑰）。Tauri 外掛：`fs`、`dialog`、`clipboard-manager`、`opener`，權限在 `capabilities/default.json`，`app.withGlobalTauri` 為 `true`。  
+環境（Ubuntu 主機；macOS 主機的 NDK 與簽署工具檔名不同，見第 2 節）：`ANDROID_HOME=$HOME/Android/Sdk`，NDK `27.2.12479018`，JDK 17，Rust 目標 `aarch64-linux-android`，簽署工具 `~/bin/uber-apk-signer-1.3.0.jar`（內含 zipalign 與 debug 金鑰）。`~/Android/Sdk` 與簽署工具在 2026-12-10 曾遺失，已從 HDD 舊系統分割區（`sdb7`）複製回來。Tauri 外掛：`fs`、`dialog`、`clipboard-manager`、`opener`，權限在 `capabilities/default.json`，`app.withGlobalTauri` 為 `true`。  
 
 ```
 cd ~/gits/ArgoVault
@@ -251,8 +251,9 @@ adb install --no-incremental -r src-tauri/gen/android/app/build/outputs/apk/univ
 - 簽章與先前不同時會出現 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`，須先匯出備份再 `adb uninstall com.havelight.pypasswords`（等於清空資料）。release 版不能用 `run-as`。  
 - 圖示：`app-icon.png`（1024×1024、透明背景、主體在中央約 66%）執行 `npm run tauri icon app-icon.png -- --ios-color "#234e70"`；圖示不更新是啟動器快取。  
 - 自有金鑰簽署尚未執行：流程為 `keytool` 產生 `.jks`、`zipalign`、`apksigner sign`；金鑰遺失即無法原地更新，執行前先匯出 vault 並備份金鑰與密碼。  
-- macOS：`npm run tauri build -- --bundles app` 產生 `src-tauri/target/release/bundle/macos/ArgoVault.app`（ad-hoc 簽署，已驗證可建置與啟動；最低系統版本 11.0）；`.dmg`（`--bundles app,dmg`）可建置；視窗寬度低於 820 會顯示手機版面；禁止截圖與返回鍵只在 Android 有效。  
-- Linux `.deb`（Ubuntu 主機）：`npm run tauri build -- --bundles deb` 產生 `src-tauri/target/release/bundle/deb/ArgoVault_<版本>_amd64.deb`；沒有生物辨識與自動填入（`lib.rs` 的生物辨識只編譯於 macOS 與 Windows）。  
+- macOS：`npm run tauri build -- --bundles app` 產生 `src-tauri/target/release/bundle/macos/ArgoVault.app`（ad-hoc 簽署，已驗證可建置與啟動；最低系統版本 11.0）；`.dmg`（`--bundles app,dmg`）可建置，若出現 `error running bundle_dmg.sh`，先以 `hdiutil info` 檢查並卸載殘留的 `rw.*.dmg` 暫存映像；視窗寬度低於 820 會顯示手機版面；禁止截圖與返回鍵只在 Android 有效。  
+- Linux `.deb`（Ubuntu 主機）：`npm run tauri build -- --bundles deb` 產生 `src-tauri/target/release/bundle/deb/ArgoVault_<版本>_amd64.deb`（相依 `libwebkit2gtk-4.1-0`、`libgtk-3-0`）；沒有生物辨識與自動填入（`lib.rs` 的生物辨識只編譯於 macOS 與 Windows）。  
+- 0.3.6 的桌面安裝檔由 GitHub Actions 建置：分支 `build/desktop-0.3.6-release` 的 `.github/workflows/desktop-0.3.6.yml`（未併入 `main`）在該分支被推送時，從 `0.3.6` 標籤建置 Windows x64（`nsis,msi`）、Linux amd64（`deb`）與 macOS arm64（`app,dmg`，ad-hoc 簽署），核對版本與架構後附加到 Release。之後的版本要出桌面安裝檔，可比照另開分支，改掉工作流程內的版本號與標籤提交。  
 - 編譯警告（`setValue` 棄用、AGP 的 `android.newDsl` 等）皆可忽略。  
 
 ### 7.1 Windows 建置（實機 OK）
@@ -282,7 +283,8 @@ npm run tauri build
 ### 8.1 已驗證
 
 - 互通：Python 產生的 PWV1、PWV2、PWV3 可由 JS 解密，JS 寫出的 PWV1、PWV3 可由 Python 解密；Argon2id 與 `hashlib.blake2b` 輸出一致；Node 中 Argon2id 約 1.6 秒。  
-- 容器內 Playwright（Chromium，模擬 Tauri 與橋接）：先前 36 項前端檢查；本輪 `reauth` 設定、生物辨識流程（啟用、解鎖、主碼變更後更新、註冊過期清除、刪除設定檔清除、無橋接時按鈕隱藏）、自動填入模式（網域與子網域比對、假網域不符、手動顯示全部與警告、無來源、`afUser`、錯誤主碼、取消）全部通過，無頁面錯誤。  
+- 前端流程以 Playwright 或 headless Chrome 加假橋接測試（做法見第 10 節，腳本未納入倉庫）：`reauth` 設定、生物辨識流程（啟用、解鎖、主碼變更後更新、註冊過期清除、刪除設定檔清除、無橋接時按鈕隱藏）、自動填入模式（網域與子網域比對、假網域不符、手動顯示全部與警告、無來源、`afUser`、錯誤主碼、取消）、Android 生物辨識預設與就地自動填入（29 項）、儲存對話框的生物辨識（59 項）、清單副標（完整畫面與就地卡片各 9 項）皆通過。  
+- 自動化測試：`node --test tests/browser-extension.test.cjs`（擴充功能的來源比對與單次領取，2026-12-11 重跑 3 項通過）；Android JUnit `VaultFilesTest` 與 `cargo test --lib` 的 `sync::tests::roundTrip` 先前通過，2026-12-11 未重跑。  
 - Worker 實測：總時間不變（約 1.7 秒），但運算期間畫面不再凍結（最大影格間隔由 1670 ms 降至 約 18 ms），故採用。  
 - 實機（三星，arm64，release APK）：基本功能、設定、Enter、狀態列、轉換、匯出入、變更主碼、多選刪除、PIN、返回鍵、圖示皆 OK；`reauth` 與生物辨識 OK；自動填入版 APK 成功建置與安裝。  
 
@@ -290,26 +292,25 @@ npm run tauri build
 
 2026-11-13 實機：第 1 至 4 項與第 7 項（APK 內有 `argovault-af.html`）通過，建議按鈕外觀修正後正常。第 5 項（自家登入畫面不出現建議、無設定檔時提示）、第 6 項（失敗蒐集用）尚未實測。  
 
-2026-12-04 實機（SM-A076B，Android 17，指紋，Chrome 159，adb 驅動加使用者按指紋，暫時的測試設定檔測完已刪除）：第 8 至 12 項通過。  
+2026-11-19 與 11-23 實機（SM-T500，Android 12，Chrome 157）：網站儲存的系統提示、選擇設定檔、主碼驗證、新增、確認更新與解密讀回；原生測試 App 的新增、更新確認、更新後回填、詳情顯示與移除連結；改用不同簽章的同套件測試 App 後出現警告，該紀錄從預設清單排除。PWV1 至 PWV3 的新增、重複略過、更新確認與取消另以測試資料驗證。  
+
+2026-12-04 實機（SM-A076B，Android 17，指紋，Chrome 159，adb 驅動加使用者按指紋，暫時的測試設定檔測完已刪除）：第 8 至 10 項與第 12 項通過。當時的第 11 項測的是由主程式承接儲存的舊流程，已不適用。  
 
 - 第 8 項：冷啟動約 1.5 秒自動跳出、回到前景再跳；返回鍵與「改用主碼」後留在解鎖頁不重跳；已解鎖回前景與手動鎖定後不跳；上次使用的設定檔冷啟動後預選，未註冊者不跳。  
 - 第 9 項：以「編輯」測（該機 `reauth` 為關，查看密碼不出現對話框）；取消後游標在主碼欄，按壓後進入編輯表單。  
 - 第 10 項：驗證期間 Chrome 仍可見（`occludesParent=false`）；單筆直接填入、多筆出現卡片並可點選填入、點卡片外取消、返回鍵取消、「改用主碼」顯示完整畫面後以主碼解鎖並點選填入，皆正確。原生 App 未測。  
-- 第 11 項：接受系統儲存提示冷啟動主程式，只出現 `#dlgSiteSave`。第 12 項：驗證中旋轉，指紋視窗持續；驗證中按 Home（此機回報錯誤碼 `10`）流程結束，回 Chrome 無殘留。  
+- 第 12 項：驗證中旋轉，指紋視窗持續；驗證中按 Home（此機回報錯誤碼 `10`）流程結束，回 Chrome 無殘留。  
 - 觀察（皆非本次變更造成）：驗證視窗與 `AutofillAuthActivity` 無法截圖，調暗與卡片外觀須目視；取消一次後同一頁要重新載入才再出現建議；「改用主碼」後主碼欄有焦點但軟鍵盤不會自動彈出，需點一下；主碼對話框的指紋視窗開著超過閒置時間會先自動鎖定，之後按壓不生效。  
 - 該機 Chrome 原為「使用 Google 自動填入功能」，ArgoVault 不會被呼叫；已依使用者決定改為「使用其他自動填入服務」並保留。  
 - 平板 SM-T500（Android 12）只有強度不足的臉部辨識（`canAuthenticate(BIOMETRIC_STRONG)` 不通過），只能驗證安裝與冷啟動正常。  
 
-2026-12-05 實機（SM-A1760，Android 17，Chrome 160，adb 驅動，未按指紋，未寫入資料庫）：第 13 項部分通過。  
-
-- 以本機測試表單（`adb reverse` 加 http server）送出假帳密，接受系統儲存提示後約 1.5 至 3 秒，主程式冷啟動並自動跳出指紋視窗，標題「儲存至「<設定檔>」」、按鈕「改用主碼」。  
-- 按「改用主碼」：對話框仍在，帳號與設定檔保留，焦點在主碼欄，狀態列為空，3 秒內不重跳。再按「使用生物辨識儲存」會再跳出，返回鍵關閉後對話框同樣還在。按「取消」回到解鎖頁，不跳解鎖用的指紋視窗。  
-- 指紋視窗顯示時按 Home：視窗消失；再開主程式只出現解鎖頁的指紋視窗（標題「生物辨識解鎖」），沒有殘留的儲存對話框。  
-- 未測：指紋通過後的寫入與更新確認（需使用者按指紋，且會寫入真實設定檔）、原生 App 來源、預選設定檔未啟用的情形；自動填入清單副標的帳戶類型（需解鎖）也未在實機目視。  
+2026-12-05 實機（SM-A1760，Android 17，Chrome 160，adb 驅動，未按指紋）：第 13 項部分通過，當時儲存對話框仍由主程式承接。已確認預選設定檔已啟用生物辨識時自動跳出指紋視窗（標題「儲存至「<設定檔>」」），按「改用主碼」後對話框與已填內容保留且不重跳，驗證中按 Home 後沒有殘留的對話框。未測：指紋通過後的寫入與更新確認、原生 App 來源、預選設定檔未啟用的情形。0.3.5 改為來源畫面上的彈窗後，這幾項尚未重測。  
 
 2026-12-08 於 SM-A1760（Android 17）以獨立測試套件將合成登入請求交給儲存彈窗。已測主碼錯誤後重試、新增、確認或拒絕更新、連結原生 App、重複略過、返回來源畫面，以及 PWV1、PWV2、PWV3 的密文讀回。主程式 WebView 存活時也驗證了快取更新、拒絕過期寫入及後續編輯。此輪使用主碼驗證。測試保留手機原有的 ArgoVault 安裝與自動填入服務設定。
 
-以下清單適用於目前的 `main`。12 月 4 日與 5 日的實測紀錄對應當時由主程式承接儲存的版本。
+2026-12-10（SM-A1760，Chrome，本機測試頁）：核對第 14 項的建議副標與工作階段欄位數。搜尋欄、驗證碼欄、停用欄只填密碼，`name=login` 與無特徵名稱的欄位會填帳號，純唯讀欄仍被當成帳號欄（見 6.5）；未解鎖實際填入。使用者另以原本填不到帳號的登入畫面實測通過。  
+
+以下清單適用於目前的 `main`。  
 
 1. 設定頁狀態顯示「已啟用」；Chrome 已選「使用其他服務自動填入」。  
 2. 紀錄填了「網站網址」後，登入頁點欄位出現「ArgoVault」建議。  
@@ -324,7 +325,7 @@ npm run tauri build
 11. 從 Chrome 和支援自動填入的原生 App 各送出一次登入。點系統的「儲存」後應直接顯示 `AutofillSaveActivity`，可在彈窗內檢查來源、帳號和設定檔。以主碼儲存或按返回鍵取消後，確認回到來源畫面。
 12. 驗證中旋轉螢幕、驗證中按 Home 再回來，都不會卡在看不見的畫面。  
 13. 儲存對話框（網站與原生 App 各測一次）：預選設定檔已啟用生物辨識時直接跳出指紋視窗，對話框沒有因此被關閉；通過即儲存，同來源同帳號而密碼不同時仍先詢問是否更新；按「改用主碼」或返回鍵後留在對話框、不重跳，可改帳號、設定檔後以主碼或「使用生物辨識儲存」鈕完成；驗證中按 Home 再回來，請求已取消且沒有殘留；預選設定檔未啟用時不跳。  
-14. 使用帳號與密碼值不同的紀錄測試自動填入。只有密碼欄時應填入密碼。在密碼欄前加入搜尋欄、驗證碼欄或停用的帳號欄時，這些欄位應保留原值。改用可編輯的帳號欄（標示為 `username`、名稱為 `login`，或沒有特徵名稱但緊鄰密碼欄之前）時，帳號與密碼應各自填入對應欄位。2026-12-10 於 SM-A1760 的 Chrome 以本機測試頁核對建議副標與工作階段欄位數：搜尋欄、驗證碼欄、停用欄只填密碼，`name=login` 與無特徵名稱的欄位會填帳號，純唯讀欄仍被當成帳號欄（見 6.5）；未解鎖實際填入。使用者另以原本填不到帳號的登入畫面實測通過。
+14. 使用帳號與密碼值不同的紀錄測試自動填入。只有密碼欄時應填入密碼。在密碼欄前加入搜尋欄、驗證碼欄或停用的帳號欄時，這些欄位應保留原值。改用可編輯的帳號欄（標示為 `username`、名稱為 `login`，或沒有特徵名稱但緊鄰密碼欄之前）時，帳號與密碼應各自填入對應欄位。
 
 ### 8.3 未驗證
 
@@ -336,7 +337,7 @@ npm run tauri build
 
 ## 9. 已知限制與待辦
 
-- 每次驗證都重跑 KDF；Argon2id 單 lane 的 JS 版不會更快，真正加速需 WebAssembly（容器無網路，未試）。  
+- 每次驗證都重跑 KDF；Argon2id 單 lane 的 JS 版不會更快，真正加速需 WebAssembly（未試）。  
 - 瀏覽器版資料綁定瀏覽器與網址來源；Tauri 版解除安裝即清空，更換簽章前必須先匯出備份。  
 - 設定檔不加密，PIN 與設定可被能讀取 App 資料的人修改，與「裝置本身需可信」一致。  
 - 備註逐筆編輯尚未實作；搜尋只比對 `accountName` 與 `accountType`。  
@@ -344,9 +345,9 @@ npm run tauri build
 - 建議但未決定：`AndroidManifest.xml` 設 `android:allowBackup="false"`（避免 vault 與生物辨識密文被備份；檢查 `grep -rn allowBackup src-tauri/gen/android/app/src/main/AndroidManifest.xml`）；提醒訊息改為需確認的對話框。  
 - 自動填入後續：視實測決定資料集層級或回應層級驗證、是否新增專屬登入帳號欄位、是否支援多步驟登入與其他瀏覽器。  
 
-## 10. 開發與測試方式（容器）
+## 10. 開發與測試方式
 
-容器 `bash_tool` 網路停用，不可安裝套件；有 `node`、Python `cryptography`、Playwright（Chromium）。沒有 Kotlin 編譯器與 Android 工具，原生部分只能在使用者機器驗證。  
+在對話介面的容器內工作時，`bash_tool` 網路停用，不可安裝套件；有 `node`、Python `cryptography`、Playwright（Chromium），沒有 Kotlin 編譯器與 Android 工具，原生部分只能在使用者機器驗證。在 Ubuntu 主機上可直接建置並以 adb 實機測試。  
 
 - 語法檢查：抽出 `<script>` 內容存成 JS 檔，以 `node --check` 檢查。  
 - 介面測試：Playwright 以 `add_init_script` 在載入前注入假的 `window.__TAURI__`（記憶體檔案系統）、`window.PwBio`、`window.PwAF`，再以 `file://` 開啟 `index.html`，逐項操作並檢查 `pageerror`。測試用 PWV2（PBKDF2 由瀏覽器原生執行），PWV3 每次約 1.7 秒。  
@@ -359,10 +360,13 @@ npm run tauri build
 ## 11. Git
 
 - 倉庫 `HaveLightII/ArgoVault`，遠端為 SSH，`main` 已推送。`src-tauri/gen/android`、`src-tauri/icons`、`app-icon.png`、兩個 lock 檔納入版控；絕不納入金鑰（`*.jks`、`*.keystore`、`keystore.properties`）、`*.apk`、`*.dmg`、`node_modules`、`src-tauri/target`、vault 資料（`*.bin`、`*.sha256`、`*.bak`、`*.tmp`），規則在根目錄 `.gitignore`。  
-- 2026-11-13 提交 `a7bee98` 才首次納入自動填入相關檔案（先前一直是未追蹤或未提交）。`src-tauri/gen/android/app/src/main/assets/argovault-af.html` 是 `syncAutofillAsset` 每次建置從 `src/index.html` 複製的產物，已列入 `.gitignore` 並停止追蹤（`c8edaed`）。  
-- 根目錄的舊備份 `index.html.before-patch` 已移除（`a67124c`）。  
+- `src-tauri/gen/android/app/src/main/assets/argovault-af.html` 是 `syncAutofillAsset` 每次建置從 `src/index.html` 複製的產物，已列入 `.gitignore`，不納入版控。  
 - 提交前檢查：`git ls-files | grep -E '\.(bin|jks|keystore|apk|dmg|sha256)$'` 不應有輸出。  
 - 發佈：標籤為版本號本身（附註標籤，訊息 `ArgoVault <版本>`），Release 標題同訊息。Ubuntu 主機的 `gh` 裝在 `~/.local/bin`（2026-12-04 安裝並登入），以 `gh release create <版本> <附件…> --verify-tag --title … --notes-file …` 建立；附件沿用檔名 `app-universal-release-aligned-debugSigned.apk` 與 `ArgoVault_<版本>_amd64.deb`。  
+- 發佈前改版本號：`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`package.json` 與兩個 lock 檔。Android 版本碼由 Tauri 依版本號產生（0.2.0 為 2000，0.3.7 為 3007）。同步 README 開頭的下載說明，並新增兩個語系的 `fastlane/metadata/android/<語系>/changelogs/<版本碼>.txt`。  
+- 發佈 APK 前以 `apksigner verify --print-certs` 確認簽署憑證與前一版相同（憑證摘要 `1e08a903…187b5953`），才能覆蓋升級。Release 正文寫入「版本碼 <數字>」與附件的 SHA-256；發佈後下載附件核對雜湊。  
+- `README.pdf` 以 `mdtopdf README.md` 重新產生（`~/.local/bin/mdtopdf`，pandoc 加 xelatex）。README 開頭的 shields.io 徽章是 SVG，需要 `rsvg-convert`（套件 `librsvg2-bin`，Ubuntu 主機已安裝；macOS 主機是否已有未確認），否則 LaTeX 以 `Package svg Error` 失敗。  
+- `sudo` 須在一般終端機執行：Claude Code 的 `!` 沒有終端機，會以 `A terminal is required to authenticate` 失敗。  
 
 ### F-Droid 送審與更新
 
@@ -409,45 +413,23 @@ cd ~/gits/ArgoVault
 tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.html
 ```
 
-## 13. 變更紀錄
+## 13. 發行紀錄
 
-- 2026-11-11：改名 ArgoVault；新增 `reauth` 設定；新增生物辨識解鎖（實機 OK）。  
-- 2026-11-12：桌面名稱（`strings.xml`、`tauri.conf.json`）改為 ArgoVault 並推送；README 與交接文件進倉庫；新增自動填入（方案 A）並成功建置安裝，待實機測試；本文件精簡重寫（移除內嵌程式碼與歷史敘事，改附快照）。  
+各版的完整說明與附件雜湊在 GitHub Release，逐筆變更見 `git log`。附件欄為 2026-12-11 各 Release 實際附上的檔案。  
 
-- 2026-11-13：自動填入實機驗證通過；建議按鈕改自訂版面；編輯前主碼對話框加生物辨識；編輯頁加密碼複製鈕；編輯中切背景不鎖庫（見 9）；三項皆實機通過，自動填入相關檔案首次提交（`a7bee98`）。  
-- 2026-11-14：放棄 macOS 自動填入；新增 macOS 生物辨識解鎖（Touch ID 加 Secure Enclave，見 6.6），實機通過。清單頁按返回鍵改為只鎖定、不退出 App（實機 OK，APK 於 macOS 主機建置）。版本改為 0.1.1（`tauri.conf.json`、`Cargo.toml`、`package.json` 與兩個 lock 檔），發佈 GitHub Release `0.1.1`（附 APK 與 arm64 `.dmg`；`.dmg` 建置已驗證，`.deb` 須在 Ubuntu 建置，未附）。  
-- 2026-11-14：新增 Windows 建置說明（7.1）、`.gitattributes`，`.gitignore` 加 `*.msi`、`*.exe`、`*.deb`；新增 Windows Hello 生物辨識解鎖（6.7），Windows 實機建置與測試通過；Windows 自動填入暫緩。  
-- 2026-11-15：匯出備份預設檔名改為 `argovault-<設定檔>-<YYYYMMDD>.bin`，`.sha256` 檔名跟隨實際儲存檔名（見第 3 節；macOS 實機 OK，Android、Windows 未重建、未測）。  
-- 2026-11-15：新增裝置對裝置同步（整檔，SPAKE2 加 AES-256-GCM，見 6.8），Mac 與 Android 17 雙向實機通過；Android 需 `ACCESS_LOCAL_NETWORK` 權限。  
-- 2026-11-15：版本改為 0.2.0，發佈 GitHub Release `0.2.0`（附 APK 與 arm64 `.dmg`；產物只確認建置與簽章，未安裝實測；未附 Windows 安裝檔與 `.deb`）。  
-
-- 2026-11-19：0.3.0 新增 Android 以及桌面 Chrome／Edge 的網站密碼儲存提示。發行附件為 Android arm64-v8a APK 與 Apple Silicon DMG。APK 沿用 0.2.0 的 debug 簽署憑證，版本碼由 2000 升至 3000，已於 Android 14 模擬器覆蓋升級並啟動。DMG 已掛載核對版本、架構、ad-hoc 簽章及內嵌擴充功能。  
-
-- 2026-11-21：依程式碼校正本文件：6.7 至 6.9 移回第 6 節並編號；補 `opener` 外掛、`WebsiteSave` 橋接、`#dlgSiteSave` 返回鍵順序、桌面瀏覽器 Rust 模組；第 11 節兩項待辦已完成。  
-
-- 2026-11-21：解鎖後的搜尋改為同時比對帳戶類型（清單與多選「全選」共用 `searchHit`）。  
-
-- 2026-11-21：版本改為 0.3.1（版本碼 3001），發佈 GitHub Release `0.3.1`（附 arm64 APK 與 Apple Silicon `.dmg`，於 macOS 主機建置；產物只確認版本、架構與簽章，未安裝實測；未附 Windows 安裝檔）。打包 `.dmg` 若出現 `error running bundle_dmg.sh`，先以 `hdiutil info` 檢查並卸載殘留的 `rw.*.dmg` 暫存映像。  
-
-- 2026-11-23：新增非瀏覽器 App 的自動填入比對與儲存（階段一，見 6.5 末段）；紀錄新增選填欄位 `apps`；manifest 加 `QUERY_ALL_PACKAGES`；儲存對話框標題改為「儲存登入密碼」。版本號未變（仍為 0.3.1），未發佈。模擬器測試在「更新密碼確認」前中斷（模擬器前景出現非本次安裝的 `game.engine`，故停止操作）；待辦：補測更新密碼確認、詳情頁顯示與編輯頁移除連結，於 SM-A1760 覆蓋安裝後以真實 App 實測，並重測 Chrome 網站流程未受影響。已建置的 APK 在 `src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-aligned-debugSigned.apk`（debug 金鑰，可覆蓋安裝）。  
-
-- 2026-11-23 實機複測：SM-T500 安裝階段一 APK（SHA-256 `6f8f92ee217312477b8e86368b33174a4dbee920099dcac84ae9d43dc0a6e08d`）。原生測試 App 以空白表單回填並核對更新後的帳密。移除 App 連結後重新驗證主碼，詳情保留紀錄且不再顯示連結。Chrome 157 經 USB 開啟本機 HTTP 登入頁，儲存後重新開啟表單，核對回填帳號與密碼雜湊相符。
-
-- 2026-11-23：0.3.2（Android 版本碼 3002），已公開發佈 [GitHub Release 0.3.2](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.2)。附件為 arm64-v8a APK，SHA-256 為 `5290190791985a52011fbf18f580eac73f716fa63eade007195c61c2b0bebb5a`。本機 uber-apk-signer 1.3.0 簽署，已與 GitHub 0.3.1 APK 比對憑證一致。SM-T500 覆蓋升級後核對 APK 雜湊，確認既有紀錄可解鎖回填。改用不同簽章的同套件測試 App 後，出現警告且該紀錄從預設清單排除。舊套件名稱比對僅適用於尚未連結該 App 的紀錄。
-
-- 2026-12-04：Android 以生物辨識為預設解鎖方式（解鎖頁於啟動與回到前景時自動跳出驗證，主碼對話框亦同，見 6.4）；自動填入改為就地模式（透明驗證畫面，單筆符合直接填入，見 6.5）；記住上次使用的設定檔（`cfg.last`，見 4.2）。同日實機通過 8.2 第 8 至 12 項（原生 App 與外觀目視除外）。
-
-- 2026-12-04：版本改為 0.3.3（Android 版本碼 3003），於 Ubuntu 主機建置 arm64-v8a APK（SHA-256 `3bcdc83afd0ebef4d74c349ecd7fca862438ef47c05a410032d4233ef96348f3`，uber-apk-signer 1.3.0 簽署，憑證與 GitHub 0.3.2 APK 比對一致；內容與實機測試的建置只差版本號，未再安裝實測）與 amd64 `.deb`（SHA-256 `47a63d5fd8e1356226331bf25000122e0e5ee3af63dd2beb9972fd5bdba9e056`，相依 `libwebkit2gtk-4.1-0`、`libgtk-3-0`；以 `xvfb-run` 確認可啟動並建立資料目錄，未做介面實測）。未附 macOS 與 Windows 安裝檔。已公開發佈 [GitHub Release 0.3.3](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.3)（標籤 `0.3.3` 指向 `83b4fca`），發佈後下載兩個附件核對雜湊一致。  
-
-- 2026-12-05：Android 的儲存登入密碼對話框以生物辨識為預設（對話框出現即跳出驗證，通過即儲存，見 6.5）；`saveSiteLogin` 的生物辨識分支補上註冊失效、鎖定與主碼已變更的處理；`EN` 新增「儲存至「{n}」」。自動填入清單的副標加入帳戶類型（`afSub`，見 6.5；headless Chrome 加假 `PwAF` 於完整畫面與就地卡片各通過 9 項）。只改 `src/index.html` 與文件；`README.pdf` 於發佈後才重新產生（見本節末項）。實機驗證用的是版本號仍為 0.3.3 的建置（APK SHA-256 `0abd0bc0e74442a26aa755a0df5ba49a24aa23b9813d195c8658feaf41524787`，版本碼 3003），覆蓋安裝到 SM-A1760（原為 0.3.3 發行版）後完成 8.2 所列的部分驗證。  
-
-- 2026-12-05：版本改為 0.3.4（Android 版本碼 3004；`tauri.conf.json`、`Cargo.toml`、`package.json` 與兩個 lock 檔，README 的下載說明同步）。於 Ubuntu 主機建置 arm64-v8a APK（SHA-256 `b4bfa297900df633dc87df131b7505ac1f4e4f59c05cad4047896a738a157bb8`，uber-apk-signer 1.3.0 簽署，憑證與 GitHub 0.3.3 APK 以 `apksigner verify --print-certs` 比對一致；內容與實機驗證的建置只差版本號）與 amd64 `.deb`（SHA-256 `7f5c273edd458628a4bf5217580ea5ab34a84664e2fff53ea0615ded9fd498d9`，相依 `libwebkit2gtk-4.1-0`、`libgtk-3-0`；解開後以 `xvfb-run` 確認可啟動並建立資料目錄，未做介面實測）。APK 已覆蓋安裝到 SM-A1760：安裝成功、版本顯示 0.3.4、行程啟動且無當機紀錄；當時手機已鎖定，未做畫面檢查。未附 macOS 與 Windows 安裝檔。已公開發佈 [GitHub Release 0.3.4](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.4)（標籤 `0.3.4` 指向 `f05627a`），發佈後下載兩個附件核對雜湊一致。  
-
-- 2026-12-05：以 `mdtopdf README.md`（`~/.local/bin/mdtopdf`，pandoc 加 xelatex）重新產生 `README.pdf`（10 頁，內容為 0.3.4；先前的版本停在 2026-11-13）。README 開頭的 shields.io 徽章是 SVG，pandoc 抓得到圖時需要 `rsvg-convert`（套件 `librsvg2-bin`），否則 LaTeX 以 `Package svg Error` 失敗；Ubuntu 主機已於同日以 `sudo apt install librsvg2-bin` 安裝，之後可直接執行（macOS 主機是否已有未確認）。`sudo` 須在一般終端機執行：Claude Code 的 `!` 沒有終端機，會以 `A terminal is required to authenticate` 失敗。舊版 PDF 的徽章只有替代文字，新版為圖形。  
-
-- 2026-12-08（`42ef200`）Android 網站與原生 App 的密碼儲存改為來源畫面上的獨立彈窗。主畫面與彈窗共用密文版本檢查。實機與 JUnit 涵蓋範圍見 6.1、8.2。中英文 README 與隨附 PDF 均標示了此流程與 0.3.4 發行版的差異。
-
-- 2026-12-10：0.3.7（Android 版本碼 3007）放寬帳號欄辨識，規則見 6.5，驗證見 8.2 第 14 項。Ubuntu 主機的 `~/Android/Sdk` 與 `~/bin/uber-apk-signer-1.3.0.jar` 曾遺失，同日從 HDD 舊系統分割區（`sdb7`）複製回來。於 Ubuntu 主機建置 arm64-v8a APK（SHA-256 `d475485bb53e901d43dd40660a2fa0be2af1976ddb677f857fafdd23c970940c`，uber-apk-signer 1.3.0 簽署，憑證摘要 `1e08a903…187b5953`），已覆蓋安裝到原為 0.3.6 的 SM-A1760，版本顯示 0.3.7。只附 APK，未建置桌面安裝檔。
+| 版本 | 發行日 | 標籤提交 | 附件 | 主要變更 |
+| --- | --- | --- | --- | --- |
+| 0.1.0 | 2026-11-13 | `0cf00bc` | APK、`.dmg`、`.deb` | 首個發行版 |
+| 0.1.1 | 2026-11-14 | `f4d58ee` | APK、`.dmg`、`.deb`、`.exe`、`.msi` | macOS Touch ID 解鎖；清單頁按返回鍵改為只鎖定 |
+| 0.2.0 | 2026-11-15 | `6bcac13` | APK、`.dmg`、`.deb` | 裝置對裝置同步；Windows Hello 解鎖；備份檔名改為 `argovault-<設定檔>-<日期>.bin` |
+| 0.3.0 | 2026-11-19 | `4dfb4a8` | APK、`.dmg`、`.exe`、`.msi` | Android 與桌面 Chrome／Edge 的網站密碼儲存提示 |
+| 0.3.1 | 2026-11-21 | `50bbb81` | APK、`.dmg`、`.deb`、`.exe`、`.msi` | 搜尋同時比對帳戶類型 |
+| 0.3.2 | 2026-11-23 | `a4c9b0f` | APK | 非瀏覽器 App 的自動填入與儲存 |
+| 0.3.3 | 2026-12-04 | `83b4fca` | APK、`.deb` | Android 以生物辨識為預設解鎖；就地自動填入；記住上次使用的設定檔 |
+| 0.3.4 | 2026-12-05 | `f05627a` | APK、`.deb` | 儲存登入密碼對話框以生物辨識為預設；自動填入清單顯示帳戶類型 |
+| 0.3.5 | 2026-12-08 | `2cc4a8b` | APK、`.deb` | Android 改在來源畫面上的彈窗儲存密碼 |
+| 0.3.6 | 2026-12-09 | `2280904` | APK、`.dmg`、`.deb`、`.exe`、`.msi` | Android 只有密碼欄時只填入密碼 |
+| 0.3.7 | 2026-12-10 | `e6f543f` | APK | 放寬 Android 自動填入的帳號欄辨識 |
 
 ## 參考資料
 
@@ -455,7 +437,6 @@ tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.h
 - Android Developers. (n.d.-a). *Show a biometric authentication dialog*. Google. https://developer.android.com/identity/sign-in/biometric-auth  
 - Android Developers. (n.d.-b). *Build autofill services*. Google. https://developer.android.com/identity/autofill/autofill-services  
 - Android Developers Blog. (2024, October 16). *Chrome on Android to support third-party autofill services natively*. Google. https://android-developers.googleblog.com/2024/10/chrome-3p-autofill-services.html  
-- GitHub Docs. (n.d.). *Renaming a repository*. GitHub. https://docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository  
 - Microsoft. (n.d.). *KeyCredentialManager class*. Microsoft Learn. https://learn.microsoft.com/en-us/uwp/api/windows.security.credentials.keycredentialmanager  
 - Tauri. (n.d.-a). *Biometric*. https://v2.tauri.app/fr/plugin/biometric/  
 - Tauri. (n.d.-b). *Prerequisites*. https://v2.tauri.app/start/prerequisites/  
