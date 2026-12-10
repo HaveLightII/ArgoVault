@@ -4,10 +4,14 @@ ArgoVault stores encrypted password profiles on the device. Each profile has its
 
 ## Source and build
 
-The requested application ID is `com.havelight.pypasswords`. The first build targets arm64-v8a, the architecture shipped upstream. The pinned commit adds English and Traditional Chinese Fastlane metadata to the 0.3.6 release. [Release notes](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.6) · [Changes since the release](https://github.com/HaveLightII/ArgoVault/compare/0.3.6...2e537c35345ae5f27542562635987b9676b84efd)
+The requested application ID is `com.havelight.pypasswords`. The first build is version 0.3.7 (version code 3007) and targets arm64-v8a, the architecture shipped upstream. The pinned commit is the 0.3.7 release tag, which includes the English and Traditional Chinese Fastlane metadata. [Release notes](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.7) · [Fastlane metadata at the tag](https://github.com/HaveLightII/ArgoVault/tree/0.3.7/fastlane/metadata/android)
 
 Please use F-Droid signing. The upstream APK uses the shared debug key bundled with uber-apk-signer. The recipe builds the Tauri CLI and the app from source and produces an unsigned APK.
 
+## Earlier request
+
+A request for 0.3.6 was closed on December 9, 2026. The maintainer noted that the source repository had no Fastlane metadata and cited Quality Control point 6 of the inclusion policy. The metadata is now on the default branch and in the 0.3.7 release tag. [Earlier request](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/61406)
+
 ## Public development history
 
-The public GitHub repository was created on November 11, 2026. On December 9, 2026, when submission preparation began, GitHub reported 31 APK downloads across ten releases. These counts may include repeat downloads and developer testing. Please assess whether the project qualifies for the existing-users exception to the three-month criterion. [Repository history](https://api.github.com/repos/HaveLightII/ArgoVault) · [Release download counts](https://api.github.com/repos/HaveLightII/ArgoVault/releases?per_page=100)
+The public GitHub repository was created on November 11, 2026, so it reaches three months of public development on February 11, 2027. On December 11, 2026, GitHub reported 34 APK downloads across eleven releases. These counts may include repeat downloads and developer testing. [Repository history](https://api.github.com/repos/HaveLightII/ArgoVault) · [Release download counts](https://api.github.com/repos/HaveLightII/ArgoVault/releases?per_page=100)
