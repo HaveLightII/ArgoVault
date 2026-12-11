@@ -1,5 +1,7 @@
 mod sync;
 mod vault;
+#[cfg(desktop)]
+mod instance;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod browser;
 
@@ -285,25 +287,34 @@ mod bio {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
-    let instance = {
-        if browser::handle_native_launch() { return; }
-        match browser::primary() {
-            Ok(Some(instance)) => Some(instance),
-            Ok(None) => return,
-            Err(_) => None,
+    if browser::handle_native_launch() { return; }
+    #[cfg(desktop)]
+    let instance = match instance::primary() {
+        Ok(Some(instance)) => Some(instance),
+        Ok(None) => return,
+        Err(e) => {
+            eprintln!("single-instance lock unavailable, starting without it: {e}");
+            None
         }
     };
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init());
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    #[cfg(desktop)]
     let builder = builder.setup(move |app| {
         if let Some(instance) = instance {
-            let _ = browser::listen(app.handle().clone(), instance);
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            browser::listen(app.handle().clone(), instance);
+            #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+            if let Some((server, instance)) = instance.bindOrHold(app.handle()) {
+                server.serve(app.handle(), instance, |_| false);
+            }
         }
         Ok(())
-    }).invoke_handler(tauri::generate_handler![
+    });
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    let builder = builder.invoke_handler(tauri::generate_handler![
         browser::browser_claim,
         browser::browser_finish,
         browser::install::browser_connect,

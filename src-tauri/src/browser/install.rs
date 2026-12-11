@@ -1,4 +1,5 @@
-use super::{HOST, ORIGIN, directory, write_private};
+use super::{HOST, ORIGIN};
+use crate::instance::{directory, writePrivate};
 use serde_json::json;
 use std::{
     fs, io,
@@ -47,7 +48,7 @@ fn register(_dir: &Path, manifest: &[u8]) -> io::Result<()> {
     for browser in ["Google/Chrome", "Microsoft Edge"] {
         let hosts = support.join(browser).join("NativeMessagingHosts");
         fs::create_dir_all(&hosts)?;
-        write_private(&hosts.join(format!("{HOST}.json")), manifest)?;
+        writePrivate(&hosts.join(format!("{HOST}.json")), manifest)?;
     }
     Ok(())
 }
@@ -56,7 +57,7 @@ fn register(_dir: &Path, manifest: &[u8]) -> io::Result<()> {
 fn register(dir: &Path, manifest: &[u8]) -> io::Result<()> {
     use winreg::{RegKey, enums::HKEY_CURRENT_USER};
     let path = dir.join(format!("{HOST}.json"));
-    write_private(&path, manifest)?;
+    writePrivate(&path, manifest)?;
     for browser in [r"Google\Chrome", r"Microsoft\Edge"] {
         let name = format!(r"Software\{browser}\NativeMessagingHosts\{HOST}");
         let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(name)?;
@@ -70,7 +71,7 @@ fn install() -> io::Result<PathBuf> {
     let extension = dir.join("extension");
     fs::create_dir_all(&extension)?;
     for (name, bytes) in EXTENSION {
-        write_private(&extension.join(name), bytes)?;
+        writePrivate(&extension.join(name), bytes)?;
     }
     let manifest = json!({"name":HOST, "description":"ArgoVault", "path":std::env::current_exe()?,
         "type":"stdio", "allowed_origins":[ORIGIN]});

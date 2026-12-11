@@ -1,0 +1,371 @@
+// 桌面單一實例：第二個實例送 focus 給既有實例後結束。
+// 目錄、檔名與連線協定沿用 browser 模組的舊版，升級前後的版本與瀏覽器原生通訊主機共用同一份鎖與 session。
+#![allow(non_snake_case)]
+
+use aes_gcm::aead::{Aead, KeyInit, OsRng, rand_core::RngCore};
+use aes_gcm::{Aes256Gcm, Nonce};
+use serde::{Deserialize, Serialize};
+use std::fs::{self, File};
+use std::io::{self, Read, Write};
+use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::Duration;
+use tauri::{AppHandle, Manager};
+
+const MAX_FRAME: usize = 128 * 1024;
+const IO_TIMEOUT: Duration = Duration::from_secs(3);
+
+fn invalid() -> io::Error {
+    io::Error::other("invalid instance message")
+}
+
+pub(crate) fn directory() -> io::Result<PathBuf> {
+    let dir = dirs::data_local_dir()
+        .ok_or_else(invalid)?
+        .join("com.havelight.pypasswords/browser");
+    fs::create_dir_all(&dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(dir)
+}
+
+// Atomic replacement also works when upgrading an already registered host on Windows.
+pub(crate) fn writePrivate(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    if fs::read(path).is_ok_and(|current| current == bytes) {
+        return Ok(());
+    }
+    let mut temp = tempfile::NamedTempFile::new_in(path.parent().ok_or_else(invalid)?)?;
+    temp.write_all(bytes)?;
+    temp.persist(path)?;
+    Ok(())
+}
+
+pub(crate) fn frameRead(reader: &mut impl Read) -> io::Result<Vec<u8>> {
+    let mut size = [0; 4];
+    reader.read_exact(&mut size)?;
+    let size = u32::from_ne_bytes(size) as usize;
+    if size == 0 || size > MAX_FRAME {
+        return Err(invalid());
+    }
+    let mut bytes = vec![0; size];
+    reader.read_exact(&mut bytes)?;
+    Ok(bytes)
+}
+
+pub(crate) fn frameWrite(writer: &mut impl Write, bytes: &[u8]) -> io::Result<()> {
+    if bytes.is_empty() || bytes.len() > MAX_FRAME {
+        return Err(invalid());
+    }
+    writer.write_all(&(bytes.len() as u32).to_ne_bytes())?;
+    writer.write_all(bytes)?;
+    writer.flush()
+}
+
+pub(crate) fn focus(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct Session {
+    port: u16,
+    pub(crate) key: [u8; 32],
+}
+
+fn sessionPath(dir: &Path) -> PathBuf {
+    dir.join("session.json")
+}
+
+pub(crate) fn instanceLock(dir: &Path) -> io::Result<File> {
+    File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(dir.join("instance.lock"))
+}
+
+// Authenticate both directions using a new key per app launch and a server challenge
+// per connection. Stale/reassigned ports cannot read credentials or replay a request.
+fn timeout(stream: &TcpStream) -> io::Result<()> {
+    stream.set_read_timeout(Some(IO_TIMEOUT))?;
+    stream.set_write_timeout(Some(IO_TIMEOUT))
+}
+
+fn replyNonce(mut nonce: [u8; 12]) -> [u8; 12] {
+    nonce[0] |= 0x80;
+    nonce
+}
+
+fn respond(
+    key: &[u8; 32],
+    mut stream: TcpStream,
+    onFocus: &dyn Fn(),
+    handler: &dyn Fn(&[u8]) -> bool,
+) -> io::Result<()> {
+    timeout(&stream)?;
+    let cipher = Aes256Gcm::new(key.into());
+    let mut nonce = [0; 12];
+    OsRng.fill_bytes(&mut nonce);
+    nonce[0] &= 0x7f;
+    stream.write_all(&nonce)?;
+    let encrypted = frameRead(&mut stream)?;
+    let mut plain = cipher
+        .decrypt(Nonce::from_slice(&nonce), encrypted.as_slice())
+        .map_err(|_| invalid())?;
+    let accepted = if plain == b"focus" {
+        onFocus();
+        true
+    } else {
+        handler(&plain)
+    };
+    plain.fill(0);
+    let reply = cipher
+        .encrypt(
+            Nonce::from_slice(&replyNonce(nonce)),
+            &[accepted as u8][..],
+        )
+        .map_err(|_| invalid())?;
+    frameWrite(&mut stream, &reply)
+}
+
+pub(crate) fn exchange(session: &Session, bytes: &[u8]) -> io::Result<bool> {
+    let addr = (Ipv4Addr::LOCALHOST, session.port).into();
+    let mut stream = TcpStream::connect_timeout(&addr, IO_TIMEOUT)?;
+    timeout(&stream)?;
+    let mut nonce = [0; 12];
+    stream.read_exact(&mut nonce)?;
+    if nonce[0] & 0x80 != 0 {
+        return Err(invalid());
+    }
+    let cipher = Aes256Gcm::new((&session.key).into());
+    let encrypted = cipher
+        .encrypt(Nonce::from_slice(&nonce), bytes)
+        .map_err(|_| invalid())?;
+    frameWrite(&mut stream, &encrypted)?;
+    let reply = frameRead(&mut stream)?;
+    let plain = cipher
+        .decrypt(Nonce::from_slice(&replyNonce(nonce)), reply.as_slice())
+        .map_err(|_| invalid())?;
+    Ok(plain == [1])
+}
+
+pub(crate) fn readSession(dir: &Path) -> io::Result<Session> {
+    Ok(serde_json::from_slice(&fs::read(sessionPath(dir))?)?)
+}
+
+pub(crate) struct Instance {
+    pub(crate) dir: PathBuf,
+    _lock: File,
+}
+
+impl Drop for Instance {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(sessionPath(&self.dir));
+    }
+}
+
+impl Instance {
+    // 綁定本機埠並寫入 session；serve 之前不接受連線。
+    pub(crate) fn bind(&self) -> io::Result<Server> {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+        let mut key = [0; 32];
+        OsRng.fill_bytes(&mut key);
+        let session = Session {
+            port: listener.local_addr()?.port(),
+            key,
+        };
+        writePrivate(&sessionPath(&self.dir), &serde_json::to_vec(&session)?)?;
+        Ok(Server { listener, key })
+    }
+
+    // 成功時回傳 Server 與 Instance，交給 Server::serve。失敗時鎖仍在本程序手上，session.json
+    // 只可能是已結束的實例留下的，刪掉以免第二個實例或原生通訊主機連到別人的埠；Instance 交給 app.manage，
+    // 鎖保留到程序結束，第二個實例仍會退出（只是叫不出這個視窗）。
+    pub(crate) fn bindOrHold(self, app: &AppHandle) -> Option<(Server, Instance)> {
+        self.bindOrKeep(Instance::bind, |instance| {
+            app.manage(instance);
+        })
+    }
+
+    fn bindOrKeep(
+        self,
+        bind: impl FnOnce(&Instance) -> io::Result<Server>,
+        keep: impl FnOnce(Instance),
+    ) -> Option<(Server, Instance)> {
+        match bind(&self) {
+            Ok(server) => Some((server, self)),
+            Err(e) => {
+                let _ = fs::remove_file(sessionPath(&self.dir));
+                eprintln!("single-instance listener unavailable, keeping the lock without it: {e}");
+                keep(self);
+                None
+            }
+        }
+    }
+}
+
+pub(crate) fn primary() -> io::Result<Option<Instance>> {
+    primaryIn(directory()?)
+}
+
+fn primaryIn(dir: PathBuf) -> io::Result<Option<Instance>> {
+    let lock = instanceLock(&dir)?;
+    match lock.try_lock() {
+        Ok(()) => Ok(Some(Instance { dir, _lock: lock })),
+        Err(std::fs::TryLockError::WouldBlock) => {
+            if let Ok(s) = readSession(&dir) {
+                let _ = exchange(&s, b"focus");
+            }
+            Ok(None)
+        }
+        Err(std::fs::TryLockError::Error(e)) => Err(e),
+    }
+}
+
+pub(crate) struct Server {
+    listener: TcpListener,
+    key: [u8; 32],
+}
+
+impl Server {
+    fn spawn(
+        self,
+        onFocus: impl Fn() + Send + 'static,
+        handler: impl Fn(&[u8]) -> bool + Send + 'static,
+    ) {
+        thread::spawn(move || {
+            for stream in self.listener.incoming().flatten() {
+                let _ = respond(&self.key, stream, &onFocus, &handler);
+            }
+        });
+    }
+
+    // focus 喚起主視窗；其他訊息交給 handler，回覆即其回傳值。
+    pub(crate) fn serve(
+        self,
+        app: &AppHandle,
+        instance: Instance,
+        handler: impl Fn(&[u8]) -> bool + Send + 'static,
+    ) {
+        app.manage(instance);
+        let app = app.clone();
+        self.spawn(move || focus(&app), handler);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    fn listening(
+        dir: &Path,
+        handler: impl Fn(&[u8]) -> bool + Send + 'static,
+    ) -> (Instance, Arc<AtomicUsize>) {
+        let instance = primaryIn(dir.to_path_buf()).unwrap().unwrap();
+        let focused = Arc::new(AtomicUsize::new(0));
+        let counter = focused.clone();
+        instance.bind().unwrap().spawn(
+            move || {
+                counter.fetch_add(1, Ordering::SeqCst);
+            },
+            handler,
+        );
+        (instance, focused)
+    }
+
+    #[test]
+    fn secondLockSeesExistingInstance() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = primaryIn(dir.path().to_path_buf()).unwrap();
+        assert!(first.is_some());
+        assert!(primaryIn(dir.path().to_path_buf()).unwrap().is_none());
+        assert!(primaryIn(dir.path().to_path_buf()).unwrap().is_none());
+        drop(first);
+        assert!(primaryIn(dir.path().to_path_buf()).unwrap().is_some());
+    }
+
+    #[test]
+    fn focusNeedsTheSessionKey() {
+        let dir = tempfile::tempdir().unwrap();
+        let called = Arc::new(AtomicUsize::new(0));
+        let calls = called.clone();
+        let (_instance, focused) = listening(dir.path(), move |_| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            true
+        });
+        let session = readSession(dir.path()).unwrap();
+        assert!(exchange(&session, b"focus").unwrap());
+        assert_eq!(focused.load(Ordering::SeqCst), 1);
+        let forged = Session {
+            port: session.port,
+            key: session.key.map(|b| !b),
+        };
+        assert!(!exchange(&forged, b"focus").unwrap_or(false));
+        assert!(!exchange(&forged, b"login").unwrap_or(false));
+        assert_eq!(focused.load(Ordering::SeqCst), 1);
+        assert_eq!(called.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn otherMessagesGoToTheHandler() {
+        let dir = tempfile::tempdir().unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        let (_instance, focused) = listening(dir.path(), move |bytes| {
+            log.lock().unwrap().push(bytes.to_vec());
+            bytes == b"yes"
+        });
+        let session = readSession(dir.path()).unwrap();
+        assert!(exchange(&session, b"yes").unwrap());
+        assert!(!exchange(&session, b"no").unwrap());
+        assert_eq!(*seen.lock().unwrap(), [b"yes".to_vec(), b"no".to_vec()]);
+        assert_eq!(focused.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn dropRemovesTheSession() {
+        let dir = tempfile::tempdir().unwrap();
+        let instance = primaryIn(dir.path().to_path_buf()).unwrap().unwrap();
+        let _server = instance.bind().unwrap();
+        assert!(sessionPath(dir.path()).is_file());
+        drop(instance);
+        assert!(!sessionPath(dir.path()).exists());
+    }
+
+    #[test]
+    fn failedBindKeepsTheLock() {
+        let dir = tempfile::tempdir().unwrap();
+        let session = sessionPath(dir.path());
+        fs::create_dir(&session).unwrap();
+        fs::write(session.join("x"), b"x").unwrap();
+        let instance = primaryIn(dir.path().to_path_buf()).unwrap().unwrap();
+        let mut kept = None;
+        assert!(instance.bindOrKeep(Instance::bind, |i| kept = Some(i)).is_none());
+        assert!(kept.is_some());
+        assert!(primaryIn(dir.path().to_path_buf()).unwrap().is_none());
+        drop(kept);
+        assert!(primaryIn(dir.path().to_path_buf()).unwrap().is_some());
+    }
+
+    #[test]
+    fn failedBindRemovesAStaleSession() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(sessionPath(dir.path()), b"stale").unwrap();
+        let instance = primaryIn(dir.path().to_path_buf()).unwrap().unwrap();
+        let mut kept = None;
+        let bound = instance.bindOrKeep(|_| Err(io::Error::other("test")), |i| kept = Some(i));
+        assert!(bound.is_none() && kept.is_some());
+        assert!(!sessionPath(dir.path()).exists());
+        assert!(primaryIn(dir.path().to_path_buf()).unwrap().is_none());
+    }
+}
