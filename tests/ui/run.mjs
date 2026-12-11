@@ -139,7 +139,10 @@ const PW = "Zx9!kQ7#vLm2$Rt8";
 const SLOW = 45000;
 const browser = await pw.chromium.launch({ executablePath: chromePath, headless: true });
 // 產品的 cfg.lang 為空字串時依 navigator.language 決定介面語言（src/index.html autoLang），故固定瀏覽器語系，避免依賴主機語系。
-const context = await browser.newContext({ locale: "zh-TW", viewport: { width: 1100, height: 800 } });
+// 產品在 userAgent 含 Macintosh 或 Windows NT 時掛上桌面生物辨識 shim（src/index.html 的 window.PwBio.desktop），
+// 啟動時會呼叫假 IPC 沒有模擬的指令；固定為 Linux 的 userAgent，避免依賴主機作業系統。
+const userAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+const context = await browser.newContext({ locale: "zh-TW", userAgent, viewport: { width: 1100, height: 800 } });
 const page = await context.newPage();
 page.setDefaultTimeout(SLOW);
 page.on("pageerror", e => errors.push("pageerror: " + e.message));

@@ -15,9 +15,9 @@ An offline, multi-profile password manager: a single-file HTML frontend packaged
 
 ### 簡介
 
-0.3.7 提供 Android arm64-v8a APK。帳號欄沒有明確標示的表單會再次填入帳號；只有密碼欄時仍只填入密碼。可從 0.3.6 覆蓋升級並保留既有設定檔。[下載與發行說明](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.7)
+0.4.0 提供 Android arm64-v8a APK。系統的雲端備份與裝置對裝置移轉不再帶走 ArgoVault 的資料；儲存時先確認資料已寫入儲存裝置，再替換原有檔案；新安裝時預設禁止截圖。可從 0.3.7 覆蓋升級並保留既有設定檔。[下載與發行說明](https://github.com/HaveLightII/ArgoVault/releases/tag/0.4.0)
 
-桌面版自 0.3.6 起沒有變更。Windows x64、Apple Silicon Mac 與 Debian／Ubuntu amd64 的安裝檔在 [0.3.6 發行頁](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.6)。
+0.4.0 的桌面程式碼有修改，但沒有在桌面實機測試，所以不提供桌面安裝檔。Windows x64、Apple Silicon Mac 與 Debian／Ubuntu amd64 請繼續使用 [0.3.6 發行頁](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.6)的安裝檔。
 
 F-Droid 於 2026-12-09 關閉了 0.3.6 的收錄申請。目前可從上述 GitHub Release 下載 Android 版。[F-Droid 維護者回覆](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/61406#note_4434594936)
 
@@ -57,9 +57,9 @@ ArgoVault（原名 PyPasswords）是原 Python 命令列程式 `PyPasswords.py` 
 
 - 解鎖後記憶體只保留清單中繼資料；查看密碼、編輯、新增、刪除、匯入 CSV、變更主碼、轉換格式都要再輸入一次主碼。「查看密碼前需再次輸入主碼」可在設定中關閉，此時解鎖後會保留不可匯出的金鑰直到鎖定，其餘操作仍須輸入主碼。  
 - 密碼預設遮罩，顯示後自動隱藏；閒置與切到背景後自動鎖定，時間可在設定中調整。  
-- 寫入時先寫暫存檔並讀回比對，通過檢查才取代原檔，並保留 `.bak`。  
+- 寫入時先寫暫存檔並讀回比對，確認已寫入儲存裝置、通過檢查才取代原檔，並保留 `.bak`。  
 - 刪除用 PIN（選用）：刪除資料庫、單筆刪除、多選刪除時須輸入；PIN 以 PBKDF2-SHA256 雜湊儲存。  
-- Android 主畫面可在設定中禁止截圖與螢幕錄影。自動填入驗證畫面與儲存彈窗一律啟用這項保護。
+- Android 主畫面可在設定中禁止截圖與螢幕錄影，新安裝時預設開啟。自動填入驗證畫面與儲存彈窗一律啟用這項保護。
 - 生物辨識解鎖（選用）：主碼以通過生物辨識才能使用的金鑰加密後存放。Android 使用需要強生物辨識（Class 3）的 Keystore 金鑰，macOS 使用 Secure Enclave 金鑰，Windows 使用 Windows Hello 金鑰。在 Android 與 macOS，新增指紋會使註冊失效。主碼變更時自動重新註冊或停用。便利功能，強度低於主碼。  
 - 自動填入（僅 Android，選用）：鎖定時不洩漏任何帳號，只提供需驗證的建議；網站的請求網域須等於紀錄網址的主機或其子網域才列入預設清單（`evil-example.com` 不符合 `example.com`），其他紀錄須手動展開並顯示警告；切到背景或閒置 90 秒即取消。以生物辨識就地驗證且恰有一筆符合時直接填入，不再顯示清單。
 - 原生 App 回填時會核對已連結 App 的套件名稱與簽署憑證。簽章不同時會顯示警告，並從預設清單排除該紀錄。
@@ -155,7 +155,7 @@ Android 版已在三星 arm64 實機測試；macOS 與 Windows 版已實機測�
 
 - JavaScript 無法保證覆寫字串記憶體，只能縮短存留時間。  
 - 刪除用 PIN 只防誤刪與旁人操作，不是存取控制；設定檔不加密。  
-- 解除安裝 App 會清空資料；更換簽章前務必先匯出備份。  
+- 解除安裝 App 會清空資料；更換簽章前務必先匯出備份。Android 的雲端備份與裝置對裝置移轉不包含 ArgoVault 的資料，換手機時請用匯出備份或裝置同步。  
 - 備註尚未支援逐筆編輯。  
 - 自動填入：Chrome 須在「設定 › 自動填入和密碼 › 自動填入設定」選「使用其他自動填入服務」，否則不會呼叫 ArgoVault。第三方 App 的相容性取決於登入欄位是否支援 Android 自動填入；只有帳號欄的頁面不會出現建議，先填帳號、下一頁才填密碼的登入只能在密碼頁填入密碼；不使用公共尾碼清單，網址不要填 `co.uk` 這類；填入的帳號取自「帳號名稱」或「連結帳戶」（設定可選）。
 
@@ -180,9 +180,9 @@ GPL-3.0 license
 
 ### Overview
 
-Release 0.3.7 includes an Android arm64-v8a APK. Autofill again fills the username on forms whose username field is not explicitly labeled, and still fills only the password on password-only forms. You can install the APK over 0.3.6 and keep your existing profiles. [Download and release notes](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.7)
+Release 0.4.0 includes an Android arm64-v8a APK. System cloud backup and device-to-device transfer no longer carry ArgoVault data; saving confirms the data has reached storage before replacing the old file; and new installs block screenshots by default. You can install the APK over 0.3.7 and keep your existing profiles. [Download and release notes](https://github.com/HaveLightII/ArgoVault/releases/tag/0.4.0)
 
-The desktop apps have not changed since 0.3.6. Installers for Windows x64, Apple Silicon Macs and Debian/Ubuntu amd64 are on the [0.3.6 release page](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.6).
+The desktop code changed in 0.4.0 but was not tested on real hardware, so this release has no desktop installers. For Windows x64, Apple Silicon Macs and Debian/Ubuntu amd64, keep using the installers on the [0.3.6 release page](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.6).
 
 F-Droid closed the 0.3.6 submission on December 9, 2026. The Android APK is available from the GitHub release above. [F-Droid maintainer’s reply](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/61406#note_4434594936)
 
@@ -222,9 +222,9 @@ The plaintext is JSON: `{"records":[...]}`. Argon2id is a hand-written JavaScrip
 
 - After unlocking, only list metadata is kept in memory; viewing a password, editing, adding, deleting, importing CSV, changing the master password and converting the format each ask for the master password again. The check before viewing a password can be turned off in Settings; the app then keeps a non-extractable key in memory until it locks, and every other operation still asks for the master password.  
 - Passwords are masked by default and hidden again automatically; the app locks after idle time or after being in the background, both configurable.  
-- Writes go to a temporary file first and are read back and compared before replacing the original, which is kept as `.bak`.  
+- Writes go to a temporary file first, which is read back, compared and confirmed to have reached storage before it replaces the original; the original is kept as `.bak`.  
 - Optional deletion PIN: required to delete a database, a single record or multiple records; stored as a PBKDF2-SHA256 hash.  
-- On Android, you can block screenshots and screen recording in the main app. The autofill authentication screen and save popup always use this protection.
+- On Android, you can block screenshots and screen recording in the main app; new installs have this on by default. The autofill authentication screen and save popup always use this protection.
 - Optional biometric unlock: the master password is encrypted with a key that can be used only after biometric verification. Android uses a Keystore key that requires a strong (Class 3) biometric, macOS a Secure Enclave key, and Windows a Windows Hello key. On Android and macOS, enrolling a new fingerprint invalidates the enrollment. Changing the master password re-enrolls or disables it. A convenience feature, weaker than the master password.  
 - Autofill (Android only, optional): while locked it exposes no accounts, only an authentication-required suggestion; for websites, the request domain must equal the record URL host or be a subdomain of it (`evil-example.com` does not match `example.com`), other records must be revealed manually with a warning; it is cancelled when the app goes to the background or after 90 seconds idle. After in-place biometric verification a single matching record is filled without showing the list.
 - For native app autofill, ArgoVault checks the linked app’s package name and signing certificate. A certificate mismatch displays a warning and excludes the record from the default list.
@@ -320,7 +320,7 @@ The Android build has been tested on Samsung arm64 devices. The macOS and Window
 
 - JavaScript cannot guarantee that string memory is overwritten; it can only shorten how long secrets stay around.  
 - The deletion PIN only guards against accidental or casual deletion; it is not access control, and the settings file is unencrypted.  
-- Uninstalling the app wipes its data; always export a backup before changing the signing key.  
+- Uninstalling the app wipes its data; always export a backup before changing the signing key. Android cloud backup and device-to-device transfer do not include ArgoVault data, so use an exported backup or device sync when you move to a new phone.  
 - Notes cannot yet be edited one by one.  
 - Autofill: in Chrome, choose "Autofill using another service" under Settings › Autofill and passwords › Autofill settings, otherwise ArgoVault is never called. Compatibility with other apps depends on their login fields supporting Android autofill. A page with only a username field gets no suggestion, so in a login that asks for the username first and the password on the next page, only the password page is filled; no public-suffix list is used, so do not enter URLs such as `co.uk`; the username filled comes from the account name or the linked account (selectable in Settings).
 
