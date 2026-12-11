@@ -25,6 +25,7 @@ import java.security.KeyStore
 import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -197,11 +198,14 @@ class PwBio(private val activity: FragmentActivity, private val webView: WebView
   }
 
   // 複製密碼（B3）：標記為敏感，Android 13 起系統的剪貼簿預覽不顯示內容。在主執行緒寫入，最多等 2 秒回報結果。
+  // 逾時而寫入還沒開始就放棄寫入；已經開始就等它寫完，回報的結果才會與剪貼簿一致。
   @JavascriptInterface
   fun copySecret(text: String): Boolean {
     val done = CountDownLatch(1)
+    val state = AtomicInteger(0)
     var ok = false
     activity.runOnUiThread {
+      if (!state.compareAndSet(0, 1)) return@runOnUiThread
       try {
         val clip = ClipData.newPlainText("ArgoVault", text)
         clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
@@ -215,7 +219,9 @@ class PwBio(private val activity: FragmentActivity, private val webView: WebView
         done.countDown()
       }
     }
-    return done.await(2, TimeUnit.SECONDS) && ok
+    if (!done.await(2, TimeUnit.SECONDS) && state.compareAndSet(0, 2)) return false
+    done.await()
+    return ok
   }
 
   // 區域網路權限（裝置對裝置同步用）：Android 17（API 37）起強制，較舊版本視為已允許。

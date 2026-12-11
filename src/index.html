@@ -514,6 +514,7 @@ const EN={
 "無法取得此 App 的簽章，不能加入信任清單。":"Could not read this app’s signature, so it cannot be trusted.",
 "無法加入信任清單":"Could not add it to the trusted list",
 "此網站使用未加密的 http 連線，密碼可能被同一網路上的其他人看到。":"This site uses an unencrypted http connection. Others on the same network may be able to see the password.",
+"無法確認此網站使用加密連線（https），請核對網址後再選擇。":"Cannot confirm that this site uses an encrypted (https) connection. Check the address before choosing.",
 "無法取得請求來源":"Could not determine the request source",
 "目前顯示所有紀錄，請確認請求來源是你要登入的網站或 App 再選擇。":"Showing all records. Make sure the requester is the site or app you want to sign in to before choosing.",
 "沒有符合此來源的紀錄。請在主程式為該紀錄填寫「網站網址」，或按「顯示所有紀錄」手動選擇。":"No record matches this source. Add a website URL to the record in the main app, or tap Show all records to choose manually.",
@@ -1206,8 +1207,10 @@ function afShow(){
 const afSub=r=>[r.accountType,r.linkedAccount||r.name||afHost(r.url)].filter(Boolean).join("　");
 const afForged=()=>!afReq.domain&&afRecs.some(r=>afApps(r).length&&!afMatch(r));
 /* 信任的瀏覽器（B1）：網站請求的網址由發出請求的 App 回報，無法查證。回報者未信任時，解鎖前先詢問，解鎖後只顯示清單；
-   http 網站一律顯示清單與警告。信任清單在原生端（PwAF.trusted／trust，以套件名稱加簽章比對），不同步也不匯出 */
-const afWeb=!!afReq.domain,afHttp=afWeb&&afReq.scheme==="http";
+   不是 https 的網站一律顯示清單與警告：http，以及取不到 scheme 的（Android 8.x 一律取不到，瀏覽器也可能不回報）。
+   信任清單在原生端（PwAF.trusted／trust，以套件名稱加簽章比對），不同步也不匯出 */
+const afWeb=!!afReq.domain,afHttp=afWeb&&afReq.scheme==="http",afPlain=afWeb&&afReq.scheme!=="https";
+let afAskAt=0;
 let afTrust=!afWeb||(()=>{try{return !!afApi.trusted()}catch{return false}})();
 const afBy=()=>afReq.label?t("{label}（{pkg}）",afReq):afReq.pkg||"";
 function afAsk(go){
@@ -1215,7 +1218,7 @@ function afAsk(go){
  $("#afAskSrc").textContent=t("{by} 要求填入 {site} 的登入資料。",{by:afBy(),site:afReq.domain});
  const can=!!(afReq.pkg&&afReq.cert),err=$("#afAskErr");
  $("#afTrust").hidden=!can;err.textContent=can?"":t("無法取得此 App 的簽章，不能加入信任清單。");err.hidden=can;
- const next=()=>{$("#afAsk").hidden=true;$("#gate").hidden=false;go()};
+ const next=()=>{$("#afAsk").hidden=true;$("#gate").hidden=false;afAskAt=Date.now();go()};
  $("#afTrust").onclick=()=>{let ok=false;try{ok=!!afApi.trust()}catch{}if(!ok){err.textContent=t("無法加入信任清單");err.hidden=false;return}afTrust=true;next()};
  $("#afOnce").onclick=next;
  $("#afAskNo").onclick=()=>afApi.cancel();
@@ -1231,15 +1234,15 @@ function afDraw(){
  afShown=afRecs.filter(r=>afAll||afMatch(r));
  $("#afUl").innerHTML=afShown.map((r,i)=>`<li><button class="btn full afit" data-i="${i}" type="button">${esc(r.accountName||t("（未命名）"))}<small>${esc(afSub(r))}</small></button></li>`).join("");
  const w=$("#afWarn");
- w.textContent=[afHttp?t("此網站使用未加密的 http 連線，密碼可能被同一網路上的其他人看到。"):"",forged?t("此 App 的簽章與連結時不同，可能不是同一個 App，請勿填入，除非你確定它來自可信來源。"):afAll?t("目前顯示所有紀錄，請確認請求來源是你要登入的網站或 App 再選擇。"):afShown.length?"":t(afReq.domain?"沒有符合此來源的紀錄。請在主程式為該紀錄填寫「網站網址」，或按「顯示所有紀錄」手動選擇。":"沒有符合此 App 的紀錄。可按「顯示所有紀錄」手動選擇；在 App 登入後依系統提示儲存，即可連結。")].filter(Boolean).join("\n");
+ w.textContent=[afHttp?t("此網站使用未加密的 http 連線，密碼可能被同一網路上的其他人看到。"):afPlain?t("無法確認此網站使用加密連線（https），請核對網址後再選擇。"):"",forged?t("此 App 的簽章與連結時不同，可能不是同一個 App，請勿填入，除非你確定它來自可信來源。"):afAll?t("目前顯示所有紀錄，請確認請求來源是你要登入的網站或 App 再選擇。"):afShown.length?"":t(afReq.domain?"沒有符合此來源的紀錄。請在主程式為該紀錄填寫「網站網址」，或按「顯示所有紀錄」手動選擇。":"沒有符合此 App 的紀錄。可按「顯示所有紀錄」手動選擇；在 App 登入後依系統提示儲存，即可連結。")].filter(Boolean).join("\n");
  w.hidden=!w.textContent;
  $("#afAll").textContent=t(afAll?"只顯示符合的紀錄":"顯示所有紀錄");
 }
 function afList(o){
  afRecs=o.recs.slice();afAll=false;
  if(document.hidden){afRecs=[];afApi.cancel();return}
- /* 就地模式且恰有一筆符合：直接填入，不顯示清單；簽章不符、瀏覽器未信任或 http 網站時一律顯示清單 */
- const hit=afInline()&&afTrust&&!afHttp&&!afForged()?afRecs.filter(afMatch):[];
+ /* 就地模式且恰有一筆符合：直接填入，不顯示清單；簽章不符、瀏覽器未信任或不是 https 的網站時一律顯示清單 */
+ const hit=afInline()&&afTrust&&!afPlain&&!afForged()?afRecs.filter(afMatch):[];
  if(hit.length===1&&afFill(hit[0])){afRecs=[];return}
  $("#gate").hidden=true;$("#afp").hidden=false;afDraw();
  clearTimeout(afTimer);afTimer=setTimeout(()=>{afRecs=[];afApi.cancel()},90000);
@@ -1250,8 +1253,9 @@ $("#afUl").addEventListener("click",e=>{
 });
 $("#afAll").onclick=()=>{afAll=!afAll;afDraw()};
 $("#afNo").onclick=()=>{afRecs=[];afApi.cancel()};
-/* 就地模式：等待驗證或顯示選單時，點卡片以外的空白處即取消（透明畫面必須隨時有出口） */
-document.addEventListener("click",e=>{if(afInline()&&(bioBusy||!$("#afp").hidden||!$("#afAsk").hidden)&&e.target.matches("html,body,main")){afRecs=[];afApi.cancel()}});
+/* 就地模式：等待驗證或顯示選單時，點卡片以外的空白處即取消（透明畫面必須隨時有出口）。
+   剛按下詢問畫面的按鈕時，卡片已隱藏而指紋視窗還沒出現，連點的第二下會落在空白處，所以 0.8 秒內不算 */
+document.addEventListener("click",e=>{if(afInline()&&Date.now()-afAskAt>800&&(bioBusy||!$("#afp").hidden||!$("#afAsk").hidden)&&e.target.matches("html,body,main")){afRecs=[];afApi.cancel()}});
 document.addEventListener("visibilitychange",()=>{if(afApi&&document.hidden&&(!$("#afp").hidden||!$("#afAsk").hidden)){afRecs=[];afApi.cancel()}});
 const afSupported=()=>{try{return !!bioApi&&typeof bioApi.afEnabled!=="undefined"}catch{return false}};
 const afOn=()=>{try{return !!bioApi.afEnabled()}catch{return false}};

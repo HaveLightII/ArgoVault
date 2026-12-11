@@ -655,6 +655,29 @@ await step("自動填入：已信任時不詢問；http 網站仍只顯示清單
   await p.close();
 });
 
+await step("自動填入：取不到 scheme 的網站（Android 8.x）視同不是 https，只顯示清單並提示", async () => {
+  const p = await afOpen({ domain: "www.example.com", scheme: "", ...chrome }, true);
+  await afUnlockInline(p);
+  await p.locator("#afp:not([hidden])").waitFor();
+  assert((await afState(p)).filled === null, "不應直接填入");
+  const warn = await p.locator("#afWarn").innerText();
+  assert(/無法確認此網站使用加密連線/.test(warn) && !/未加密的 http/.test(warn), "提示 " + warn);
+  await p.close();
+});
+
+await step("自動填入：詢問畫面按下後立刻再點空白處，不會取消流程", async () => {
+  const p = await afOpen({ domain: "example.com", scheme: "https", ...chrome });
+  await p.locator("#afAsk:not([hidden])").waitFor();
+  await p.click("#afOnce");
+  const tap = () => p.evaluate(() => { document.body.classList.add("afq"); bioBusy = true; document.querySelector("main").click(); });
+  await tap();
+  assert((await afState(p)).cancelled === 0, "連點的第二下不應取消");
+  await p.waitForTimeout(900);
+  await tap();
+  assert((await afState(p)).cancelled === 1, "之後點空白處仍應取消");
+  await p.close();
+});
+
 await step("自動填入：App 請求不詢問；取不到簽章時不可信任，取消即結束", async () => {
   const a = await afOpen({ domain: "", scheme: "", pkg: "com.example.app", cert: "cd34", label: "Example" });
   await a.locator("#gate:not([hidden])").waitFor();

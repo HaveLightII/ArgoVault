@@ -2,6 +2,7 @@ package com.havelight.pypasswords
 
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
@@ -110,7 +111,7 @@ class AutofillAuthActivity : AutofillWindow() {
       .put("cert", cert)
       .put("label", intent.getStringExtra("label") ?: "")
 
-    val trust = BrowserTrust(this, if (domain.isBlank()) "" else pkg, cert)
+    val trust = BrowserTrust(BrowserTrust.prefs(this), domain, pkg, cert)
     loadWindow { it.addJavascriptInterface(PwAF(this, req.toString(), trust), "PwAF") }
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() { cancelFlow() }
@@ -143,10 +144,13 @@ class AutofillAuthActivity : AutofillWindow() {
 
 // 信任的瀏覽器（B1）：網站請求的網址由發出請求的 App 回報，ArgoVault 無法查證。
 // 以套件名稱對應簽章憑證 SHA-256，存在本 App 的 SharedPreferences（備份與裝置移轉皆排除），不同步也不匯出。
-// pkg 為空字串表示不是網站請求，一律不信任也不可加入。
-class BrowserTrust(context: Context, private val pkg: String, private val cert: String) {
-  private val prefs = context.getSharedPreferences("af_trusted_browsers", Context.MODE_PRIVATE)
-  private val usable get() = pkg.isNotEmpty() && cert.isNotEmpty()
+// domain 為空表示 App 請求，一律不信任也不可加入；取不到套件名稱或簽章時同樣不可。
+class BrowserTrust(private val prefs: SharedPreferences, domain: String, private val pkg: String, private val cert: String) {
+  private val usable = domain.isNotBlank() && pkg.isNotEmpty() && cert.isNotEmpty()
+
+  companion object {
+    fun prefs(context: Context): SharedPreferences = context.getSharedPreferences("af_trusted_browsers", Context.MODE_PRIVATE)
+  }
 
   fun trusted(): Boolean = usable && prefs.getString(pkg, null) == cert
 

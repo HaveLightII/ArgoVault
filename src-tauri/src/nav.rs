@@ -1,11 +1,11 @@
 // 主 WebView 的導覽攔截（B5）：只允許停留在 App 自己的頁面，外部網址一律拒絕。
 // Android 的 PwBio 以 addJavascriptInterface 掛在主 WebView 上，任何載入的頁面都能呼叫它；
-// 頁框由 CSP 的 default-src 'none' 擋掉（Windows 只攔主框架的導覽）。
+// 頁框由 CSP 的 frame-src 'none' 擋掉（Windows 只攔主框架的導覽）。
 #![allow(non_snake_case)]
 
 use tauri::{
     plugin::{Builder, TauriPlugin},
-    Runtime, Url,
+    Manager, Runtime, Url,
 };
 
 // 頁面來源：Windows 與 Android 為 http://tauri.localhost，其餘平台為 tauri://localhost
@@ -17,10 +17,17 @@ pub fn appPage(url: &Url) -> bool {
     url.scheme() == SCHEME && url.host_str() == Some(HOST) && url.port().is_none()
 }
 
+// 開發模式（tauri dev）的頁面來自 devUrl；沒有設定時 tauri-cli 會啟動內建伺服器並把它填成 devUrl。
+// 正式版（custom-protocol）一律傳 None。
+pub fn allowed(url: &Url, dev: Option<&Url>) -> bool {
+    appPage(url) || dev.is_some_and(|d| d.origin() == url.origin())
+}
+
 pub fn guard<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("navguard")
-        .on_navigation(|_, url| {
-            let ok = appPage(url);
+        .on_navigation(|w, url| {
+            let dev = if tauri::is_dev() { w.config().build.dev_url.as_ref() } else { None };
+            let ok = allowed(url, dev);
             #[cfg(debug_assertions)]
             if !ok {
                 eprintln!("navigation blocked: {url}");
@@ -59,5 +66,18 @@ mod tests {
             assert!(!allowed(bad), "{bad}");
         }
         assert!(!allowed(&format!("{SCHEME}://{HOST}:8080/")));
+    }
+
+    #[test]
+    fn devServerOnlyWhenGiven() {
+        let dev = Url::parse("http://127.0.0.1:1430").unwrap();
+        let at = |s: &str, d: Option<&Url>| super::allowed(&Url::parse(s).unwrap(), d);
+        assert!(at("http://127.0.0.1:1430/", Some(&dev)));
+        assert!(at("http://127.0.0.1:1430/index.html?x=1", Some(&dev)));
+        assert!(at(&format!("{SCHEME}://{HOST}/"), Some(&dev)));
+        for bad in ["http://127.0.0.1:1431/", "https://127.0.0.1:1430/", "http://localhost:1430/", "https://example.com/"] {
+            assert!(!at(bad, Some(&dev)), "{bad}");
+        }
+        assert!(!at("http://127.0.0.1:1430/", None));
     }
 }
