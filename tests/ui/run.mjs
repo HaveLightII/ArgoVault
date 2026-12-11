@@ -1,5 +1,6 @@
 // 介面測試：以 playwright-core 驅動 headless Chrome，載入 src/index.html，
-// 注入假的 window.__TAURI__（記憶體檔案系統，vault_write 依 src-tauri/src/vault.rs 的契約模擬）。
+// 注入假的 window.__TAURI__（記憶體檔案系統，vault_write 與 vault_delete 依 src-tauri/src/vault.rs 的契約模擬，
+// 含 usable 判斷、.bak 與 .bin.damaged）。
 // 環境變數：PLAYWRIGHT_CORE（playwright-core 的模組路徑）、CHROME_PATH（預設 /usr/bin/google-chrome）。
 import { createRequire } from "node:module";
 import { existsSync } from "node:fs";
@@ -61,14 +62,20 @@ const fakeTauri = () => {
     },
     remove: async p => { const k = norm(p); if (!files.has(k)) throw ENOENT(k); files.delete(k); },
   };
+  const ascii = (b, i, n) => String.fromCharCode(...b.slice(i, i + n));
+  const usable = b => !!b && b.length >= 48 && (ascii(b, 0, 4) === "PWV3" ? b[4] === 1
+    : ascii(b, 0, 4) === "PWV2" || (b.length >= 89 && ascii(b, 16, 5) === "gAAAA"));
+  const current = async bin => {
+    const main = files.get(bin), bak = files.get(bin + ".bak");
+    return usable(main) ? sha(main) : main && usable(bak) ? sha(bak) : "";
+  };
   const invoke = async (cmd, args = {}) => {
     if (cmd === "vault_delete") {
       const { name, expected } = args;
       if (typeof name !== "string" || name === "" || name.includes("/") || name.includes("\0")) throw "badname";
       const bin = `/data/vault/${name}.bin`;
-      if (files.has(bin)) {
-        if ((await sha(files.get(bin))).toLowerCase() !== String(expected).toLowerCase()) throw "changed";
-      } else if (expected !== "") throw "changed";
+      if ((await current(bin)) !== String(expected).toLowerCase()) throw "changed";
+      files.delete(bin + ".damaged");
       files.delete(bin + ".bak");
       files.delete(bin);
       return null;
@@ -76,12 +83,12 @@ const fakeTauri = () => {
     if (cmd !== "vault_write") throw "unsupported:" + cmd;
     const { name, bytes, expected } = args;
     if (typeof name !== "string" || !/^[A-Za-z0-9_-]+$/.test(name)) throw "badname";
+    if (!usable(Uint8Array.from(bytes))) throw "badinput";
     const bin = `/data/vault/${name}.bin`;
-    if (files.has(bin)) {
-      if ((await sha(files.get(bin))).toLowerCase() !== String(expected).toLowerCase()) throw "changed";
-    } else if (expected !== "") throw "changed";
+    if ((await current(bin)) !== String(expected).toLowerCase()) throw "changed";
     const old = files.get(bin);
-    if (old) files.set(bin + ".bak", old.slice());
+    if (usable(old)) files.set(bin + ".bak", old.slice());
+    else if (old && !usable(files.get(bin + ".bak"))) files.set(bin + ".damaged", old);
     files.set(bin, Uint8Array.from(bytes));
     return null;
   };
@@ -337,17 +344,19 @@ await step("磁碟檔被外部改動後儲存：顯示衝突訊息且不覆寫",
   await page.evaluate(([k, b]) => window.__fake.files.set(k, Uint8Array.from(b)), [k, original]);
 });
 
-await step("vault_write 契約：badname、空 expected 與不存在檔案", async () => {
+await step("vault_write 契約：badname、badinput、空 expected 與不存在檔案", async () => {
   const r = await page.evaluate(async () => {
     const inv = (a) => window.__TAURI__.core.invoke("vault_write", a).then(() => "ok", e => String(e));
+    const v = n => [80, 87, 86, 50, ...Array(60).fill(n)];
     return [
-      await inv({ name: "a/b", bytes: [1], expected: "" }),
-      await inv({ name: "newone", bytes: [1], expected: "ab" }),
+      await inv({ name: "a/b", bytes: v(1), expected: "" }),
       await inv({ name: "newone", bytes: [1], expected: "" }),
-      await inv({ name: "newone", bytes: [2], expected: (await window.__fake.sha(Uint8Array.of(1))).toUpperCase() }),
+      await inv({ name: "newone", bytes: v(1), expected: "ab" }),
+      await inv({ name: "newone", bytes: v(1), expected: "" }),
+      await inv({ name: "newone", bytes: v(2), expected: (await window.__fake.sha(Uint8Array.from(v(1)))).toUpperCase() }),
     ];
   });
-  assert(JSON.stringify(r) === JSON.stringify(["badname", "changed", "ok", "ok"]), JSON.stringify(r));
+  assert(JSON.stringify(r) === JSON.stringify(["badname", "badinput", "changed", "ok", "ok"]), JSON.stringify(r));
   await page.evaluate(() => { for (const k of [...window.__fake.files.keys()]) if (k.includes("/newone.")) window.__fake.files.delete(k); });
 });
 
@@ -366,9 +375,10 @@ await step("vault_delete 契約：badname、changed、成功與殘留 .bak", asy
   const r = await page.evaluate(async () => {
     const f = window.__fake, inv = a => window.__TAURI__.core.invoke("vault_delete", a).then(() => "ok", e => String(e));
     const out = [await inv({ name: "", expected: "" }), await inv({ name: "a/b", expected: "" }), await inv({ name: "a\0b", expected: "" })];
-    f.files.set("/data/vault/c.d e.bin", Uint8Array.of(1)); f.files.set("/data/vault/c.d e.bin.bak", Uint8Array.of(2));
+    const v = n => Uint8Array.from([80, 87, 86, 50, ...Array(60).fill(n)]);
+    f.files.set("/data/vault/c.d e.bin", v(1)); f.files.set("/data/vault/c.d e.bin.bak", v(2));
     out.push(await inv({ name: "c.d e", expected: "00" }), f.files.has("/data/vault/c.d e.bin"));
-    out.push(await inv({ name: "c.d e", expected: (await f.sha(Uint8Array.of(1))).toUpperCase() }), f.files.has("/data/vault/c.d e.bin"), f.files.has("/data/vault/c.d e.bin.bak"));
+    out.push(await inv({ name: "c.d e", expected: (await f.sha(v(1))).toUpperCase() }), f.files.has("/data/vault/c.d e.bin"), f.files.has("/data/vault/c.d e.bin.bak"));
     f.files.set("/data/vault/orph.bin.bak", Uint8Array.of(3));
     out.push(await inv({ name: "orph", expected: "" }), f.files.has("/data/vault/orph.bin.bak"));
     out.push(await inv({ name: "orph", expected: "ab" }));
@@ -444,6 +454,42 @@ await step("檔名含 . 的設定檔：可解鎖、存檔回報不支援字元�
   await waitToast(/已刪除設定檔/);
   assert(!(await exists(dotted)), "未刪除");
   assert(!(await inGateList("my.vault")), "仍在清單");
+  await page.selectOption("#uSel", PROFILE);
+  await unlock();
+});
+
+await step("主檔損毀時同名新建：舊位元組留在 .bin.damaged，刪除設定檔後一併消失", async () => {
+  const k = "/data/vault/broken.bin";
+  const brokenMain = [80, 87, 86, 51, 2, ...Array(80).fill(9)];
+  const brokenBak = [1, 2, 3];
+  await page.evaluate(([k, m, b]) => {
+    const f = window.__fake;
+    f.files.set(k, Uint8Array.from(m));
+    f.files.set(k + ".bak", Uint8Array.from(b));
+    sessionStorage.setItem("__seed", JSON.stringify([...f.files].map(([k, v]) => [k, [...v]])));
+  }, [k, brokenMain, brokenBak]);
+  const booted3 = page.waitForEvent("console", { predicate: m => m.text().startsWith("[PW] storeInit"), timeout: SLOW });
+  await page.reload();
+  await booted3;
+  await page.locator("#gate:not([hidden])").waitFor();
+  assert(!(await inGateList("broken")), "損毀的設定檔不應出現在清單");
+  await clearToast();
+  await page.click('.tabs button[data-t="C"]');
+  await page.fill("#cName", "broken");
+  await page.fill("#cPw", PW);
+  await page.fill("#cPw2", PW);
+  await page.click("#bCreate");
+  await page.waitForFunction(() => !document.querySelector("#vault").hidden);
+  await waitToast(/設定檔已建立/);
+  assert(JSON.stringify(await disk(k + ".damaged")) === JSON.stringify(brokenMain), ".damaged 不是舊主檔");
+  assert(JSON.stringify(await disk(k + ".bak")) === JSON.stringify(brokenBak), "不可用的 .bak 被改動");
+  const head = await page.evaluate(k => new TextDecoder().decode(window.__fake.files.get(k).slice(0, 4)), k);
+  assert(head === "PWV3", "新主檔檔頭是 " + head);
+  await delViaUi("broken", "#bDel");
+  await waitToast(/已刪除設定檔/);
+  await page.waitForFunction(() => !document.querySelector("#gate").hidden);
+  for (const ext of ["", ".bak", ".damaged"]) assert(!(await exists(k + ext)), `broken.bin${ext} 仍在`);
+  assert(!(await inGateList("broken")), "仍在清單");
   await page.selectOption("#uSel", PROFILE);
   await unlock();
 });

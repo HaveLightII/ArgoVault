@@ -1,7 +1,11 @@
 // 桌面寫入設定檔密文：暫存檔 sync 後讀回比對，現有主檔先複製並 sync 為 .bin.bak，再以改名換上主檔。
 // 版本核對與 Android 的 VaultFiles.change 相同：主檔可用時比對主檔，主檔存在但不可用時比對 .bin.bak；
-// 主檔不存在（不論 .bak 是否存在），或主檔與 .bak 皆不可用時，期望值須為空字串，視同新建。暫存檔名每次寫入都不同、以 create_new 建立，結尾一律是 .bin.tmp，
-// 啟動時由前端 storeInit 清除。LOCK 只在單一程序內有效，跨程序的「先核對後寫入」競態仍待單一實例鎖。
+// 主檔不存在（不論 .bak 是否存在），或主檔與 .bak 皆不可用時，期望值須為空字串，視同新建。
+// 主檔存在但不可用、.bak 也不可用時，換上新檔前先把損毀的主檔改名為 .bin.damaged（只留最近一份，不可用的 .bak 照舊不動）；
+// 這次搬過 .damaged 而最後換上主檔的改名失敗時，盡力把 .damaged 改名回主檔，再回報原本的錯誤（同 Android）。
+// 刪除時依序刪 .bin.damaged、.bin.bak、主檔。暫存檔名每次寫入都不同、以 create_new 建立，結尾一律是 .bin.tmp，
+// 啟動時由前端 storeInit 清除。LOCK 只在單一程序內有效；跨程序的「先核對後寫入」由桌面單一實例鎖（instance.rs）擋住，
+// 只有取鎖出錯而不帶鎖啟動時仍有此競態。
 // 目錄 fsync 一律盡力而為：部分檔案系統不支援，失敗不應讓存檔失敗。
 #![allow(non_snake_case)]
 
@@ -173,8 +177,19 @@ fn writeVaultWith(dir: &Path, name: &str, bytes: &[u8], expected: &str, mut tag:
         fs::rename(&bakTmp.0, &bak)?;
         syncDir(dir);
     }
+    let damaged = dir.join(format!("{name}.bin.damaged"));
+    let movedDamaged = mainBytes.is_none() && main.is_file() && readUsable(&bak).is_none();
+    if movedDamaged {
+        fs::rename(&main, &damaged)?;
+        syncDir(dir);
+    }
 
-    fs::rename(&tmp.0, &main)?;
+    if let Err(e) = fs::rename(&tmp.0, &main) {
+        if movedDamaged && fs::rename(&damaged, &main).is_ok() {
+            syncDir(dir);
+        }
+        return Err(e.into());
+    }
     syncDir(dir);
     Ok(())
 }
@@ -186,8 +201,8 @@ fn removeIfExists(p: &Path) -> io::Result<()> {
     }
 }
 
-// 與 Android 的 VaultFiles.change（staged 為 null）相同：核對後先刪 .bin.bak 再刪主檔。
-// 主檔不存在且期望值為空時視為成功（順帶刪除殘留的 .bak）；主檔不存在但期望值非空時回報 Changed。
+// 與 Android 的 VaultFiles.change（staged 為 null）相同：核對後依序刪 .bin.damaged、.bin.bak、主檔，任一步失敗時主檔仍在。
+// 主檔不存在且期望值為空時視為成功（順帶刪除殘留的 .damaged 與 .bak）；主檔不存在但期望值非空時回報 Changed。
 pub fn deleteVault(dir: &Path, name: &str, expected: &str) -> Result<(), WriteError> {
     if !deletableName(name) {
         return Err(WriteError::BadName);
@@ -198,6 +213,7 @@ pub fn deleteVault(dir: &Path, name: &str, expected: &str) -> Result<(), WriteEr
     if currentDigest(&main, &bak, readUsable(&main).as_deref()) != expected.to_ascii_lowercase() {
         return Err(WriteError::Changed);
     }
+    removeIfExists(&dir.join(format!("{name}.bin.damaged")))?;
     removeIfExists(&bak)?;
     removeIfExists(&main)?;
     syncDir(dir);
@@ -224,7 +240,7 @@ pub fn vault_write(app: AppHandle, name: String, bytes: Vec<u8>, expected: Strin
     writeVault(&dir, &name, &bytes, &expected).map_err(errText)
 }
 
-// 錯誤字串：changed（版本不符，未刪除任何檔案）、badname、io:<訊息>（.bak 可能已刪，主檔仍在）。
+// 錯誤字串：changed（版本不符，未刪除任何檔案）、badname、io:<訊息>（.damaged 或 .bak 可能已刪，主檔仍在）。
 #[tauri::command(async)]
 pub fn vault_delete(app: AppHandle, name: String, expected: String) -> Result<(), String> {
     let dir = vaultDir(&app).ok_or_else(|| "io:no app data dir".to_string())?;
@@ -335,6 +351,85 @@ mod tests {
         writeVault(&d.0, "a", &vault(2), &digestHex(&vault(1))).unwrap();
         assert_eq!(fs::read(d.0.join("a.bin")).unwrap(), vault(2));
         assert_eq!(fs::read(d.0.join("a.bin.bak")).unwrap(), vault(1));
+        assert_eq!(names(&d.0), ["a.bin", "a.bin.bak"]);
+    }
+
+    #[test]
+    fn corruptMainAndBackupKeepsLatestDamaged() {
+        let d = TestDir::new();
+        fs::write(d.0.join("a.bin"), b"broken-1").unwrap();
+        writeVault(&d.0, "a", &vault(1), "").unwrap();
+        assert_eq!(fs::read(d.0.join("a.bin")).unwrap(), vault(1));
+        assert_eq!(fs::read(d.0.join("a.bin.damaged")).unwrap(), b"broken-1");
+        assert_eq!(names(&d.0), ["a.bin", "a.bin.damaged"]);
+
+        fs::write(d.0.join("a.bin"), b"broken-2").unwrap();
+        fs::write(d.0.join("a.bin.bak"), b"bad bak").unwrap();
+        writeVault(&d.0, "a", &vault(2), "").unwrap();
+        assert_eq!(fs::read(d.0.join("a.bin")).unwrap(), vault(2));
+        assert_eq!(fs::read(d.0.join("a.bin.damaged")).unwrap(), b"broken-2");
+        assert_eq!(fs::read(d.0.join("a.bin.bak")).unwrap(), b"bad bak");
+        assert_eq!(names(&d.0), ["a.bin", "a.bin.bak", "a.bin.damaged"]);
+
+        writeVault(&d.0, "a", &vault(3), &digestHex(&vault(2))).unwrap();
+        assert_eq!(fs::read(d.0.join("a.bin.bak")).unwrap(), vault(2));
+        assert_eq!(fs::read(d.0.join("a.bin.damaged")).unwrap(), b"broken-2");
+    }
+
+    #[test]
+    fn mismatchNeverTouchesDamaged() {
+        let d = TestDir::new();
+        fs::write(d.0.join("a.bin"), b"broken").unwrap();
+        fs::write(d.0.join("a.bin.bak"), b"bad bak").unwrap();
+        for exp in [digestHex(&vault(5)), digestHex(b"broken")] {
+            assert!(matches!(writeVault(&d.0, "a", &vault(2), &exp), Err(WriteError::Changed)));
+            assert!(matches!(deleteVault(&d.0, "a", &exp), Err(WriteError::Changed)));
+        }
+        assert_eq!(names(&d.0), ["a.bin", "a.bin.bak"]);
+
+        fs::write(d.0.join("a.bin"), vault(1)).unwrap();
+        fs::write(d.0.join("a.bin.damaged"), b"old").unwrap();
+        for exp in [digestHex(&vault(5)), String::new()] {
+            assert!(matches!(writeVault(&d.0, "a", &vault(2), &exp), Err(WriteError::Changed)));
+            assert!(matches!(deleteVault(&d.0, "a", &exp), Err(WriteError::Changed)));
+        }
+        assert_eq!(fs::read(d.0.join("a.bin")).unwrap(), vault(1));
+        assert_eq!(fs::read(d.0.join("a.bin.damaged")).unwrap(), b"old");
+        assert_eq!(names(&d.0), ["a.bin", "a.bin.bak", "a.bin.damaged"]);
+    }
+
+    #[test]
+    fn deleteRemovesDamaged() {
+        let d = TestDir::new();
+        fs::write(d.0.join("a.bin"), b"broken").unwrap();
+        writeVault(&d.0, "a", &vault(1), "").unwrap();
+        writeVault(&d.0, "a", &vault(2), &digestHex(&vault(1))).unwrap();
+        assert_eq!(names(&d.0), ["a.bin", "a.bin.bak", "a.bin.damaged"]);
+        deleteVault(&d.0, "a", &digestHex(&vault(2))).unwrap();
+        assert!(names(&d.0).is_empty());
+
+        fs::write(d.0.join("a.bin.damaged"), b"old").unwrap();
+        fs::write(d.0.join("a.bin.bak"), vault(1)).unwrap();
+        assert!(matches!(deleteVault(&d.0, "a", &digestHex(&vault(1))), Err(WriteError::Changed)));
+        deleteVault(&d.0, "a", "").unwrap();
+        assert!(names(&d.0).is_empty());
+
+        fs::write(d.0.join("a.bin"), b"broken").unwrap();
+        fs::write(d.0.join("a.bin.damaged"), b"old").unwrap();
+        deleteVault(&d.0, "a", "").unwrap();
+        assert!(names(&d.0).is_empty());
+    }
+
+    #[test]
+    fn deleteStopsBeforeMainWhenDamagedCannotBeRemoved() {
+        let d = TestDir::new();
+        fs::write(d.0.join("a.bin"), vault(1)).unwrap();
+        fs::write(d.0.join("a.bin.bak"), vault(0)).unwrap();
+        fs::create_dir(d.0.join("a.bin.damaged")).unwrap();
+        let r = deleteVault(&d.0, "a", &digestHex(&vault(1)));
+        assert!(matches!(r, Err(WriteError::Io(_))));
+        assert_eq!(fs::read(d.0.join("a.bin")).unwrap(), vault(1));
+        assert_eq!(fs::read(d.0.join("a.bin.bak")).unwrap(), vault(0));
     }
 
     #[test]
@@ -369,6 +464,28 @@ mod tests {
         assert!(matches!(r, Err(WriteError::Io(_))));
         assert_eq!(fs::read(d.0.join("a.bin")).unwrap(), vault(1));
         assert_eq!(names(&d.0), ["a.bin", "a.bin.bak"]);
+    }
+
+    // 暫存檔經符號連結放到另一個檔案系統（/dev/shm），最後一步改名即以 EXDEV 失敗。
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn failedFinalRenameRestoresDamagedMain() {
+        use std::os::unix::fs::MetadataExt;
+        let d = TestDir::new();
+        let shm = Path::new("/dev/shm");
+        if !shm.is_dir() || fs::metadata(shm).unwrap().dev() == fs::metadata(&d.0).unwrap().dev() {
+            eprintln!("failedFinalRenameRestoresDamagedMain: skipped, no separate /dev/shm");
+            return;
+        }
+        let away = TestDir(shm.join(format!("argovault-vault-test-{}-{}", std::process::id(), SEQ.fetch_add(1, Ordering::SeqCst))));
+        fs::create_dir_all(&away.0).unwrap();
+        std::os::unix::fs::symlink(&away.0, d.0.join("a.x")).unwrap();
+        fs::write(d.0.join("a.bin"), b"broken").unwrap();
+        let r = writeVaultWith(&d.0, "a", &vault(1), "", || "x/t".into());
+        assert!(matches!(r, Err(WriteError::Io(e)) if e.kind() == io::ErrorKind::CrossesDevices));
+        assert_eq!(fs::read(d.0.join("a.bin")).unwrap(), b"broken");
+        assert_eq!(names(&d.0), ["a.bin", "a.x"]);
+        assert!(names(&away.0).is_empty());
     }
 
     #[test]

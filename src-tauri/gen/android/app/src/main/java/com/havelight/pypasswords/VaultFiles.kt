@@ -1,6 +1,9 @@
 package com.havelight.pypasswords
 
+import android.system.Os
+import android.system.OsConstants
 import android.util.Base64
+import android.util.Log
 import android.webkit.JavascriptInterface
 import org.json.JSONArray
 import java.io.File
@@ -30,7 +33,16 @@ open class AutofillVault(private val data: File, private val readLimit: Long = L
 
 // Serialize the final check and rename across the two WebViews. The expected digest
 // identifies the ciphertext the user actually opened, including recovery from .bak.
+// Same contract as vault.rs: when the main file exists but is unusable and .bak is unusable
+// too, the damaged main file is renamed to .bin.damaged (latest only; an unusable .bak is
+// left as it is) before the new file takes its place. Deleting removes .bin.damaged, then
+// .bin.bak, then the main file. Directory fsync after renames and deletes is best effort.
+// If the final rename fails after this call moved the main file to .bin.damaged, .bin.damaged
+// is renamed back (best effort) and the original error is thrown.
+// Inside the lock, leftover backup-<n>.tmp files and save-<n>.tmp files older than ten minutes
+// (other than the one being committed) are removed, also best effort.
 internal object VaultFiles {
+  private const val STALE_SAVE_MS = 10 * 60 * 1000L
   fun safeName(name: String) = name.isNotEmpty() && '/' !in name && '\\' !in name && ".." !in name
 
   private fun usable(file: File): Boolean {
@@ -65,16 +77,48 @@ internal object VaultFiles {
     java.io.RandomAccessFile(file, "rw").use { it.fd.sync() }
   }
 
+  // minSdk 24 has no java.nio.file, so open the directory through Os. On the host JVM the
+  // android.* stubs throw (possibly an Error), which is caught like any other failure.
+  private fun syncDir(dir: File) {
+    try {
+      val fd = Os.open(dir.path, OsConstants.O_RDONLY, 0)
+      try { Os.fsync(fd) } finally { Os.close(fd) }
+    } catch (e: Throwable) {
+      try { Log.w("ArgoVault", "directory fsync failed: ${e.javaClass.name}: ${e.message}") } catch (ignored: Throwable) {}
+    }
+  }
+
+  // Only names File.createTempFile makes: prefix, a number (negative on Android), .tmp. The main
+  // WebView's <profile>.<id>.bin.tmp never matches, even for a profile named backup-1.
+  private val leftover = Regex("(backup|save)--?[0-9]+\\.tmp")
+
+  // backup-*.tmp only exists inside change(), so any seen here is left over. save-*.tmp is
+  // created outside the lock by AutofillSaveActivity, so only old ones are removed.
+  private fun removeLeftovers(dir: File, staged: File?) {
+    try {
+      val cutoff = System.currentTimeMillis() - STALE_SAVE_MS
+      dir.listFiles().orEmpty().forEach {
+        val kind = leftover.matchEntire(it.name)?.groupValues?.get(1)
+        if (!it.isFile || kind == null || it.name == staged?.name) return@forEach
+        if (kind == "backup" || it.lastModified() in 1 until cutoff) it.delete()
+      }
+    } catch (ignored: Throwable) {}
+  }
+
   @Synchronized
   fun change(dir: File, name: String, expected: String, staged: File?): String {
     require(safeName(name))
+    removeLeftovers(dir, staged)
     val main = File(dir, "$name.bin")
     val backup = File(dir, "$name.bin.bak")
+    val damaged = File(dir, "$name.bin.damaged")
     val current = if (usable(main)) main else if (main.exists() && usable(backup)) backup else null
     if ((current?.let { digest(it) } ?: "") != expected) return "changed"
     if (staged == null) {
+      if (damaged.exists() && !damaged.delete()) throw IOException()
       if (backup.exists() && !backup.delete()) throw IOException()
       if (main.exists() && !main.delete()) throw IOException()
+      syncDir(dir)
     } else {
       sync(staged)
       if (current == main) {
@@ -84,8 +128,18 @@ internal object VaultFiles {
           sync(copy)
           if (!copy.renameTo(backup)) throw IOException()
         } finally { copy.delete() }
+        syncDir(dir)
       }
-      if (!staged.renameTo(main)) throw IOException()
+      val movedDamaged = current == null && main.isFile
+      if (movedDamaged) {
+        if (!main.renameTo(damaged)) throw IOException()
+        syncDir(dir)
+      }
+      if (!staged.renameTo(main)) {
+        if (movedDamaged && damaged.renameTo(main)) syncDir(dir)
+        throw IOException()
+      }
+      syncDir(dir)
     }
     return "ok"
   }
