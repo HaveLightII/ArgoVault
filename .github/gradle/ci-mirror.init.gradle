@@ -1,0 +1,28 @@
+// CI 專用：把 Maven Central 的 Google Cloud Storage 鏡像排在所有 repositories 的最前面，原有的保留作後備。
+// 由 .github/workflows/ci.yml 複製到 ~/.gradle/init.d/；不屬於專案建置檔，F-Droid 與本機建置不受影響。
+// 鏡像說明（非 Google 官方支援的產品）：https://maven-central.storage.googleapis.com/index.html
+def mirrorName = 'ciMavenCentralMirror'
+def mirrorUrl = 'https://maven-central.storage-download.googleapis.com/maven2/'
+
+def prependMirror = { RepositoryHandler repos ->
+    if (repos.findByName(mirrorName) != null) return
+    def mirror = repos.maven {
+        name = mirrorName
+        url = mirrorUrl
+    }
+    repos.remove(mirror)
+    repos.addFirst(mirror)
+}
+
+gradle.settingsEvaluated { settings ->
+    def pluginRepos = settings.pluginManagement.repositories
+    // pluginManagement 沒有宣告任何 repository 時，Gradle 預設使用 Plugin Portal；一旦加入鏡像預設就失效，須明確補回。
+    def usesDefault = pluginRepos.isEmpty()
+    prependMirror(pluginRepos)
+    if (usesDefault) pluginRepos.gradlePluginPortal()
+}
+
+gradle.beforeProject { project ->
+    prependMirror(project.buildscript.repositories)
+    prependMirror(project.repositories)
+}

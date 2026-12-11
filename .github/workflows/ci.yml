@@ -80,19 +80,23 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION"
           echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
           rustup target add aarch64-linux-android
+      - name: Use the CI Maven Central mirror for Gradle
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cp .github/gradle/ci-mirror.init.gradle "$HOME/.gradle/init.d/"
       - name: Generate the untracked Gradle files (tauri.settings.gradle, tauri.build.gradle.kts, tauri.properties)
         run: |
           set -o pipefail
           log="$RUNNER_TEMP/android-build.log"
           npm ci 2>&1 | tee "$log"
-          for attempt in 1 2 3; do
-            echo "=== attempt $attempt of 3 ===" | tee -a "$log"
+          for attempt in 1 2; do
+            echo "=== attempt $attempt of 2 ===" | tee -a "$log"
             if npm run tauri android build -- --debug --apk --target aarch64 --ci -- --locked 2>&1 | tee -a "$log"; then
               exit 0
             fi
-            if [ "$attempt" -lt 3 ]; then
-              echo "Attempt $attempt failed; retrying in 60 s" | tee -a "$log"
-              sleep 60
+            if [ "$attempt" -lt 2 ]; then
+              echo "Attempt $attempt failed; retrying in 30 s" | tee -a "$log"
+              sleep 30
             fi
           done
           exit 1
@@ -102,14 +106,14 @@ jobs:
           set -o pipefail
           log="$RUNNER_TEMP/android-junit.log"
           : > "$log"
-          for attempt in 1 2 3; do
-            echo "=== attempt $attempt of 3 ===" | tee -a "$log"
+          for attempt in 1 2; do
+            echo "=== attempt $attempt of 2 ===" | tee -a "$log"
             if ./gradlew --no-daemon testUniversalDebugUnitTest 2>&1 | tee -a "$log"; then
               exit 0
             fi
-            if [ "$attempt" -lt 3 ]; then
-              echo "Attempt $attempt failed; retrying in 60 s" | tee -a "$log"
-              sleep 60
+            if [ "$attempt" -lt 2 ]; then
+              echo "Attempt $attempt failed; retrying in 30 s" | tee -a "$log"
+              sleep 30
             fi
           done
           exit 1
@@ -119,7 +123,13 @@ jobs:
           for pair in "android-build.log:Android build log tail" "android-junit.log:Android JUnit log tail"; do
             f="$RUNNER_TEMP/${pair%%:*}"
             [ -f "$f" ] || continue
-            msg=$(tail -n 60 "$f" | sed 's/\x1b\[[0-9;]*[A-Za-z]//g' | grep -Ev '^[[:space:]]*(Compiling|Downloading|Downloaded)' || true)
+            clean="$f.clean"
+            sed 's/\x1b\[[0-9;]*[A-Za-z]//g' "$f" | grep -Ev '^[[:space:]]*(Compiling|Downloading|Downloaded)' | sed 's/^\(.\{300\}\).*$/\1.../' > "$clean" || true
+            wwent=$(awk '/^\* What went wrong:/ {b=""; c=1} c && /^\* Try:/ {c=0} c {b = b $0 "\n"} END {printf "%s", b}' "$clean" | head -n 80)
+            msg=$(tail -n 60 "$clean")
+            if [ -n "$wwent" ]; then
+              msg="$wwent"$'\n'"--- log tail ---"$'\n'"$msg"
+            fi
             msg=${msg//'%'/'%25'}
             msg=${msg//$'\r'/'%0D'}
             msg=${msg//$'\n'/'%0A'}
