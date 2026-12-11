@@ -99,7 +99,7 @@
 - 主碼輸入後立即轉 `Uint8Array` 並清空輸入框，用畢 `fill(0)`；Argon2id 在 Blob Worker 執行，緩衝運算後清零，Worker 用完即終止。JavaScript 無法保證覆寫字串記憶體。  
 - 查看密碼預設遮罩，自動隱藏並倒數；編輯期間只保留不可匯出的 `CryptoKey`，儲存時重新解密最新資料後合併，編輯表單閒置 120 秒取消。  
 - `pagehide` 立即鎖定；進背景立即清除已顯示密碼與編輯表單，超過設定時間整體鎖定。  
-- App 將密文寫入暫存檔並讀回比對，保留可用的 `.bin.bak` 後才替換主檔；暫存檔與備份副本都先 fsync。Android 主畫面的 `VaultWrite` 和儲存彈窗共用 `VaultFiles.change`，桌面走 `vault_write`、`vault_delete`（見 6.10）；兩邊寫入前都會檢查剛才開啟的密文版本（見 6.5）。
+- App 將密文寫入暫存檔並讀回比對，保留可用的 `.bin.bak` 後才替換主檔；暫存檔與備份副本都先 fsync。Android 主畫面的 `VaultWrite` 和儲存彈窗共用 `VaultFiles.change`，桌面走 `vault_write`、`vault_delete`（見 6.10）；兩邊寫入前都會檢查剛才開啟的密文版本（見 6.5）。主檔與備份都不可用時，舊主檔改名為 `.bin.damaged` 保留（見 6.10）。
 
 ## 5. `index.html` 結構與不可破壞的約定
 
@@ -136,7 +136,7 @@
 | `src/main/AndroidManifest.xml` | `INTERNET`、`USE_BIOMETRIC`、`ACCESS_LOCAL_NETWORK`、`QUERY_ALL_PACKAGES` 權限、服務、填入驗證與儲存彈窗宣告；`<application>` 設 `allowBackup="false"`、`fullBackupContent="false"`、`dataExtractionRules="@xml/data_extraction_rules"`。兩個 Activity 共用透明主題及 `configChanges`，可在旋轉時保留畫面 |
 | `build.gradle.kts` | `androidx.biometric:1.1.0`、`androidx.webkit:1.14.0`、`minSdk = 24`、`compileSdk`／`targetSdk = 37`、任務 `syncAutofillAsset`（把 `src/index.html` 複製成 `assets/argovault-af.html`，掛在 `preBuild`） |
 | `proguard-rules.pro` | 保留 `PwBio`、`PwAF`、`AutofillVault` 與儲存彈窗 `SaveVault` 的 `@JavascriptInterface` 方法 |
-| `src/test/java/com/havelight/pypasswords/VaultFilesTest.kt` | JUnit 測試共 4 項，涵蓋過期的替換與刪除請求、從備份復原後的寫入，以及暫存檔不存在時直接失敗；2026-12-11 在 Ubuntu 主機通過 |
+| `src/test/java/com/havelight/pypasswords/VaultFilesTest.kt` | JUnit 測試共 13 項，涵蓋過期的替換與刪除請求、從備份復原後的寫入、暫存檔不存在時直接失敗、`.bin.damaged` 的保留與刪除（含最後一步改名失敗時還原）、殘留暫存檔的清除；2026-12-11 在 Ubuntu 主機通過 |
 
 ### 6.2 禁止截圖
 
@@ -179,7 +179,7 @@ JS `window.__pwBack()` 回傳 `true` 表示已處理；`MainActivity` 以 `OnBac
 
 儲存對話框的生物辨識（2026-12-05，僅 Android，網站與 App 來源共用）：預選設定檔（`cfg.last`，若不存在則使用清單第一個）已註冊且 `bioFirst()` 成立時，對話框一出現就跳出 `BiometricPrompt`，標題為「儲存至「<設定檔>」」；通過即寫入，更新密碼與連結 App 的確認照舊。帳號欄空白、設定檔未註冊、桌面版都不自動跳。取消（「改用主碼」或返回鍵）後留在對話框、不重跳，可改帳號、設定檔或輸入主碼。`saveSiteLogin` 的生物辨識分支比照解鎖頁處理結果：`invalidated`、`missing` 清除註冊，`lockout` 提示改用主碼，驗證通過卻無法開庫（主碼已變更）時停用註冊。前提是 `BiometricPrompt` 顯示期間 WebView 不觸發 `visibilitychange`（否則對話框會被 `closeSiteSave` 關掉）；2026-12-05 於 SM-A1760（Android 17）實機成立：指紋視窗顯示與關閉後，對話框與已填的帳號都還在。其他機型未測。
 
-主畫面送出 `VaultWrite` 請求，彈窗透過 `PwSave.replace` 寫入。兩者以開啟設定檔時的密文 SHA-256 核對磁碟上的版本。若另一個視窗已寫入，`VaultFiles.change` 會回傳 `changed`，由使用者重新驗證。寫入順序：先對暫存檔 fsync；備份副本 fsync 後才改名為 `.bak`；最後把暫存檔改名為正式檔。暫存檔不存在時直接失敗，正式檔與 `.bak` 都不動。已知限制：改名後沒有對目錄 fsync；`backup-*.tmp` 與 `save-*.tmp` 在程序被殺後會殘留，啟動時不會清。彈窗成功寫入後，`WebsiteSave.onSaved` 會通知已開啟的主畫面更新密文快取及該筆紀錄的清單資料。
+主畫面送出 `VaultWrite` 請求，彈窗透過 `PwSave.replace` 寫入。兩者以開啟設定檔時的密文 SHA-256 核對磁碟上的版本。若另一個視窗已寫入，`VaultFiles.change` 會回傳 `changed`，由使用者重新驗證。寫入順序：先對暫存檔 fsync；備份副本 fsync 後才改名為 `.bak`；最後把暫存檔改名為正式檔。暫存檔不存在時直接失敗，正式檔與 `.bak` 都不動。主檔存在但不可用且 `.bak` 也不可用時，先把舊主檔改名為 `.bin.damaged` 再換上新檔（見 6.10）。改名與刪除後對目錄 fsync（`android.system.Os.open`、`Os.fsync`，盡力而為，失敗時以 `Log.w("ArgoVault", …)` 記一行）；在鎖內清除殘留的 `backup-<數字>.tmp`，以及超過 10 分鐘的 `save-<數字>.tmp`（不含本次的暫存檔），只比對 `File.createTempFile` 的檔名形狀，主畫面的 `<名稱>.<id>.bin.tmp` 不受影響。彈窗成功寫入後，`WebsiteSave.onSaved` 會通知已開啟的主畫面更新密文快取及該筆紀錄的清單資料。
 
 網站以 Android 提供的通訊協定與主機識別；2026-11-19 的實測中 Chrome 未提供連接埠。實測紀錄見 8.2。  
 
@@ -221,11 +221,12 @@ JS `window.__pwBack()` 回傳 `true` 表示已處理；`MainActivity` 以 `OnBac
 - macOS：`src-tauri/Info.plist`（Tauri 會併入 bundle）提供 `NSLocalNetworkUsageDescription`。App 在「系統設定 → 隱私權與安全性 → 區域網路」顯示為 `pypasswords`（ad-hoc 簽署的識別名稱 `pypasswords-<雜湊>`，目前重建後不變）。`Info.plist` 是否必要未個別驗證。Mac 當分享端時防火牆未擋（防火牆開啟、未另行設定）。  
 - `sync_pull` 的 `connect` 錯誤會以冒號附上系統錯誤訊息（前端 `syncMsg` 顯示在括號內），用來分辨逾時、被拒或本機被擋。  
 - `sync_share_start` 結尾會對自己的連接埠自連一次：這是找到權限原因之前，依「本機連過一次後區網才連得上」的現象加的權宜處理，很可能已無必要；移除前需在 Android 17 上重測手機當分享端。  
+- 分享端驗證前逾時（2026-12-11）：配對碼驗證通過前（讀 A、寫 B、讀 req）共用 5 秒總期限（`sync.rs` 的 `PRE`），每次讀取前把逾時設為剩餘時間，慢速滴送無法延長；驗證通過後才恢復每次讀寫 10 秒（`IO`）。接收端（`sync_pull`）與協定位元組都沒有改，與 0.3.7 的互通未實測。監聽迴圈仍是序列處理：一條未驗證的連線最多占住迴圈約 5 秒，且不計入配對碼錯誤次數。已知限制：同時有兩條以上不送資料的連線排隊時，排在後面的接收端會先碰到自己 10 秒的讀取逾時而失敗。測試 `sync::tests::slowPeers`（約 16 秒）與 `roundTrip` 共用全域狀態與固定埠，以測試專用的全域 `Mutex` 序列化。  
 - 已驗證（2026-11-15）：Mac App 與 Android 17（SM-A1760）雙向同步實機成功；`cargo test --lib`（`sync::tests::roundTrip`：正確配對碼來回、錯誤配對碼被拒、錯三次停止、停止後狀態）。未驗證：Android 對 Android、Android 16 以下（SM-X210 裝的是沒有權限處理的較早版本）、Windows、錯誤配對碼與取消的介面流程、Android 進背景時的行為。  
 
 ### 6.9 桌面瀏覽器儲存網站密碼（Windows、macOS）
 
-擴充功能原始碼在 `browser-extension/`，Rust 端在 `src-tauri/src/browser/`（`mod.rs`：單一實例、原生通訊與 command `browser_claim`、`browser_finish`；`install.rs`：`browser_connect`），僅 macOS 與 Windows 編譯，另相依 `dirs`、`tempfile`，Windows 加 `winreg`。Chrome 與 Edge 共用 Manifest V3、固定擴充功能 ID 及 Native Messaging 主機 `com.havelight.argovault`。一般 App 啟動時取得單一實例鎖。瀏覽器啟動相同執行檔的原生通訊模式，將已確認的請求透過具驗證的本機加密連線交給 App。儲存與更新沿用前端的網站密碼對話框與現有加密格式。  
+擴充功能原始碼在 `browser-extension/`，Rust 端在 `src-tauri/src/browser/`（`mod.rs`：原生通訊與 command `browser_claim`、`browser_finish`，單一實例鎖改呼叫 `instance`，見 6.11；`install.rs`：`browser_connect`），僅 macOS 與 Windows 編譯，Windows 另相依 `winreg`。Chrome 與 Edge 共用 Manifest V3、固定擴充功能 ID 及 Native Messaging 主機 `com.havelight.argovault`。一般 App 啟動時取得單一實例鎖（見 6.11）。瀏覽器啟動相同執行檔的原生通訊模式，將已確認的請求透過具驗證的本機加密連線交給 App。儲存與更新沿用前端的網站密碼對話框與現有加密格式。  
 
 App「設定 → 連接 Chrome／Edge」會從內嵌資源建立可載入的擴充功能資料夾，並將主機資訊寫入兩個瀏覽器的使用者層級註冊位置。macOS 使用 NativeMessagingHosts 目錄，Windows 使用 HKCU。完整安裝、逐站授權與表單限制見 README。若修改 manifest 的公鑰，須同步調整 Rust 主機允許的擴充功能來源。  
 
@@ -236,12 +237,20 @@ App「設定 → 連接 Chrome／Edge」會從內嵌資源建立可載入的擴�
 ### 6.10 桌面寫入與刪除（`vault.rs`）
 
 - 新模組 `src-tauri/src/vault.rs` 提供指令 `vault_write(name, bytes, expected)` 與 `vault_delete(name, expected)`。前端 `storePut`、`storeDel` 的桌面分支改呼叫它們，不再用 fs 外掛的 `copyFile`、`rename` 與刪除。`sha2` 改為所有平台共用的相依。  
-- 寫入流程：以不覆寫既有檔案的方式（`create_new`）建立唯一檔名的暫存檔（結尾為 `.bin.tmp`），`sync_all` 後讀回比對；主檔可用時把它複製成 `.bin.bak`（同樣先 sync）；改名換上主檔；Unix 上對目錄 fsync（盡力而為，失敗不算錯誤）。殘留的 `*.bin.tmp` 由 `storeInit` 在啟動時清除。  
+- 寫入流程：以不覆寫既有檔案的方式（`create_new`）建立唯一檔名的暫存檔（結尾為 `.bin.tmp`），`sync_all` 後讀回比對；主檔可用時把它複製成 `.bin.bak`（同樣先 sync）；改名換上主檔；Unix 上對目錄 fsync（盡力而為，失敗不算錯誤）。主檔存在（一般檔案）但不可用、`.bak` 也不可用或不存在時，先把舊主檔改名為 `<名稱>.bin.damaged`（只保留最近一份）再換上新檔；最後一步失敗時盡力把 `.damaged` 改名回主檔並回報原本的錯誤；不可用的 `.bak` 不動；主檔不可用但 `.bak` 可用時行為不變。Android 的 `VaultFiles.change` 行為一致。殘留的 `*.bin.tmp` 由 `storeInit` 在啟動時清除。  
 - 版本核對：桌面現在也以開啟時密文的 SHA-256 核對版本，規則與 Android 的 `VaultFiles.change` 相同（主檔可用時比對主檔，主檔存在但不可用時比對 `.bin.bak`，否則期望值須為空字串）；不符時不寫入，前端提示設定檔已在其他地方變更並要求重新開啟 App。錯誤字串為 `changed`、`badname`、`badinput`、`io:<訊息>`。  
-- 刪除：核對後先刪 `.bin.bak` 再刪主檔，失敗時前端不會顯示已刪除。  
+- 刪除：核對後依序刪 `.bin.damaged`、`.bin.bak`、主檔，失敗時前端不會顯示已刪除；主檔不存在且期望值為空的清理也會刪 `.damaged`。  
 - 名稱規則（以 `safeName`、`deletableName` 為準）：寫入的 `safeName` 只接受 Unicode 英數字、`_`、`-`。刪除的 `deletableName` 較寬鬆：`storeInit` 會列出 vault 目錄中任何 `*.bin`，手動放入、名稱含 `.` 或空白的檔案無法存檔，但仍要能刪除；只要 `<名稱>.bin` 是單一一般檔名即可，不允許路徑分隔字元與 NUL（Windows 另禁 `\` 與 `:`）。在 Windows 上，兩者都拒絕保留裝置名稱（含加了副檔名的形式，如 `CON.txt`）：`CON`、`PRN`、`AUX`、`NUL`、`CONIN$`、`CONOUT$` 與 `COM0` 至 `COM9`、`LPT0` 至 `LPT9`（含上標 ¹²³），取第一個 `.` 之前、去掉結尾空白的部分，不分大小寫。這類名稱可能被開成裝置，讀取可能卡住並一直握著寫入鎖。  
-- 已知限制：寫入鎖只在單一程序內有效，Linux 尚無單一實例鎖（`docs/status.md` 的 B4），兩個視窗同時存同一個設定檔的競態仍在；主檔存在但不可用、`.bak` 也不可用時的同名新建行為見第 9 節。  
+- 已知限制：寫入鎖只在單一程序內有效；單一實例鎖涵蓋三個桌面平台（見 6.11），僅在取鎖出錯而不帶鎖啟動時，兩個視窗同時存同一個設定檔的競態仍在。前端列出設定檔只認 `.bin` 結尾，所以 `.bin.damaged` 不會出現在清單，App 沒有還原它的介面。  
 - 驗證：Rust 單元測試（`cargo test --lib -j 2`）、介面測試（模擬的 IPC）與兩輪程式碼審查。桌面真實 App 的存檔與刪除在三個平台都還沒有實測。  
+
+### 6.11 桌面單一實例鎖（`instance.rs`）
+
+- 實作在 `src-tauri/src/instance.rs`，所有桌面平台編譯（`cfg(desktop)`）。`browser` 模組仍只在 macOS 與 Windows 編譯，改為呼叫 `instance`，只保留原生通訊與 command。`dirs` 與 `tempfile` 改為所有桌面平台的相依；Android 與 iOS 的相依沒有增加，`Cargo.lock` 沒有變動。  
+- 鎖與 session 的位置：`dirs::data_local_dir()/com.havelight.pypasswords/browser/`（Linux 通常是 `~/.local/share/com.havelight.pypasswords/browser/`），檔名 `instance.lock` 與 `session.json`，目錄權限 0700。路徑、檔名與連線協定不可改，因為升級前後的版本與原生通訊主機共用它們。  
+- 第二個實例取不到鎖時，讀 `session.json`，向既有實例送 `focus` 後結束。Linux 也在 127.0.0.1 的隨機埠監聽，但只接受 `focus`，其他訊息一律拒絕。  
+- 取鎖出錯（不是「已有實例」）時 App 照常啟動但沒有鎖，並在 stderr 印一行。綁定本機埠或寫入 `session.json` 失敗時：刪除殘留的 `session.json`、在 stderr 印一行、鎖保留到程序結束；此時第二個實例仍會退出，但無法喚起既有視窗。  
+- 驗證結果與未驗證項目見 8.1 與 8.3。  
 
 ## 7. 建置與安裝
 
@@ -298,7 +307,8 @@ npm run tauri build
 
 - 互通：Python 產生的 PWV1、PWV2、PWV3 可由 JS 解密，JS 寫出的 PWV1、PWV3 可由 Python 解密；Argon2id 與 `hashlib.blake2b` 輸出一致；Node 中 Argon2id 約 1.6 秒。  
 - 前端流程以 Playwright 或 headless Chrome 加假橋接測試（做法見第 10 節；當時的腳本未納入倉庫，現有的 `tests/ui/run.mjs` 是 2026-12-11 另外重寫的，涵蓋範圍不同）：`reauth` 設定、生物辨識流程（啟用、解鎖、主碼變更後更新、註冊過期清除、刪除設定檔清除、無橋接時按鈕隱藏）、自動填入模式（網域與子網域比對、假網域不符、手動顯示全部與警告、無來源、`afUser`、錯誤主碼、取消）、Android 生物辨識預設與就地自動填入（29 項）、儲存對話框的生物辨識（59 項）、清單副標（完整畫面與就地卡片各 9 項）皆通過。  
-- 自動化測試：`node --test tests/browser-extension.test.cjs`（擴充功能的來源比對與單次領取，2026-12-11 重跑 3 項通過）；Android JUnit `VaultFilesTest` 與 `cargo test --lib` 的 `sync::tests::roundTrip` 先前通過，2026-12-11 未重跑。  
+- 自動化測試：`node --test tests/browser-extension.test.cjs`（擴充功能的來源比對與單次領取，2026-12-11 重跑 3 項通過）。2026-12-11 在 Ubuntu 主機的測試數量：`cargo test --lib` 35 項（含 `instance` 模組單元測試與 `sync::tests::slowPeers`）、Android JUnit `VaultFilesTest` 13 項、`npm test` 14 項、介面測試 19 項。  
+- 2026-12-11 單一實例鎖（Ubuntu 主機，見 6.11）：以 Xvfb 虛擬顯示加隔離的 `XDG_DATA_HOME` 啟動除錯組態的執行檔，第二個實例約 45 毫秒後以結束碼 0 結束，第一個仍在執行、視窗數維持 1；第一個結束後可以重新取得鎖。  
 - Worker 實測：總時間不變（約 1.7 秒），但運算期間畫面不再凍結（最大影格間隔由 1670 ms 降至 約 18 ms），故採用。  
 - 2026-12-11 實機（SM-A1760，Android 17，經 adb）：使用者同意後以 `adb install --no-incremental -r` 把 0.4.0（版本碼 4000）覆蓋安裝在 0.3.7 上，成功；既有設定檔數量安裝前後都是 1，沒有動過它。  
   - 備份：`dumpsys package` 的旗標沒有 `ALLOW_BACKUP`；`adb shell bmgr backupnow com.havelight.pypasswords` 回應 `Backup is not allowed`。  
@@ -354,6 +364,7 @@ npm run tauri build
 - 禁止截圖的最近工作畫面縮圖細節；重開偶發卡頓的真正原因（目前未再重現，復發時收集 `adb logcat -v time | grep -iE "\[PW\]|pypasswords|AndroidRuntime|FATAL|ANR|chromium|tauri"`）。  
 - 0.4.0 實機測試（2026-12-11）沒有涵蓋的項目：新安裝時禁止截圖預設開啟與首次啟動有無空窗（需要全新安裝）；自動填入的填入與儲存彈窗（`AutofillSaveActivity` 的寫入路徑）；生物辨識解鎖（只按了「改用主碼」取消，沒有驗證）；裝置對裝置移轉是否排除（備份已由 `bmgr` 確認被拒）；斷電情境。  
 - 桌面真實 App 的存檔與刪除（6.10）在三個平台的實測；三個平台的匯出備份與複製（移除 opener 與收斂權限之後）；自有金鑰簽署；Windows Hello 的次要情境（見 6.7）；裝置對裝置同步在 Windows 與 Android 對 Android 的實測（見 6.8）；macOS 改過程式碼再重建後舊註冊是否仍可用、新增指紋後註冊失效（見 6.6）。  
+- 2026-12-11 寫入層與單一實例鎖未驗證的項目：Android 目錄 fsync 在實機是否有效（要以 logcat 確認沒有 `directory fsync failed` 警告）、`.damaged` 與暫存檔清理在實機的表現、Android 上 `createTempFile` 的實際檔名形狀、Windows 上以改名取代既有的 `.damaged`（見 6.10）；實際桌面（GNOME Wayland）上既有視窗是否被帶到前景、macOS 與 Windows 的單一實例鎖分支（Ubuntu 主機不編譯，待 CI 與實機，見 6.11）；同步分享端驗證前逾時與 0.3.7 的互通（見 6.8）。  
 
 ## 9. 已知限制與待辦
 
@@ -364,7 +375,7 @@ npm run tauri build
 - 編輯中切到背景（2026-11-13 起）：不取消編輯、不啟動背景鎖定計時，密碼欄改回遮罩，編輯逾時延長為 5 分鐘；逾時才取消編輯並重啟閒置與背景鎖定計時。閒置鎖定在編輯中不觸發；`pagehide` 在編輯中不鎖定。編輯頁密碼旁有「複製」鈕，複製欄位目前的值。  
 - Android 備份已決定關閉並已實作（2026-12-11，避免 vault 與生物辨識密文被備份）：`<application>` 設 `allowBackup="false"`、`fullBackupContent="false"`、`dataExtractionRules="@xml/data_extraction_rules"`，`res/xml/data_extraction_rules.xml` 的雲端備份與裝置對裝置移轉兩段都排除全部 9 個 domain。2026-12-11 已確認 release 合併 manifest 含這三個屬性；2026-12-11 已在 SM-A1760 實機確認系統備份被拒（`bmgr backupnow` 回應 `Backup is not allowed`，見 8.1）；裝置對裝置移轉是否排除尚未測。Android 16 QPR2 的 `<cross-platform-transfer>` 沒有加。  
 - 提醒訊息改為需確認的對話框：建議但未決定。  
-- 桌面寫入鎖只在單一程序內有效，Linux 尚無單一實例鎖（`docs/status.md` 的 B4），兩個視窗同時存同一個設定檔的競態仍在。主檔存在但不可用、`.bak` 也不可用時，同名新建會直接覆蓋該主檔而不留備份（既有行為，Android 相同）。  
+- 桌面寫入鎖只在單一程序內有效；單一實例鎖已涵蓋三個桌面平台（見 6.11），僅在取鎖出錯而不帶鎖啟動時，兩個視窗同時存同一個設定檔的競態仍在。主檔存在但不可用、`.bak` 也不可用時，同名新建會先把舊主檔改名為 `.bin.damaged` 保留（見 6.10）；App 沒有還原它的介面。  
 - 自動填入後續：視實測決定資料集層級或回應層級驗證、是否新增專屬登入帳號欄位、是否支援多步驟登入與其他瀏覽器。  
 
 ## 10. 開發與測試方式
@@ -417,7 +428,7 @@ F-Droid 原則上要求至少三個月持續公開開發，已有使用者或作
 
 ## 12. 交接時附上的檔案與快照指令
 
-必附：`HANDOFF.md`、`src/index.html`（單一前端來源）。做 Android 或 Tauri 相關工作時加附 6.1 表內的檔案，以及 `tauri.conf.json`、`capabilities/default.json`、`Cargo.toml`、`build.rs`、`Info.plist`、`lib.rs`、`sync.rs`、`vault.rs`、`main.rs`、`src/browser/`、`macos/bio.swift`、`package.json`；做桌面瀏覽器儲存時加附 `browser-extension/`；改文件時加附 `README.md`。不要附 `target/`、`node_modules/`、建置輸出、圖示、lock 檔、`.git`。  
+必附：`HANDOFF.md`、`src/index.html`（單一前端來源）。做 Android 或 Tauri 相關工作時加附 6.1 表內的檔案，以及 `tauri.conf.json`、`capabilities/default.json`、`Cargo.toml`、`build.rs`、`Info.plist`、`lib.rs`、`sync.rs`、`vault.rs`、`instance.rs`、`main.rs`、`src/browser/`、`macos/bio.swift`、`package.json`；做桌面瀏覽器儲存時加附 `browser-extension/`；改文件時加附 `README.md`。不要附 `target/`、`node_modules/`、建置輸出、圖示、lock 檔、`.git`。  
 
 完整快照（工作目錄的現況，含未提交修改）：  
 
@@ -425,7 +436,7 @@ F-Droid 原則上要求至少三個月持續公開開發，已有使用者或作
 cd ~/gits/ArgoVault
 a=src-tauri/gen/android/app
 k=$a/src/main/java/com/havelight/pypasswords
-tar -czf ~/ArgoVault_snapshot_$(date +%Y%m%d).tar.gz HANDOFF.md README.md package.json src/index.html browser-extension/ src-tauri/src/browser/ src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/build.rs src-tauri/Info.plist src-tauri/capabilities/default.json src-tauri/src/lib.rs src-tauri/src/sync.rs src-tauri/src/vault.rs src-tauri/src/main.rs src-tauri/macos/bio.swift $a/build.gradle.kts $a/proguard-rules.pro $a/src/main/AndroidManifest.xml $a/src/main/res/xml/autofill_service.xml $a/src/main/res/xml/data_extraction_rules.xml $a/src/main/res/values/strings.xml $k/MainActivity.kt $k/PwBio.kt $k/ArgoAutofillService.kt $k/WebsiteSave.kt $k/AutofillSaveActivity.kt $k/VaultFiles.kt $k/AutofillAuthActivity.kt $a/src/main/res/values/themes.xml $a/src/main/res/layout/autofill_item.xml $a/src/test/java/com/havelight/pypasswords/VaultFilesTest.kt
+tar -czf ~/ArgoVault_snapshot_$(date +%Y%m%d).tar.gz HANDOFF.md README.md package.json src/index.html browser-extension/ src-tauri/src/browser/ src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/build.rs src-tauri/Info.plist src-tauri/capabilities/default.json src-tauri/src/lib.rs src-tauri/src/sync.rs src-tauri/src/vault.rs src-tauri/src/instance.rs src-tauri/src/main.rs src-tauri/macos/bio.swift $a/build.gradle.kts $a/proguard-rules.pro $a/src/main/AndroidManifest.xml $a/src/main/res/xml/autofill_service.xml $a/src/main/res/xml/data_extraction_rules.xml $a/src/main/res/values/strings.xml $k/MainActivity.kt $k/PwBio.kt $k/ArgoAutofillService.kt $k/WebsiteSave.kt $k/AutofillSaveActivity.kt $k/VaultFiles.kt $k/AutofillAuthActivity.kt $a/src/main/res/values/themes.xml $a/src/main/res/layout/autofill_item.xml $a/src/test/java/com/havelight/pypasswords/VaultFilesTest.kt
 tar -tzf ~/ArgoVault_snapshot_$(date +%Y%m%d).tar.gz
 ```
 
