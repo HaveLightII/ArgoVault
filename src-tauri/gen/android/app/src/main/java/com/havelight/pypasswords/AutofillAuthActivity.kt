@@ -150,6 +150,11 @@ class BrowserTrust(private val prefs: SharedPreferences, domain: String, private
 
   companion object {
     fun prefs(context: Context): SharedPreferences = context.getSharedPreferences("af_trusted_browsers", Context.MODE_PRIVATE)
+
+    // 設定頁：列出信任的套件名稱，或全部清除（清除後下次網站請求會再詢問）。
+    fun list(prefs: SharedPreferences): List<String> = prefs.all.keys.filter { it.isNotEmpty() }.sorted()
+
+    fun clear(prefs: SharedPreferences): Boolean = prefs.edit().clear().commit()
   }
 
   fun trusted(): Boolean = usable && prefs.getString(pkg, null) == cert

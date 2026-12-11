@@ -20,6 +20,7 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import org.json.JSONArray
 import org.json.JSONObject
 import java.security.KeyStore
 import java.security.MessageDigest
@@ -252,6 +253,21 @@ class PwBio(private val activity: FragmentActivity, private val webView: WebView
       false
     }
   }
+
+  // 信任的瀏覽器（B1）：設定頁列出與全部清除。查不到名稱時（例如已解除安裝）label 為空字串。
+  @JavascriptInterface
+  fun trustedBrowsers(): String {
+    val pm = activity.packageManager
+    val out = JSONArray()
+    for (pkg in BrowserTrust.list(BrowserTrust.prefs(activity))) {
+      val label = runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrDefault("")
+      out.put(JSONObject().put("pkg", pkg).put("label", label))
+    }
+    return out.toString()
+  }
+
+  @JavascriptInterface
+  fun clearTrustedBrowsers(): Boolean = BrowserTrust.clear(BrowserTrust.prefs(activity))
 
   @JavascriptInterface
   fun afSettings() {

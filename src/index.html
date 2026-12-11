@@ -504,6 +504,13 @@ const EN={
 "要更新「{profile}」內 {url} 的帳號「{user}」密碼嗎？":"Update the password for “{user}” on {url} in profile “{profile}”?",
 "設定檔已變更，請重新驗證。":"The profile changed. Authenticate again.",
 "提交網站登入表單後，也可透過系統提示將密碼儲存到設定檔。":"After submitting a website login form, you can also save the password to a profile using the system prompt.",
+"信任的瀏覽器":"Trusted browsers",
+"、":", ",
+"目前沒有信任的瀏覽器":"No trusted browsers",
+"全部清除":"Clear all",
+"網站的網址由瀏覽器回報，ArgoVault 無法查證。信任的瀏覽器在驗證身分後可直接填入；清除後，下次填入時會再詢問。信任清單只存在這台裝置，不隨同步或匯出移轉。":"The website address is reported by the browser, and ArgoVault cannot verify it. A trusted browser can be filled directly after you verify your identity; after clearing, you will be asked again the next time. The trust list stays on this device and is never synced or exported.",
+"已清除信任的瀏覽器":"Trusted browsers cleared",
+"無法清除信任的瀏覽器":"Could not clear trusted browsers",
 "請求來源：{s}":"Requested by: {s}",
 "回報者：{by}":"Reported by: {by}",
 "確認瀏覽器":"Confirm browser",
@@ -1646,6 +1653,7 @@ function renderSet(){
  const bgs=[[30,t("{n} 秒",{n:30})],[60,t("{n} 分鐘",{n:1})],[300,t("{n} 分鐘",{n:5})],[900,t("{n} 分鐘",{n:15})]].map(([v,l])=>opt(v,l,cfg.bg)).join("");
  const revs=[15,30,60].map(n=>opt(n,t("{n} 秒",{n}),cfg.rev)).join("");
  const fmts=["PWV3","PWV2","FERNET"].map(f=>opt(f,fmtName(f),cfg.fmt)).join("");
+ const tb=afSupported()?afTrusted():null;
  $("#dlgSet").innerHTML=`<h3>${t("設定")}</h3>
  <h4>${t("一般")}</h4>
  <label for="sLang">${t("語言")}</label><select id="sLang">${opt("",t("跟隨系統"),cfg.lang)}${opt("zh","繁體中文",cfg.lang)}${opt("en","English",cfg.lang)}</select>
@@ -1673,7 +1681,10 @@ function renderSet(){
    ${afSupported()?`<h4>${t("自動填入")}</h4>
   <div class="pinrow"><span>${t(afOn()?"目前狀態：已啟用":"目前狀態：未啟用")}</span><span class="sp"></span><button class="btn mini" id="bAfSet" type="button">${t("開啟系統設定")}</button></div>
   <label for="sAfUser">${t("填入的帳號欄位")}</label><select id="sAfUser">${opt("accountName",t("帳號名稱"),cfg.afUser)}${opt("linkedAccount",t("連結帳戶"),cfg.afUser)}</select>
-  <p class="hint">${t("啟用後，請在 Chrome 設定的「自動填入服務」選「使用其他服務自動填入」。紀錄需填寫「網站網址」才會自動比對；每次填入都要先解鎖。")} ${t("上次使用的設定檔若已啟用生物辨識解鎖，會直接在原畫面驗證，恰有一筆符合的紀錄時直接填入。")} ${t("提交網站登入表單後，也可透過系統提示將密碼儲存到設定檔。")}</p>`:""}
+  <p class="hint">${t("啟用後，請在 Chrome 設定的「自動填入服務」選「使用其他服務自動填入」。紀錄需填寫「網站網址」才會自動比對；每次填入都要先解鎖。")} ${t("上次使用的設定檔若已啟用生物辨識解鎖，會直接在原畫面驗證，恰有一筆符合的紀錄時直接填入。")} ${t("提交網站登入表單後，也可透過系統提示將密碼儲存到設定檔。")}</p>
+  ${tb?`<label>${t("信任的瀏覽器")}</label>
+  <div class="pinrow"><span id="afTrustList">${tb.length?esc(tb.map(b=>b.label?t("{label}（{pkg}）",b):b.pkg).join(t("、"))):t("目前沒有信任的瀏覽器")}</span><span class="sp"></span>${tb.length?`<button class="btn mini dg" id="bAfTrustClr" type="button">${t("全部清除")}</button>`:""}</div>
+  <p class="hint">${t("網站的網址由瀏覽器回報，ArgoVault 無法查證。信任的瀏覽器在驗證身分後可直接填入；清除後，下次填入時會再詢問。信任清單只存在這台裝置，不隨同步或匯出移轉。")}</p>`:""}`:""}
   <div class="fa"><button class="btn dg" id="sReset" type="button">${t("還原預設值")}</button><span class="sp"></span><button class="btn pri" id="sClose" type="button">${t("完成")}</button></div>`;
 }
 $("#dlgSet").addEventListener("click",async e=>{
@@ -1685,6 +1696,13 @@ $("#dlgSet").addEventListener("click",async e=>{
 });
 $("#bSet").onclick=()=>{renderSet();$("#dlgSet").showModal()};
 $("#dlgSet").addEventListener("click",e=>{if(e.target.id==="bAfSet"){try{bioApi.afSettings()}catch{}}});
+/* 信任的瀏覽器（B1）：清單在原生端，設定頁只能列出與全部清除 */
+const afTrusted=()=>{try{const l=JSON.parse(bioApi.trustedBrowsers());return Array.isArray(l)?l:null}catch{return null}};
+$("#dlgSet").addEventListener("click",e=>{
+ if(e.target.id!=="bAfTrustClr")return;
+ let ok=false;try{ok=!!bioApi.clearTrustedBrowsers()}catch{}
+ toast(ok?"已清除信任的瀏覽器":"無法清除信任的瀏覽器",!ok);renderSet();
+});
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&$("#dlgSet").open&&afSupported())renderSet()});
 $("#dlgSet").addEventListener("input",e=>{if(e.target.id==="sLen")$("#sLenN").textContent=e.target.value});
 $("#dlgSet").addEventListener("change",async e=>{

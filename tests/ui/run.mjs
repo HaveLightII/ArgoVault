@@ -693,6 +693,36 @@ await step("自動填入：App 請求不詢問；取不到簽章時不可信任�
   await p.close();
 });
 
+await step("設定頁列出信任的瀏覽器，可全部清除", async () => {
+  const s = await context.newPage();
+  s.setDefaultTimeout(SLOW);
+  s.on("pageerror", e => errors.push("set pageerror: " + e.message));
+  s.on("console", m => { if (m.type() === "error") errors.push("set console.error: " + m.text()); });
+  await s.addInitScript(fakeTauri);
+  await s.addInitScript(() => {
+    const st = window.__trust = { list: [{ pkg: "com.android.chrome", label: "Chrome" }, { pkg: "org.example.gone", label: "" }], cleared: 0 };
+    window.PwBio = {
+      status: () => "none", has: () => false, remove() {}, lanOk: () => true, lanAsk() {},
+      afEnabled: () => true, afSettings() {},
+      trustedBrowsers: () => JSON.stringify(st.list),
+      clearTrustedBrowsers: () => { st.cleared++; st.list = []; return true; },
+    };
+  });
+  await s.route(appHost, serveRoute);
+  const booted = s.waitForEvent("console", { predicate: m => m.text().startsWith("[PW] storeInit"), timeout: SLOW });
+  await s.goto(indexUrl);
+  await booted;
+  await s.click("#bSet");
+  await s.locator("#dlgSet[open]").waitFor();
+  const list = await s.locator("#afTrustList").innerText();
+  assert(list === "Chrome（com.android.chrome）、org.example.gone", "清單 " + list);
+  await s.click("#bAfTrustClr");
+  await s.locator("#afTrustList", { hasText: "目前沒有信任的瀏覽器" }).waitFor();
+  assert((await s.evaluate(() => window.__trust.cleared)) === 1, "清除次數");
+  assert((await s.locator("#bAfTrustClr").count()) === 0, "清除後不應有按鈕");
+  await s.close();
+});
+
 await step("全程無 pageerror 與 console error", async () => {
   assert(errors.length === 0, errors.join(" | "));
 });

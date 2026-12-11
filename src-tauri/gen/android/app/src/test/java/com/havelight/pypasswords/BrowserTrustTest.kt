@@ -41,6 +41,19 @@ class BrowserTrustTest {
     prefs.edit().putString("", "").commit()
     assertFalse(trust(pkg = "", cert = "").trusted())
   }
+
+  @Test fun listAndClearAll() {
+    assertEquals(emptyList<String>(), BrowserTrust.list(prefs))
+    trust(pkg = "org.mozilla.firefox", cert = "cd34").add()
+    trust().add()
+    prefs.edit().putString("", "").commit()
+    assertEquals(listOf("com.android.chrome", "org.mozilla.firefox"), BrowserTrust.list(prefs))
+    assertTrue(BrowserTrust.clear(prefs))
+    assertEquals(emptyList<String>(), BrowserTrust.list(prefs))
+    assertFalse(trust().trusted())
+    assertTrue(trust().add())
+    assertTrue(trust().trusted())
+  }
 }
 
 private class MemPrefs : SharedPreferences {
@@ -60,6 +73,7 @@ private class MemPrefs : SharedPreferences {
 
   private inner class Editor : SharedPreferences.Editor {
     private val pending = HashMap<String, Any?>()
+    private var wipe = false
 
     override fun putString(key: String?, value: String?): SharedPreferences.Editor { pending[key!!] = value; return this }
     override fun putStringSet(key: String?, values: MutableSet<String>?): SharedPreferences.Editor = this
@@ -68,8 +82,8 @@ private class MemPrefs : SharedPreferences {
     override fun putFloat(key: String?, value: Float): SharedPreferences.Editor = this
     override fun putBoolean(key: String?, value: Boolean): SharedPreferences.Editor = this
     override fun remove(key: String?): SharedPreferences.Editor = this
-    override fun clear(): SharedPreferences.Editor = this
-    override fun commit(): Boolean { map.putAll(pending); return true }
+    override fun clear(): SharedPreferences.Editor { wipe = true; return this }
+    override fun commit(): Boolean { if (wipe) map.clear(); map.putAll(pending); return true }
     override fun apply() { commit() }
   }
 }
