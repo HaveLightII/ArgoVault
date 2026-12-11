@@ -111,24 +111,22 @@
 
 ### B 批：需要實機或介面決定
 
-2026-12-11 晚的狀態：B6、B11、B12 完成；B2、B3、B5、B1 已實作，實機測試進行中（見 `HANDOFF.md` 8.3）。下表保留動工前的描述。  
+0.5.0 發行後（2026-12-11）的狀態。動工前的做法描述與行號已刪除，要看原文請查 `f9e03d8` 以前的版本。實機結果見 `HANDOFF.md` 8.1、8.2，完整的未驗證清單見 8.3。  
 
-行號為 A 批提交的現況（以內容 grep 重新定位）。  
-
-| 編號 | 類別 | 項目 | 位置與做法 | 待確認 |
+| 編號 | 類別 | 項目 | 狀態 | 仍待確認 |
 | --- | --- | --- | --- | --- |
-| B1 | 核心 | 自動填入的來源信任 | `ArgoAutofillService.kt:159` 目前只在沒有網域時才取 App 簽章，改為一律取得並傳給驗證畫面；某套件第一次提供 `webDomain` 時詢問是否信任它為瀏覽器，記下套件與憑證；未信任前不走就地直接填入（`src/index.html:1199-1200`），來源列（`:1188`）同時顯示 App 名稱與套件。`http` 來源一律顯示清單與警告（`scheme` 已傳入但前端未使用） | 信任清單存原生端 SharedPreferences（已決定），由 `PwAF` 新增讀寫方法。詢問畫面的設計須先給使用者看過；新增的詢問文字須加進 `EN` 字典；實機驗證 |
-| B2 | 核心 | 主 WebView 加 CSP | `src-tauri/tauri.conf.json:18-20`（目前 `"csp": null`），起點為 `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; worker-src blob:; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'` | 三個平台實測。頁面大量使用 `style` 屬性；Tauri 對 `style-src` 注入 nonce 後 `'unsafe-inline'` 可能失效，需要 `dangerousDisableAssetCspModification: ["style-src"]`，這點憑記憶，未查證。Worker 被擋時程式會退回主執行緒 |
-| B3 | 一般 | 複製密碼標記為敏感 | `PwBio.kt` 新增帶 `ClipDescription.EXTRA_IS_SENSITIVE` 的複製方法，`src/index.html:674` 的 `copy()` 在 Android 改用它 | Android 13 以上實機確認預覽不顯示明文 |
-| B4 | 核心 | 桌面單一實例鎖涵蓋 Linux | 程式碼已完成（2026-12-11）：鎖與喚起既有視窗的機制移到 `src-tauri/src/instance.rs`，三個桌面平台共用；細節見 `HANDOFF.md` | 實際桌面（GNOME Wayland）上既有視窗是否被帶到前景；macOS 與 Windows 的分支已由 CI 編譯並通過單元測試（`981435c`），實機未測 |
-| B5 | 核心 | `PwBio` 掛載方式 | 封鎖主 WebView 的外部導覽（已決定；`MainActivity.kt:31` 的 `addJavascriptInterface` 保留），以 Tauri 的導覽攔截只允許 App 自己的來源；`PwBio.kt:56` 的字串拼接改用 `JSONObject.quote` | 實機重測生物辨識流程（`HANDOFF.md` 8.2 第 8、9 項） |
-| B6 | 一般 | 禁止截圖預設開 | 程式碼已完成（`src/index.html:416` 的 `DEF.secure` 為 `true`，`MainActivity.kt` 的 `applySecure()` 出錯時維持保護），待實機確認 | 既有使用者關閉的設定維持關閉，已實機確認；新安裝預設開啟與首次啟動有無空窗仍待全新安裝時確認 |
-| B7 | 核心 | 同步監聽迴圈 | 程式碼已完成（2026-12-11）：配對碼驗證前共用 5 秒總期限（`sync.rs` 的 `PRE`），維持序列處理 | 與 0.3.7 的互通、Android 實機與區網上的表現未測。已知限制：同時有兩條以上不送資料的連線排隊時，排在後面的接收端仍會逾時 |
-| B8 | 核心 | Argon2id 參數 | 目前等於 OWASP 最低建議值（憑記憶，未查證）。現在不動；改用 WebAssembly 時以檔頭版本碼 `0x02` 提高記憶體用量 | 與路線圖的 WebAssembly 項目一起做 |
-| B9 | 核心 | Android 寫入的殘餘風險 | 程式碼已完成（2026-12-11）：`VaultFiles.change` 在改名與刪除後對目錄 fsync，並在鎖內清理殘留的暫存檔 | 實機：存檔流程重測；以 logcat 確認沒有 `directory fsync failed` 警告；`createTempFile` 的實際檔名形狀 |
-| B10 | 核心 | 主檔與 `.bak` 都不可用時的同名新建 | 程式碼已完成（2026-12-11）：寫入新主檔前把損毀的主檔改名為 `<名稱>.bin.damaged`，只留最近一份，刪除設定檔時一併刪除；桌面、Android 與介面測試的假 IPC 一致。前端的 `storeGet` 只快取可用的檔案，所以新建與匯入在這種情況不會跳出同名確認 | Windows 上以改名取代既有的 `.damaged` 未測；實機無法直接檢查（release 版讀不到 App 私有目錄） |
-| B11 | 一般 | 發行前的實測清單 | 桌面三個平台：存檔、刪除設定檔、匯出備份、複製。Android：備份排除、存檔流程與升級後的禁止截圖設定已在 SM-A1760 完成；剩下自動填入的填入與儲存彈窗、生物辨識解鎖、全新安裝的禁止截圖預設。發行當下：改 README 第 18、183 行的下載段落（目前指向 `releases/tag/0.3.7`）；打標籤 `0.4.0` 並建立 Release（`release.yml` 會在推送標籤時首次實跑，建置桌面安裝檔）；`HANDOFF.md` 第 13 節加上 0.4.0 一列 | 實機測過的 APK 建於 B 批次 1 之前，發行前要以最新的 `main` 重建並重測（寫入路徑已改，自動填入的儲存彈窗也走這段程式）。A4 收斂了對話框與剪貼簿的權限，桌面真實 App 的匯出與複製要實際操作一次。`release.yml` 會附上四個安裝檔（`.exe`、`.msi`、`.deb`、`.dmg`），缺一個 `publish` 就失敗，而且 Release 必須先存在；Windows 與 macOS 的安裝檔是否一併公開，待使用者決定 |
-| B12 | 一般 | macOS 主機的 NDK 統一 | 由 28.2 改為 `27.2.12479018` | 無 |
+| B1 | 核心 | 自動填入的來源信任 | 0.5.0。網站請求的回報者不在信任清單時，解鎖前先詢問「確認瀏覽器」；未信任時一律顯示清單並標示回報者；不是 https 的網站一律顯示清單與提示；信任清單在原生端 `BrowserTrust`（SharedPreferences，套件加簽章），設定頁可列出與全部清除（`HANDOFF.md` 6.5）。SM-A1760 實機五個步驟與設定頁清除都通過 | 詢問畫面連點沒有在實機重現；取不到 scheme 的情況（Android 8.x）沒有裝置 |
+| B2 | 核心 | 主 WebView 加 CSP | 0.5.0。`default-src 'none'`，`style-src 'self'`，15 處 `style` 屬性改為 CSS 規則（查證後推翻原訂的 `'unsafe-inline'`，見下節），另加 `worker-src blob:`、`child-src blob:`、`frame-src 'none'`（`HANDOFF.md` 6.12）。Android（SM-A076B、SM-A1760）與 macOS 正式版頁面正常 | Windows 與 Linux 未實測；release 版 Android 上 Argon2id 的 Worker 是否在 CSP 下執行；Safari 15.5 以前的 WebKit 沒有裝置 |
+| B3 | 一般 | 複製密碼標記為敏感 | 0.5.0。`PwBio.copySecret` 帶 `EXTRA_IS_SENSITIVE`；SM-A076B 以測試 App 確認旗標設上 | Samsung 鍵盤的剪貼簿建議仍顯示明文（已知限制）；逾時處理沒有上實機 |
+| B4 | 核心 | 桌面單一實例鎖涵蓋 Linux | 0.4.0。鎖與喚起既有視窗的機制在 `src-tauri/src/instance.rs`，三個桌面平台共用；Ubuntu 以 Xvfb 確認第二個實例會結束 | 實際桌面（GNOME Wayland）上既有視窗是否被帶到前景；macOS 與 Windows 的分支只有 CI 編譯與單元測試 |
+| B5 | 核心 | `PwBio` 掛載方式 | 0.5.0。`nav.rs` 只允許 App 自己的頁面（開發模式另允許 `devUrl`）；`PwBio.reply` 改用 `JSONObject.quote`。指紋解鎖已在兩支手機重測（SM-A076B 冷啟動解鎖；SM-A1760 自動填入時解鎖，冷啟動只確認指紋視窗自動跳出） | 外部導覽的攔截沒有在實機觸發過（只有單元測試）；Windows 與 Linux 的來源判斷未實測 |
+| B6 | 一般 | 禁止截圖預設開 | 0.4.0。既有使用者關閉的設定維持關閉（SM-A1760）；全新安裝首次啟動即帶 `FLAG_SECURE`，錄影沒有露出內容（SM-A076B） | 無 |
+| B7 | 核心 | 同步監聽迴圈 | 0.4.0。配對碼驗證前共用 5 秒總期限（`sync.rs` 的 `PRE`），維持序列處理 | 與 0.3.7 的互通、Android 實機與區網上的表現未測。已知限制：同時有兩條以上不送資料的連線排隊時，排在後面的接收端仍會逾時 |
+| B8 | 核心 | Argon2id 參數 | 未動。目前等於 OWASP 最低建議值（憑記憶，未查證）；改用 WebAssembly 時以檔頭版本碼 `0x02` 提高記憶體用量 | 與路線圖的 WebAssembly 項目一起做 |
+| B9 | 核心 | Android 寫入的殘餘風險 | 0.4.0。`VaultFiles.change` 在改名與刪除後對目錄 fsync，並在鎖內清理殘留的暫存檔；存檔流程已在 SM-A1760 與 SM-A076B 重測，logcat 沒有 `directory fsync failed` | 目錄 fsync 是否真正落盤；`createTempFile` 的實際檔名形狀（release 版讀不到 App 私有目錄） |
+| B10 | 核心 | 主檔與 `.bak` 都不可用時的同名新建 | 0.4.0。損毀的主檔改名為 `<名稱>.bin.damaged` 保留，只留最近一份，刪除設定檔時一併刪除；桌面、Android 與介面測試的假 IPC 一致 | Windows 上以改名取代既有的 `.damaged` 未測；實機無法直接檢查 |
+| B11 | 一般 | 發行前的實測清單 | 0.4.0 與 0.5.0 都依此發行，Android 部分已完成；使用者決定兩版都只附 APK | 桌面三個平台的存檔、刪除設定檔、匯出備份與複製（macOS 0.5.0 只確認畫面與解鎖） |
+| B12 | 一般 | macOS 主機的 NDK 統一 | 完成，改為 `27.2.12479018` | 無 |
 
 ### 批次 2 動工前的查證結果（2026-12-11）
 
@@ -187,17 +185,15 @@ B3（複製標記為敏感）：
   - 禁止截圖：這支手機是既有使用者，設定為關閉。升級後視窗旗標不含 `FLAG_SECURE`、`screencap` 不是全黑、設定頁核取方塊未勾選，三者一致，表示既有使用者關閉的設定在升級後維持關閉。  
 - Rust 1.97.1 的 `aarch64-linux-android` target 已裝在這台主機。  
 
-2026-12-11 晚（macOS 主機）：0.4.0 在 SM-A076B 的實機結果、批次 2 與 B1 的測試結果見 `HANDOFF.md` 8.1、8.2；批次 2、3 之後的測試數量：`cargo test --lib` 35 項、`npm test` 14 項、介面測試 25 項、Android JUnit 13 項。  
+2026-12-11 晚（macOS 主機）：0.4.0 在 SM-A076B 的實機結果、批次 2 與 B1 的測試結果見 `HANDOFF.md` 8.1、8.2。0.5.0 發行時的測試數量：`cargo test --lib` 36 項、`npm test` 14 項、介面測試 28 項、Android JUnit 18 項，CI 與 `release.yml` 全部通過；0.5.0 在 SM-A1760 與本機 macOS 的結果見 `HANDOFF.md` 8.1。  
 
-未執行或未驗證：  
+仍未驗證（0.5.0 發行後，完整清單見 `HANDOFF.md` 8.3）：  
 
-- Windows 與 macOS 上的 `tauri build` 與實際操作。  
-- 桌面的 `tauri build`（Linux 只做過除錯組態的 `cargo build`）。  
-- `release.yml`。  
-- 這次實機沒有測到的：新安裝時禁止截圖預設開啟與首次啟動有無空窗（需要全新安裝）；自動填入的填入與儲存彈窗（`AutofillSaveActivity` 的寫入路徑）；生物辨識解鎖（只按了「改用主碼」取消，沒有驗證）；裝置對裝置移轉是否排除；斷電情境。  
-- 其他實機測試（Windows、macOS 與其他 Android 機型）。  
-- 桌面真實 App 的存檔與刪除。  
-- B 批次 1：`browser/mod.rs`、`browser/install.rs` 與 `lib.rs` 的 macOS、Windows 分支只有 CI 的編譯與單元測試，沒有在這兩個平台實際操作過；實際桌面上第二個實例是否把既有視窗帶到前景（虛擬顯示沒有視窗管理員，看不出來）；Android 實機上的目錄 fsync、暫存檔清理與存檔流程；同步與 0.3.7 的互通。  
+- Windows 與 Linux 的實際操作：`release.yml` 已在 CI 建置兩次（0.4.0、0.5.0），但沒有在實機開過，CSP 與導覽攔截下能否載入頁面未知。  
+- 桌面三個平台的存檔、刪除設定檔、匯出備份與複製；macOS 0.5.0 只確認畫面與解鎖。  
+- B 批次 1：`browser/mod.rs`、`browser/install.rs` 與 `lib.rs` 的 macOS、Windows 分支沒有實際操作過；實際桌面上第二個實例是否把既有視窗帶到前景；同步與 0.3.7 的互通。  
+- Android：裝置對裝置移轉是否排除、斷電情境、目錄 fsync 是否真正落盤、外部導覽的攔截、release 版 Worker 是否在 CSP 下執行、詢問畫面連點、真正的第三方 App。  
+- 沒有裝置：Android 8.x（取不到 scheme）、Safari 15.5 以前的 WebKit。  
 
 ## 本次學到的事
 
