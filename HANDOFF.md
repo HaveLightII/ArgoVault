@@ -31,7 +31,7 @@
 | Android 在來源畫面儲存密碼（0.3.5，`42ef200`，見 6.5、8.2） | SM-A1760（Android 17）獨立測試套件已用主碼完成新增、更新、連結與取消。從系統儲存提示到實際指紋通過及寫入的完整流程仍待實機驗證。 |
 | 桌面 Chrome／Edge 儲存網站密碼（擴充功能，見 6.9） | macOS Chrome 與 Edge 實測 OK；Windows 僅在 Wine 驗證原生通訊，實機待驗證 |
 | 主 WebView 的 CSP 與導覽攔截、複製密碼標記為敏感（批次 2，見 6.12） | 0.5.0。介面測試在相同的 CSP 下通過；SM-A076B 冷啟動指紋解鎖正常、複製的剪貼簿帶敏感旗標（Samsung 鍵盤的剪貼簿建議仍顯示明文）；外部導覽的攔截沒有在實機觸發過；macOS（Apple Silicon，本機建置的 `.dmg`）畫面與解鎖正常，Windows 與 Linux 未實測（見 8.3） |
-| 自動填入的瀏覽器信任（B1，見 6.5） | 0.5.0。介面測試以假的 `PwAF` 涵蓋詢問、信任、只顯示清單與 http 警告；SM-A1760（Android 17）實機五個步驟全部通過（2026-12-11，見 8.2）；設定頁列出與清除信任的瀏覽器只有介面測試與 JUnit |
+| 自動填入的瀏覽器信任（B1，見 6.5） | 0.5.0。介面測試以假的 `PwAF` 涵蓋詢問、信任、只顯示清單與 http 警告；SM-A1760（Android 17）實機五個步驟全部通過（2026-12-11，見 8.2）；設定頁列出與清除信任的瀏覽器在 SM-A1760 以 0.5.0 確認（見 8.1） |
 | Linux `.deb`（見第 7 節） | 只確認程式可啟動並建立資料目錄，未做介面實測；沒有生物辨識、自動填入與瀏覽器擴充功能 |
 
 ## 2. 使用者偏好（需遵守）
@@ -283,7 +283,7 @@ adb install --no-incremental -r src-tauri/gen/android/app/build/outputs/apk/univ
 - 簽章與先前不同時會出現 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`，須先匯出備份再 `adb uninstall com.havelight.pypasswords`（等於清空資料）。release 版不能用 `run-as`。  
 - 圖示：`app-icon.png`（1024×1024、透明背景、主體在中央約 66%）執行 `npm run tauri icon app-icon.png -- --ios-color "#234e70"`；圖示不更新是啟動器快取。  
 - 自有金鑰簽署尚未執行：流程為 `keytool` 產生 `.jks`、`zipalign`、`apksigner sign`；金鑰遺失即無法原地更新，執行前先匯出 vault 並備份金鑰與密碼。  
-- macOS：`npm run tauri build -- --bundles app` 產生 `src-tauri/target/release/bundle/macos/ArgoVault.app`（ad-hoc 簽署，已驗證可建置與啟動；最低系統版本 11.0）；`.dmg`（`--bundles app,dmg`）可建置，若出現 `error running bundle_dmg.sh`，先以 `hdiutil info` 檢查並卸載殘留的 `rw.*.dmg` 暫存映像；視窗寬度低於 820 會顯示手機版面；禁止截圖與返回鍵只在 Android 有效。  
+- macOS：`npm run tauri build -- --bundles app` 產生 `src-tauri/target/release/bundle/macos/ArgoVault.app`（ad-hoc 簽署，已驗證可建置與啟動；最低系統版本 11.0）；`.dmg`（`--bundles app,dmg`）可建置；只指定 `--bundles dmg` 時只留下 `bundle/dmg/ArgoVault_<版本>_aarch64.dmg`，`bundle/macos/` 沒有 `.app`（2026-12-11）。本機建置的 App 只有主程式帶連結器產生的 ad-hoc 簽署，`codesign --verify --deep` 會回報 `code has no resources but signature indicates they must be present`，不影響本機啟動（見 8.1）。若出現 `error running bundle_dmg.sh`，先以 `hdiutil info` 檢查並卸載殘留的 `rw.*.dmg` 暫存映像；視窗寬度低於 820 會顯示手機版面；禁止截圖與返回鍵只在 Android 有效。  
 - Linux `.deb`（Ubuntu 主機）：`npm run tauri build -- --bundles deb` 產生 `src-tauri/target/release/bundle/deb/ArgoVault_<版本>_amd64.deb`（相依 `libwebkit2gtk-4.1-0`、`libgtk-3-0`）；沒有生物辨識與自動填入（`lib.rs` 的生物辨識只編譯於 macOS 與 Windows）。  
 - 0.3.6 的桌面安裝檔由 GitHub Actions 建置：分支 `build/desktop-0.3.6-release` 的 `.github/workflows/desktop-0.3.6.yml`（未併入 `main`）在該分支被推送時，從 `0.3.6` 標籤建置 Windows x64（`nsis,msi`）、Linux amd64（`deb`）與 macOS arm64（`app,dmg`，ad-hoc 簽署），核對版本與架構後附加到 Release。  
 - CI 與發行 workflow（2026-12-11 新增）：`ci.yml` 已在 GitHub 上執行，第六次執行（提交 `606ed61`）的六個工作全部通過；`release.yml` 於 2026-12-11 以 0.4.0 首次實跑（run 48735775508），三個平台的建置與 `publish` 全部通過；依使用者決定，發行後刪除四個桌面安裝檔，Release 只留 APK。0.5.0 第二次實跑（run 48791964203）同樣全部通過，四個桌面安裝檔也在上傳後刪除。經過：首次執行（`33cdc64`）`ui` 失敗（原因與修正見第 10 節），`android` 在 `tauri android build` 步驟失敗，當時無日誌可查。第四次（`c70485a`）`android` 失敗，註記顯示 Gradle 下載相依套件時 Maven Central 回應 429（Too Many Requests），首次失敗的時間點與此相符，但沒有日誌可以證實。第五次（`451d900`，加上 `setup-java` 的 Gradle 快取與 3 次重試）三次嘗試都失敗，同一個步驟；限流持續的時間顯然比重試間隔長。Maven Central 會對 GitHub runner 限流，重試無效，要靠快取或鏡像。第六次起 `android` 工作使用只在 CI 生效的 Gradle init script（`.github/gradle/ci-mirror.init.gradle`，由 workflow 複製到 `~/.gradle/init.d/`），把 Maven Central 的鏡像 `https://maven-central.storage-download.googleapis.com/maven2/` 排在所有 repositories 最前面，原有的保留作後備；`pluginManagement` 原本沒有宣告 repositories 時，腳本明確補回 `gradlePluginPortal()`（否則加入鏡像會讓預設的 Plugin Portal 失效）。該鏡像的說明頁寫明不是 Google 官方支援的產品，只用在沒有機密、產物不發行的 `android` 工作；要撤回，刪除該 init script 與 workflow 中複製它的步驟。`setup-java` 的 Gradle 快取只在工作成功時儲存，是否命中尚未觀察到。重試改為最多 2 次。  
@@ -334,6 +334,8 @@ npm run tauri build
   - 生物辨識：測試設定檔啟用（註冊）、鎖定後以指紋解鎖、冷啟動自動跳出指紋視窗皆通過；就地填入與儲存彈窗的指紋見 8.2。  
   - 2026-12-11 批次 2 的 APK（未發行）覆蓋安裝後：冷啟動自動跳出指紋視窗，使用者按指紋後 HaveLight 解鎖、清單正常顯示（logcat 有指紋觸碰紀錄），表示 CSP 下頁面樣式、腳本、Tauri IPC 與 `PwBio` 的回呼都正常。含 B1 的 APK（SHA-256 `8066c6d8…70c20c41`）上：測試設定檔 `b1test` 的建立、新增兩筆紀錄並讀回正確；複製密碼後 App 顯示「已複製」，以自製測試 App 讀取剪貼簿描述得到 `EXTRA_IS_SENSITIVE=true`、標籤 `ArgoVault`；但 Samsung 鍵盤的剪貼簿建議仍顯示明文（見第 9 節）。  
   - 全新安裝（B6）：使用者同意後先匯出既有設定檔的備份（SHA-256 與 `.sha256` 一致）、記下設定，`adb uninstall` 後重新安裝。首次啟動時主視窗一出現就帶 `FLAG_SECURE`；同時錄下的 10 秒畫面只有系統啟動畫面（App 圖示）與全黑，沒有任何一格露出 App 內容；設定頁的禁止截圖為勾選（取消勾選時旗標消失、勾回恢復）。之後匯回備份（匯入對話框的 SHA-256 與匯出時相同）、設定改回原值、以 `settings put secure autofill_service` 重設自動填入服務，使用者以主碼解鎖並重新註冊指紋。  
+- 0.5.0 的 release APK（SHA-256 `69ec7588…e142d1d393`，版本碼 5000）於 2026-12-11 覆蓋安裝在 SM-A1760：冷啟動自動跳出指紋視窗（CSP 加上 `child-src` 與 `frame-src` 後頁面與 `PwBio` 正常）；設定頁「信任的瀏覽器」列出 8.2 測試時信任的「Chrome Beta（com.android.chrome）」，按「全部清除」後顯示「目前沒有信任的瀏覽器」，關閉設定再開仍為空。沒有按指紋，也沒有再測自動填入。  
+- macOS 正式建置（2026-12-11）：以 `npm run tauri build -- --bundles dmg` 在本機建出 0.5.0 的 `.dmg`（SHA-256 `39396fd3…1849a8fd538`，只裝在本機、沒有發行），覆蓋安裝 `/Applications` 原有的 0.3.1。使用者確認解鎖頁正常顯示、解鎖正常（沒有說明用主碼或 Touch ID，也沒有回報卡頓），表示 CSP、導覽攔截與 Argon2id 的 Worker 在 macOS 正式版下可用；複製與匯出沒有測。`codesign --verify --deep` 回報 `code has no resources but signature indicates they must be present`，`.dmg` 內的 App 結果相同：只有主程式帶連結器產生的 ad-hoc 簽署，整個 App 沒有簽署，本機啟動不受影響。  
 - 實機（三星，arm64，release APK）：基本功能、設定、Enter、狀態列、轉換、匯出入、變更主碼、多選刪除、PIN、返回鍵、圖示皆 OK；`reauth` 與生物辨識 OK；自動填入版 APK 成功建置與安裝。  
 
 ### 8.2 自動填入實機結果
@@ -372,7 +374,7 @@ npm run tauri build
 - 重新載入後再觸發：再次詢問。按「信任此瀏覽器」後跳出指紋視窗；通過後不經清單直接填入並回到 Chrome。  
 - 已信任的 http 網站（`http://localhost:8765/login.html`，`adb reverse`）：沒有詢問，直接跳出指紋視窗；通過後顯示清單與未加密警告，來源列只有「請求來源：localhost」，沒有回報者。點選後填入正確。  
 - 原生測試 App：沒有詢問，直接跳出指紋視窗；按返回鍵取消後流程結束，欄位沒有被填入。  
-- 測試後留下的狀態：這支手機的 Chrome 在信任清單內（當時還沒有清除介面，0.5.0 安裝後已從設定頁清除，見 8.3）；ArgoVault 當時是未發行的批次 2、3 版本，之後升級為 0.5.0；Chrome 留有測試站、本機登入頁與 GitHub 首頁的分頁。測試 App 已解除安裝，`adb reverse` 已移除。  
+- 測試後留下的狀態：這支手機的 Chrome 在信任清單內（當時還沒有清除介面，0.5.0 安裝後已從設定頁清除，見 8.1）；ArgoVault 當時是未發行的批次 2、3 版本，之後升級為 0.5.0；Chrome 留有測試站、本機登入頁與 GitHub 首頁的分頁。測試 App 已解除安裝，`adb reverse` 已移除。  
 
 以下清單適用於目前的 `main`。  
 
@@ -397,11 +399,9 @@ npm run tauri build
 - 匯出的 `.bin` 與 `.sha256` 以 `sha256sum` 比對、以原 Python 版解密；JS 寫出的 PWV2 由 Python 解密。  
 - Android SAF 寫入是否截斷既有檔、`defaultPath` 是否生效；系統檔案對話框讓 App 進背景時為何不觸發 `pagehide` 鎖定（實測正常，原因未確認）。  
 - 禁止截圖的最近工作畫面縮圖細節；重開偶發卡頓的真正原因（目前未再重現，復發時收集 `adb logcat -v time | grep -iE "\[PW\]|pypasswords|AndroidRuntime|FATAL|ANR|chromium|tauri"`）。  
-- SM-A076B 上仍留有批次 2、3 的測試狀態（2026-12-11，手機中途離線，未清理）：測試設定檔 `b1test`（兩筆假資料，主碼已另行告知使用者）、測試 App `com.argotest.login` 與 `adb reverse tcp:8765`。要以 App 介面刪除 `b1test`，並以 `adb uninstall com.argotest.login` 移除測試 App；那支手機的 Chrome 沒有加入信任清單。  
-- macOS 正式建置（2026-12-11）：以 `npm run tauri build -- --bundles dmg` 在本機建出 0.5.0 的 `.dmg`（SHA-256 `39396fd3…1849a8fd538`，未發行），覆蓋安裝 `/Applications` 原有的 0.3.1。使用者確認解鎖頁正常顯示、解鎖正常（沒有說明用主碼或 Touch ID，也沒有回報卡頓），表示 CSP、導覽攔截與 Argon2id 的 Worker 在 macOS 正式版下可用；複製與匯出沒有測。`codesign --verify --deep` 回報 `code has no resources but signature indicates they must be present`，`.dmg` 內的 App 結果相同：只有主程式帶連結器產生的 ad-hoc 簽署，整個 App 沒有簽署，本機啟動不受影響。  
-- 0.5.0 的 release APK（SHA-256 `69ec7588…e142d1d393`，版本碼 5000）於 2026-12-11 覆蓋安裝在 SM-A1760：冷啟動自動跳出指紋視窗（CSP 加上 `child-src` 與 `frame-src` 後頁面與 `PwBio` 正常）；設定頁「信任的瀏覽器」列出 8.2 測試時信任的「Chrome Beta（com.android.chrome）」，按「全部清除」後顯示「目前沒有信任的瀏覽器」，關閉設定再開仍為空。沒有按指紋，也沒有再測自動填入。  
-- 批次 2、3 的審查修正（2026-12-11）沒有上實機：取不到 scheme 時只顯示清單（沒有 Android 8.x 裝置，也沒有找到不回報 scheme 的瀏覽器）、詢問畫面連點、`copySecret` 逾時、CSP 的 `child-src` 與 `frame-src`。macOS 的 `tauri dev` 已確認不再被攔截，但開發模式的頁面來自內建伺服器，不能代表正式版。  
-- 批次 2 未驗證：外部導覽的攔截沒有在實機觸發過（只有單元測試）；Android 上 Argon2id 的 Worker 是否在 CSP 下執行（release 版看不到主控台訊息，失敗時會悄悄退回主執行緒）；Windows 與 Linux 在 CSP 與導覽攔截下能否正常載入頁面（若 `nav.rs` 的來源判斷與實際不符，畫面會是空白；macOS 已確認，見上）。  
+- SM-A076B 上仍留有批次 2、3 的測試狀態（2026-12-11，手機中途離線，未清理）：測試設定檔 `b1test`（兩筆假資料，主碼已另行告知使用者）、測試 App `com.argotest.login` 與 `adb reverse tcp:8765`。要以 App 介面刪除 `b1test`，並以 `adb uninstall com.argotest.login` 移除測試 App；那支手機的 Chrome 沒有加入信任清單。使用者 2026-12-11 表示先不清理；這支手機仍是批次 2、3 的版本（`8066c6d8…`），沒有升級到 0.5.0。  
+- 批次 2、3 的審查修正（2026-12-11）沒有上實機：取不到 scheme 時只顯示清單（沒有 Android 8.x 裝置，也沒有找到不回報 scheme 的瀏覽器）、詢問畫面連點、`copySecret` 逾時；CSP 的 `child-src` 在 Safari 15.5 以前的 WebKit 是否讓 Worker 可用（沒有 macOS 11 裝置；新 CSP 下 Android 與 macOS 的頁面都正常，見 8.1）。macOS 的 `tauri dev` 已確認不再被攔截，但開發模式的頁面來自內建伺服器，不能代表正式版。  
+- 批次 2 未驗證：外部導覽的攔截沒有在實機觸發過（只有單元測試）；Android 上 Argon2id 的 Worker 是否在 CSP 下執行（release 版看不到主控台訊息，失敗時會悄悄退回主執行緒）；Windows 與 Linux 在 CSP 與導覽攔截下能否正常載入頁面（若 `nav.rs` 的來源判斷與實際不符，畫面會是空白；macOS 已確認，見 8.1）。  
 - 0.4.0 實機測試（2026-12-11）沒有涵蓋的項目：裝置對裝置移轉是否排除（備份已由 `bmgr` 確認被拒）；斷電情境；裝置對裝置同步。  
 - 桌面真實 App 的存檔與刪除（6.10）在三個平台的實測；三個平台的匯出備份與複製（移除 opener 與收斂權限之後）；自有金鑰簽署；Windows Hello 的次要情境（見 6.7）；裝置對裝置同步在 Windows 與 Android 對 Android 的實測（見 6.8）；macOS 改過程式碼再重建後舊註冊是否仍可用、新增指紋後註冊失效（見 6.6）。  
 - 2026-12-11 寫入層與單一實例鎖未驗證的項目：Android 目錄 fsync 是否真正落盤（實機只確認沒有 `directory fsync failed` 警告）、`.damaged` 與暫存檔清理在實機的表現、Android 上 `createTempFile` 的實際檔名形狀（release 版讀不到 App 私有目錄）、Windows 上以改名取代既有的 `.damaged`（見 6.10）；實際桌面（GNOME Wayland）上既有視窗是否被帶到前景、macOS 與 Windows 的單一實例鎖分支（Ubuntu 主機不編譯，待 CI 與實機，見 6.11）；同步分享端驗證前逾時與 0.3.7 的互通（見 6.8）。  
@@ -422,15 +422,15 @@ npm run tauri build
 
 ## 10. 開發與測試方式
 
-在對話介面的容器內工作時，`bash_tool` 網路停用，不可安裝套件；有 `node`、Python `cryptography`、Playwright（Chromium），沒有 Kotlin 編譯器與 Android 工具，原生部分只能在使用者機器驗證。在 Ubuntu 主機上可直接建置並以 adb 實機測試。  
+在對話介面的容器內工作時，`bash_tool` 網路停用，不可安裝套件；有 `node`、Python `cryptography`、Playwright（Chromium），沒有 Kotlin 編譯器與 Android 工具，原生部分只能在使用者機器驗證。Ubuntu 與 macOS 主機都可直接建置並以 adb 實機測試（2026-12-11 的實機測試由 macOS 主機以無線偵錯進行）。  
 
 - 語法檢查：抽出 `<script>` 內容存成 JS 檔，以 `node --check` 檢查。  
 - 自動化測試已納入倉庫（2026-12-11）：  
   - `npm test` 等於 `node --test "tests/*.test.cjs"`（`node --test tests/` 在 Node 24 會把目錄當成模組載入而失敗，新測試檔必須命名為 `*.test.cjs`），共 14 項：`crypto.test.cjs` 7 項、`i18n.test.cjs` 2 項、`record-id.test.cjs` 2 項、`browser-extension.test.cjs` 3 項。  
-  - 介面測試 `tests/ui/run.mjs`（`npm run test:ui`）共 28 項（0.5.0），以 `addInitScript` 注入假的 `window.__TAURI__`，其中 `vault_write` 與 `vault_delete` 照 Rust 的契約模擬。需要環境變數 `PLAYWRIGHT_CORE` 指向倉庫以外安裝的 playwright-core（1.66.0），Chrome 取 `CHROME_PATH`，預設 `/usr/bin/google-chrome`。介面語言預設跟隨 `navigator.language`（`autoLang`），CI 的 runner 是英文語系，中文斷言會等不到，所以 context 固定 `locale: "zh-TW"`（測試的假設問題，不是產品缺陷）。context 也固定 Linux 的 userAgent：產品在 userAgent 含 `Macintosh` 或 `Windows NT` 時掛上桌面生物辨識 shim，啟動時會呼叫假 IPC 沒有模擬的指令，在 macOS 主機上第一步就逾時（2026-12-11 修正）。第一個失敗就結束；整支腳本總時限 240 秒；在 GitHub Actions 上每個失敗另輸出 `::error` 註記；結尾統計行為「N 通過，M 失敗，已執行 K 項」。介面測試已在 CI 通過。2026-12-04 的 29 項流程腳本在本機已找不到，這支是重寫的。  
+  - 介面測試 `tests/ui/run.mjs`（`npm run test:ui`）共 28 項（0.5.0），以 `addInitScript` 注入假的 `window.__TAURI__`，其中 `vault_write` 與 `vault_delete` 照 Rust 的契約模擬。需要環境變數 `PLAYWRIGHT_CORE` 指向倉庫以外安裝的 playwright-core（1.66.0），Chrome 取 `CHROME_PATH`，預設 `/usr/bin/google-chrome`；macOS 主機為 `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`，playwright-core 2026-12-11 裝在 Claude Code 的 session 暫存目錄，重開機後要重裝。介面語言預設跟隨 `navigator.language`（`autoLang`），CI 的 runner 是英文語系，中文斷言會等不到，所以 context 固定 `locale: "zh-TW"`（測試的假設問題，不是產品缺陷）。context 也固定 Linux 的 userAgent：產品在 userAgent 含 `Macintosh` 或 `Windows NT` 時掛上桌面生物辨識 shim，啟動時會呼叫假 IPC 沒有模擬的指令，在 macOS 主機上第一步就逾時（2026-12-11 修正）。第一個失敗就結束；整支腳本總時限 240 秒；在 GitHub Actions 上每個失敗另輸出 `::error` 註記；結尾統計行為「N 通過，M 失敗，已執行 K 項」。介面測試已在 CI 通過。2026-12-04 的 29 項流程腳本在本機已找不到，這支是重寫的。  
   - 2026-12-11 起介面測試以 `page.route` 把頁面放在 `http://tauri.localhost/index.html`，並照 Tauri 的做法送出 `tauri.conf.json` 的 CSP（內嵌 `<script>` 加 SHA-256 雜湊、`<style>` 加 nonce）；頁面的 `securitypolicyviolation` 會記成 console error，最後一步「全程無錯誤」因此失敗。第一步確認行內 `style` 確實被擋。設定檔種子改由網址 `?seed=` 帶入（`reboot()`），不經 sessionStorage：CI 曾偶發一次「.damaged 不是舊主檔」，症狀與重新載入後種子未載入相符（未證實）。自動填入另開 context，以假的 `PwAF` 涵蓋 B1 的四種情況；沒有 `PwBio` 時頁面一律改為完整畫面，所以「就地模式恰有一筆符合」以解鎖前把 `afq` 加回 body 模擬。拿掉 `afList` 的信任條件或 http 條件、拿掉 CSP 的 `worker-src blob:`（當時還沒有 `child-src blob:`），對應的測試都會失敗（2026-12-11 已試）。審查後加的兩步（取不到 scheme、詢問畫面連點）在撤銷對應的修正時各自失敗，`BrowserTrustTest` 在拿掉網域條件時失敗（同日已試）。限制：CSP 那一步驗證的是測試照 Tauri 做法自己注入的標頭，不是 Tauri 實際送出的；假的 `PwAF.trusted()` 不看套件名稱與簽章，原生端的比對靠 `BrowserTrustTest`。  
   - Rust：在 `src-tauri` 執行 `cargo test --lib -j 2`。  
-  - Android JUnit：在 `src-tauri/gen/android` 執行 `./gradlew --no-daemon --max-workers=2 -Dorg.gradle.jvmargs=-Xmx1536m -Pkotlin.compiler.execution.strategy=in-process :app:testUniversalDebugUnitTest`；2026-12-11 實測單元測試任務不會觸發 Rust 建置。Gradle 需要 `tauri android build` 產生的三個未納入版控的檔案（`tauri.settings.gradle`、`app/tauri.build.gradle.kts`、`app/tauri.properties`）才能單獨執行。這台主機只有 7 GB 記憶體，`cargo` 與 Gradle 不可同時執行。  
+  - Android JUnit：在 `src-tauri/gen/android` 執行 `./gradlew --no-daemon --max-workers=2 -Dorg.gradle.jvmargs=-Xmx1536m -Pkotlin.compiler.execution.strategy=in-process :app:testUniversalDebugUnitTest`；2026-12-11 實測單元測試任務不會觸發 Rust 建置。Gradle 需要 `tauri android build` 產生的三個未納入版控的檔案（`tauri.settings.gradle`、`app/tauri.build.gradle.kts`、`app/tauri.properties`）才能單獨執行。Ubuntu 主機只有 7 GB 記憶體，`cargo` 與 Gradle 不可同時執行。  
 - 介面測試的做法：Playwright 以 `add_init_script` 在載入前注入假的 `window.__TAURI__`（記憶體檔案系統）、`window.PwBio`、`window.PwAF`，再以 `file://` 開啟 `index.html`，逐項操作並檢查 `pageerror`。測試用 PWV2（PBKDF2 由瀏覽器原生執行），PWV3 每次約 1.7 秒。  
 - 用 `cut -c` 截斷含中文的輸出會產生無效 UTF-8，改用 Python 截取。  
 - Ubuntu 主機沒有 Playwright 內建的 Chromium，但有 `google-chrome`：在倉庫以外的目錄 `npm install playwright-core`，`chromium.launch` 的 `executablePath` 指向 `/usr/bin/google-chrome` 即可做介面測試。  
@@ -443,10 +443,10 @@ npm run tauri build
 - 倉庫 `HaveLightII/ArgoVault`，遠端為 SSH，`main` 已推送。`src-tauri/gen/android`、`src-tauri/icons`、`app-icon.png`、兩個 lock 檔納入版控；絕不納入金鑰（`*.jks`、`*.keystore`、`keystore.properties`）、`*.apk`、`*.dmg`、`README.pdf`、`node_modules`、`src-tauri/target`、vault 資料（`*.bin`、`*.sha256`、`*.bak`、`*.tmp`），規則在根目錄 `.gitignore`；根目錄的空資料夾 `.agents`、`.aws`、`.codex` 也列入其中（來源未能確認，只知道同一台主機的另一個倉庫也有同樣三個、在同一分鐘建立的空資料夾，推測是某個工具建立的）。  
 - `src-tauri/gen/android/app/src/main/assets/argovault-af.html` 是 `syncAutofillAsset` 每次建置從 `src/index.html` 複製的產物，已列入 `.gitignore`，不納入版控。  
 - 提交前檢查：`git ls-files | grep -E '\.(bin|jks|keystore|apk|dmg|sha256)$'` 不應有輸出。  
-- 發佈：標籤為版本號本身（附註標籤，訊息 `ArgoVault <版本>`），Release 標題同訊息。推送標籤會觸發 `release.yml` 建置三個平台的桌面安裝檔（見第 7 節），它不會自動建立 Release，所以推送後隨即建立 Release，`publish` 才有地方上傳。Ubuntu 主機的 `gh` 裝在 `~/.local/bin`（2026-12-04 安裝並登入），以 `gh release create <版本> <附件…> --verify-tag --title … --notes-file …` 建立；附件沿用檔名 `app-universal-release-aligned-debugSigned.apk` 與 `ArgoVault_<版本>_amd64.deb`。  
+- 發佈：標籤為版本號本身（附註標籤，訊息 `ArgoVault <版本>`），Release 標題同訊息。推送標籤會觸發 `release.yml` 建置三個平台的桌面安裝檔（見第 7 節），它不會自動建立 Release，所以推送後隨即建立 Release，`publish` 才有地方上傳。Ubuntu 主機的 `gh` 裝在 `~/.local/bin`（2026-12-04 安裝並登入），macOS 主機的 `gh` 也已登入（0.4.0 與 0.5.0 由它發行），以 `gh release create <版本> <附件…> --verify-tag --title … --notes-file …` 建立；附件沿用檔名 `app-universal-release-aligned-debugSigned.apk` 與 `ArgoVault_<版本>_amd64.deb`。  
 - 發佈前改版本號：`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`package.json` 與兩個 lock 檔，改完執行 `node scripts/check-versions.mjs <版本>` 確認一致。Android 版本碼由 Tauri 依版本號產生（0.2.0 為 2000，0.3.7 為 3007）。同步 README 開頭的下載說明，並新增兩個語系的 `fastlane/metadata/android/<語系>/changelogs/<版本碼>.txt`。  
 - 發佈 APK 前以 `apksigner verify --print-certs` 確認簽署憑證與前一版相同（憑證摘要 `1e08a903…187b5953`），才能覆蓋升級。Release 正文寫入「版本碼 <數字>」與附件的 SHA-256；發佈後下載附件核對雜湊。  
-- `README.pdf` 不納入版控（已列入 `.gitignore`，歷史版本佔 pack 的比例大）：發佈時以 `mdtopdf README.md` 重新產生（`~/.local/bin/mdtopdf`，pandoc 加 xelatex），附在 GitHub Release。README 開頭的 shields.io 徽章是 SVG，需要 `rsvg-convert`（套件 `librsvg2-bin`，Ubuntu 主機已安裝；macOS 主機是否已有未確認），否則 LaTeX 以 `Package svg Error` 失敗。  
+- `README.pdf` 不納入版控（已列入 `.gitignore`，歷史版本佔 pack 的比例大）：發佈時以 `mdtopdf README.md` 重新產生（`~/.local/bin/mdtopdf`，pandoc 加 xelatex），附在 GitHub Release。README 開頭的 shields.io 徽章是 SVG，需要 `rsvg-convert`（套件 `librsvg2-bin`，Ubuntu 主機已安裝；macOS 主機是否已有未確認），否則 LaTeX 以 `Package svg Error` 失敗。0.4.0 與 0.5.0 依「只附 APK」的決定沒有附 `README.pdf`。  
 - `sudo` 須在一般終端機執行：Claude Code 的 `!` 沒有終端機，會以 `A terminal is required to authenticate` 失敗。  
 
 ### F-Droid 送審與更新
@@ -471,7 +471,7 @@ F-Droid 原則上要求至少三個月持續公開開發，已有使用者或作
 
 ## 12. 交接時附上的檔案與快照指令
 
-必附：`HANDOFF.md`、`src/index.html`（單一前端來源）。做 Android 或 Tauri 相關工作時加附 6.1 表內的檔案，以及 `tauri.conf.json`、`capabilities/default.json`、`Cargo.toml`、`build.rs`、`Info.plist`、`lib.rs`、`sync.rs`、`vault.rs`、`instance.rs`、`main.rs`、`src/browser/`、`macos/bio.swift`、`package.json`；做桌面瀏覽器儲存時加附 `browser-extension/`；改文件時加附 `README.md`。不要附 `target/`、`node_modules/`、建置輸出、圖示、lock 檔、`.git`。  
+必附：`HANDOFF.md`、`src/index.html`（單一前端來源）。做 Android 或 Tauri 相關工作時加附 6.1 表內的檔案，以及 `tauri.conf.json`、`capabilities/default.json`、`Cargo.toml`、`build.rs`、`Info.plist`、`lib.rs`、`nav.rs`、`sync.rs`、`vault.rs`、`instance.rs`、`main.rs`、`src/browser/`、`macos/bio.swift`、`package.json`；改介面或自動填入時加附 `tests/`；做桌面瀏覽器儲存時加附 `browser-extension/`；改文件時加附 `README.md`。不要附 `target/`、`node_modules/`、建置輸出、圖示、lock 檔、`.git`。  
 
 完整快照（工作目錄的現況，含未提交修改）：  
 
@@ -479,7 +479,7 @@ F-Droid 原則上要求至少三個月持續公開開發，已有使用者或作
 cd ~/gits/ArgoVault
 a=src-tauri/gen/android/app
 k=$a/src/main/java/com/havelight/pypasswords
-tar -czf ~/ArgoVault_snapshot_$(date +%Y%m%d).tar.gz HANDOFF.md README.md package.json src/index.html browser-extension/ src-tauri/src/browser/ src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/build.rs src-tauri/Info.plist src-tauri/capabilities/default.json src-tauri/src/lib.rs src-tauri/src/sync.rs src-tauri/src/vault.rs src-tauri/src/instance.rs src-tauri/src/main.rs src-tauri/macos/bio.swift $a/build.gradle.kts $a/proguard-rules.pro $a/src/main/AndroidManifest.xml $a/src/main/res/xml/autofill_service.xml $a/src/main/res/xml/data_extraction_rules.xml $a/src/main/res/values/strings.xml $k/MainActivity.kt $k/PwBio.kt $k/ArgoAutofillService.kt $k/WebsiteSave.kt $k/AutofillSaveActivity.kt $k/VaultFiles.kt $k/AutofillAuthActivity.kt $a/src/main/res/values/themes.xml $a/src/main/res/layout/autofill_item.xml $a/src/test/java/com/havelight/pypasswords/VaultFilesTest.kt
+tar -czf ~/ArgoVault_snapshot_$(date +%Y%m%d).tar.gz HANDOFF.md README.md package.json src/index.html browser-extension/ src-tauri/src/browser/ src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/build.rs src-tauri/Info.plist src-tauri/capabilities/default.json src-tauri/src/lib.rs src-tauri/src/nav.rs src-tauri/src/sync.rs src-tauri/src/vault.rs src-tauri/src/instance.rs src-tauri/src/main.rs src-tauri/macos/bio.swift $a/build.gradle.kts $a/proguard-rules.pro $a/src/main/AndroidManifest.xml $a/src/main/res/xml/autofill_service.xml $a/src/main/res/xml/data_extraction_rules.xml $a/src/main/res/values/strings.xml $k/MainActivity.kt $k/PwBio.kt $k/ArgoAutofillService.kt $k/WebsiteSave.kt $k/AutofillSaveActivity.kt $k/VaultFiles.kt $k/AutofillAuthActivity.kt $a/src/main/res/values/themes.xml $a/src/main/res/layout/autofill_item.xml $a/src/test/java/com/havelight/pypasswords/VaultFilesTest.kt $a/src/test/java/com/havelight/pypasswords/BrowserTrustTest.kt tests/
 tar -tzf ~/ArgoVault_snapshot_$(date +%Y%m%d).tar.gz
 ```
 
