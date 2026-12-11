@@ -1,6 +1,6 @@
 # ArgoVault 交接文件
 
-更新於 2026-12-11。最新發行版為 0.4.0（Android 版本碼 4000，只附 APK）；桌面安裝檔停在 0.3.6。各版內容見第 13 節。原名 PyPasswords（2026-11-11 改名）。本文件不內嵌程式碼，程式以快照檔（第 12 節）一併提供。
+更新於 2026-12-11。最新發行版為 0.4.0（Android 版本碼 4000，只附 APK）；桌面安裝檔停在 0.3.6。各版內容見第 13 節。`main` 另有批次 2（B2、B3、B5）與批次 3（B1）的變更，尚未發行；實機測試做到一半，由使用者接手（見 8.3 的「批次 2、3 的實機測試」）。原名 PyPasswords（2026-11-11 改名）。本文件不內嵌程式碼，程式以快照檔（第 12 節）一併提供。
 
 ## 1. 專案與目前狀態
 
@@ -30,6 +30,8 @@
 | Android 自動填入的帳號欄辨識（0.3.6、0.3.7，見 6.5） | SM-A1760 的 Chrome 已核對 8.2 第 14 項的建議副標與欄位數，使用者另以原本填不到帳號的登入畫面實測通過 |
 | Android 在來源畫面儲存密碼（0.3.5，`42ef200`，見 6.5、8.2） | SM-A1760（Android 17）獨立測試套件已用主碼完成新增、更新、連結與取消。從系統儲存提示到實際指紋通過及寫入的完整流程仍待實機驗證。 |
 | 桌面 Chrome／Edge 儲存網站密碼（擴充功能，見 6.9） | macOS Chrome 與 Edge 實測 OK；Windows 僅在 Wine 驗證原生通訊，實機待驗證 |
+| 主 WebView 的 CSP 與導覽攔截、複製密碼標記為敏感（批次 2，見 6.12） | `main`，尚未發行。介面測試在相同的 CSP 下通過；SM-A076B 冷啟動指紋解鎖正常、複製的剪貼簿帶敏感旗標（Samsung 鍵盤的剪貼簿建議仍顯示明文）；外部導覽的攔截沒有在實機觸發過；桌面三個平台未實測 |
+| 自動填入的瀏覽器信任（B1，見 6.5） | `main`，尚未發行。介面測試以假的 `PwAF` 涵蓋詢問、信任、只顯示清單與 http 警告；實機只裝上 APK 並建好測試設定檔，流程未測 |
 | Linux `.deb`（見第 7 節） | 只確認程式可啟動並建立資料目錄，未做介面實測；沒有生物辨識、自動填入與瀏覽器擴充功能 |
 
 ## 2. 使用者偏好（需遵守）
@@ -100,6 +102,7 @@
 - 查看密碼預設遮罩，自動隱藏並倒數；編輯期間只保留不可匯出的 `CryptoKey`，儲存時重新解密最新資料後合併，編輯表單閒置 120 秒取消。  
 - `pagehide` 立即鎖定；進背景立即清除已顯示密碼與編輯表單，超過設定時間整體鎖定。  
 - App 將密文寫入暫存檔並讀回比對，保留可用的 `.bin.bak` 後才替換主檔；暫存檔與備份副本都先 fsync。Android 主畫面的 `VaultWrite` 和儲存彈窗共用 `VaultFiles.change`，桌面走 `vault_write`、`vault_delete`（見 6.10）；兩邊寫入前都會檢查剛才開啟的密文版本（見 6.5）。主檔與備份都不可用時，舊主檔改名為 `.bin.damaged` 保留（見 6.10）。
+- 主 WebView 設有 CSP 並只允許導覽到 App 自己的頁面（見 6.12）；Android 上複製密碼時，剪貼簿標記為敏感內容（`PwBio.copySecret`）。
 
 ## 5. `index.html` 結構與不可破壞的約定
 
@@ -172,6 +175,7 @@ JS `window.__pwBack()` 回傳 `true` 表示已處理；`MainActivity` 以 `OnBac
 - 比對（`afMatch`）：請求網域去掉 `www.` 後等於紀錄網址的主機，或為其子網域；`evil-example.com` 不符合 `example.com`。無網域時依下方的 App 套件名稱、簽章與舊資料相容規則比對。沒有符合項目時須按「顯示所有紀錄」手動選，並顯示警告。不使用公共尾碼清單，網址不要填 `co.uk` 這類。
 - 建議按鈕不可用 `android.R.layout.simple_list_item_1`：文字色來自深色主題而下拉底色為白，呈現空白方塊（實機截圖證實）；現用自訂版面 `autofill_item`，副標依系統語言（`zh` 或英文）。  
 - 切到背景或閒置 90 秒即取消；每次填入都要解鎖；不寫入 vault。  
+- 瀏覽器信任（B1，2026-12-11，尚未發行）：網站請求的網域是發出請求的 App 自己回報的，任何 App 都能宣稱自己是某個網站，所以網站請求要先確認回報者。`ArgoAutofillService` 一律以 `appInfo` 取回報者的簽章與名稱放進 `cert`、`label`（`SaveInfo` 仍只在 App 請求時帶 `cert`）；每個 extra 都設定，因為 `PendingIntent` 可變，fill-in 只能補原本沒有的 extra。回報者不在信任清單時，解鎖前先顯示「確認瀏覽器」畫面（`#afAsk`，就地模式下是浮動卡片）：「信任此瀏覽器」立即記下並繼續驗證；「這次不信任」照常解鎖，但解鎖後一律顯示清單，來源列加上「回報者：<名稱>（<套件>）」；「取消」結束流程。每次未信任的請求都會再問。取不到簽章時不顯示信任按鈕。`http` 網站不論是否信任都只顯示清單，並加上未加密警告。App 請求（沒有網域）不詢問。信任清單在原生端 `BrowserTrust`：SharedPreferences `af_trusted_browsers`，鍵為套件名稱、值為簽章 SHA-256，簽章不同即不信任；備份與裝置移轉都排除，不隨同步或匯出移轉。`PwAF` 新增 `trusted()` 與 `trust()`。目前沒有撤銷信任的介面（見第 9 節）。  
 - 使用者端設定：系統設定選 ArgoVault 為自動填入服務（設定頁有捷徑）；Chrome 設定的「自動填入服務」選「使用其他服務自動填入」（Android Developers Blog, 2024）。  
 - 已知限制：只有帳號欄的頁面不回應，先填帳號、下一頁才填密碼的登入只能在密碼頁填入密碼；瀏覽器只測過 Chrome；網域取決於瀏覽器是否提供；`afUser` 是暫時做法（紀錄沒有專屬登入帳號欄位），不合用時可改為新增獨立欄位。  
 
@@ -252,6 +256,13 @@ App「設定 → 連接 Chrome／Edge」會從內嵌資源建立可載入的擴�
 - 取鎖出錯（不是「已有實例」）時 App 照常啟動但沒有鎖，並在 stderr 印一行。綁定本機埠或寫入 `session.json` 失敗時：刪除殘留的 `session.json`、在 stderr 印一行、鎖保留到程序結束；此時第二個實例仍會退出，但無法喚起既有視窗。  
 - 驗證結果與未驗證項目見 8.1 與 8.3。  
 
+### 6.12 主 WebView 的 CSP 與導覽攔截（批次 2，2026-12-11，尚未發行）
+
+- CSP（B2）：`tauri.conf.json` 的 `app.security.csp` 為 `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; worker-src blob:; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'`。Tauri 以回應標頭送出，建置時為每個內嵌 `<script>` 加 SHA-256 雜湊、為 `<style>` 加 nonce；`style="…"` 屬性會被擋，所以 `src/index.html` 原有的 15 處行內樣式都改成 CSS 規則，往後不可再寫 `style=` 屬性（以 JavaScript 設定 `element.style` 不受影響）。`worker-src blob:` 給 Argon2id 的 Blob Worker；被擋時程式會悄悄退回主執行緒，介面測試會因 CSP 違規而失敗。Tauri 不會自動把 IPC 加進 `connect-src`，所以明確列出。Android 自動填入與儲存彈窗載入的是 `argovault-af.html`（由自己的 WebView 提供，沒有 CSP），不受影響。  
+- 導覽攔截（B5）：`src-tauri/src/nav.rs` 以 `tauri::plugin::Builder::on_navigation` 只允許 App 自己的頁面：Windows 與 Android 為 `http://tauri.localhost`，Linux 與 macOS 為 `tauri://localhost`（本專案沒有設定 `useHttpsScheme`），不得帶埠號；其他一律拒絕，除錯建置在 stderr 記下被擋的網址。Android 的 `PwBio` 以 `addJavascriptInterface` 掛在主 WebView，任何載入的頁面都能呼叫它，這是攔截的理由。Windows 只攔主框架，頁框靠 CSP 的 `default-src 'none'` 擋下。單元測試 `nav::tests::onlyAppPagesAreAllowed`。  
+- `PwBio.reply` 改用 `JSONObject.quote` 把 id、結果碼與資料帶進 JavaScript，不再直接拼接字串。  
+- 複製密碼（B3）：`PwBio.copySecret` 在主執行緒以 `ClipDescription.EXTRA_IS_SENSITIVE` 標記後寫入剪貼簿，最多等 2 秒回報結果；前端 `copy(text, secret)` 在 Android 且 `secret` 為真時改用它，用於詳細頁的密碼、編輯頁的密碼與產生的密碼，帳號名稱照舊。App 仍不自動清除剪貼簿。  
+
 ## 7. 建置與安裝
 
 環境（Ubuntu 主機；macOS 主機的簽署工具檔名不同，見第 2 節）：`ANDROID_HOME=$HOME/Android/Sdk`，NDK `27.2.12479018`（以 `NDK_HOME` 提供，Gradle 沒有釘 `ndkVersion`；兩台主機已統一），JDK 17（`JAVA_HOME`），Rust 1.97.1（根目錄 `rust-toolchain.toml`，Ubuntu 主機已於 2026-12-11 以 rustup 安裝），Gradle wrapper 9.6.1，Rust 目標 `aarch64-linux-android`，簽署工具 `~/bin/uber-apk-signer-1.3.0.jar`（內含 zipalign 與 debug 金鑰）。`~/Android/Sdk` 與簽署工具在 2026-12-10 曾遺失，已從 HDD 舊系統分割區（`sdb7`）複製回來。Tauri 外掛只剩 `fs`、`dialog`、`clipboard-manager`（`tauri-plugin-opener` 已移除），權限在 `capabilities/default.json`（共 9 項：`clipboard-manager:allow-write-text`、`core:default`、`dialog:allow-save`、`fs:allow-appdata-meta-recursive`、`fs:allow-appdata-read-recursive`、`fs:allow-appdata-write-recursive`、`fs:allow-read-file`、`fs:allow-write-file`、`fs:default`），`app.withGlobalTauri` 為 `true`。`package.json` 不再有 `dependencies`（前端使用 `window.__TAURI__`），`src/assets/` 已刪除。發佈前執行 `node scripts/check-versions.mjs [期望版本]`，核對 `tauri.conf.json`、`Cargo.toml`、`package.json` 與兩個 lock 檔的版本一致。  
@@ -274,7 +285,7 @@ adb install --no-incremental -r src-tauri/gen/android/app/build/outputs/apk/univ
 - macOS：`npm run tauri build -- --bundles app` 產生 `src-tauri/target/release/bundle/macos/ArgoVault.app`（ad-hoc 簽署，已驗證可建置與啟動；最低系統版本 11.0）；`.dmg`（`--bundles app,dmg`）可建置，若出現 `error running bundle_dmg.sh`，先以 `hdiutil info` 檢查並卸載殘留的 `rw.*.dmg` 暫存映像；視窗寬度低於 820 會顯示手機版面；禁止截圖與返回鍵只在 Android 有效。  
 - Linux `.deb`（Ubuntu 主機）：`npm run tauri build -- --bundles deb` 產生 `src-tauri/target/release/bundle/deb/ArgoVault_<版本>_amd64.deb`（相依 `libwebkit2gtk-4.1-0`、`libgtk-3-0`）；沒有生物辨識與自動填入（`lib.rs` 的生物辨識只編譯於 macOS 與 Windows）。  
 - 0.3.6 的桌面安裝檔由 GitHub Actions 建置：分支 `build/desktop-0.3.6-release` 的 `.github/workflows/desktop-0.3.6.yml`（未併入 `main`）在該分支被推送時，從 `0.3.6` 標籤建置 Windows x64（`nsis,msi`）、Linux amd64（`deb`）與 macOS arm64（`app,dmg`，ad-hoc 簽署），核對版本與架構後附加到 Release。  
-- CI 與發行 workflow（2026-12-11 新增）：`ci.yml` 已在 GitHub 上執行，第六次執行（提交 `606ed61`）的六個工作全部通過；`release.yml` 尚未執行，要到下次發行才會實跑。經過：首次執行（`33cdc64`）`ui` 失敗（原因與修正見第 10 節），`android` 在 `tauri android build` 步驟失敗，當時無日誌可查。第四次（`c70485a`）`android` 失敗，註記顯示 Gradle 下載相依套件時 Maven Central 回應 429（Too Many Requests），首次失敗的時間點與此相符，但沒有日誌可以證實。第五次（`451d900`，加上 `setup-java` 的 Gradle 快取與 3 次重試）三次嘗試都失敗，同一個步驟；限流持續的時間顯然比重試間隔長。Maven Central 會對 GitHub runner 限流，重試無效，要靠快取或鏡像。第六次起 `android` 工作使用只在 CI 生效的 Gradle init script（`.github/gradle/ci-mirror.init.gradle`，由 workflow 複製到 `~/.gradle/init.d/`），把 Maven Central 的鏡像 `https://maven-central.storage-download.googleapis.com/maven2/` 排在所有 repositories 最前面，原有的保留作後備；`pluginManagement` 原本沒有宣告 repositories 時，腳本明確補回 `gradlePluginPortal()`（否則加入鏡像會讓預設的 Plugin Portal 失效）。該鏡像的說明頁寫明不是 Google 官方支援的產品，只用在沒有機密、產物不發行的 `android` 工作；要撤回，刪除該 init script 與 workflow 中複製它的步驟。`setup-java` 的 Gradle 快取只在工作成功時儲存，是否命中尚未觀察到。重試改為最多 2 次。  
+- CI 與發行 workflow（2026-12-11 新增）：`ci.yml` 已在 GitHub 上執行，第六次執行（提交 `606ed61`）的六個工作全部通過；`release.yml` 於 2026-12-11 以 0.4.0 首次實跑（run 48735775508），三個平台的建置與 `publish` 全部通過；依使用者決定，發行後刪除四個桌面安裝檔，Release 只留 APK。經過：首次執行（`33cdc64`）`ui` 失敗（原因與修正見第 10 節），`android` 在 `tauri android build` 步驟失敗，當時無日誌可查。第四次（`c70485a`）`android` 失敗，註記顯示 Gradle 下載相依套件時 Maven Central 回應 429（Too Many Requests），首次失敗的時間點與此相符，但沒有日誌可以證實。第五次（`451d900`，加上 `setup-java` 的 Gradle 快取與 3 次重試）三次嘗試都失敗，同一個步驟；限流持續的時間顯然比重試間隔長。Maven Central 會對 GitHub runner 限流，重試無效，要靠快取或鏡像。第六次起 `android` 工作使用只在 CI 生效的 Gradle init script（`.github/gradle/ci-mirror.init.gradle`，由 workflow 複製到 `~/.gradle/init.d/`），把 Maven Central 的鏡像 `https://maven-central.storage-download.googleapis.com/maven2/` 排在所有 repositories 最前面，原有的保留作後備；`pluginManagement` 原本沒有宣告 repositories 時，腳本明確補回 `gradlePluginPortal()`（否則加入鏡像會讓預設的 Plugin Portal 失效）。該鏡像的說明頁寫明不是 Google 官方支援的產品，只用在沒有機密、產物不發行的 `android` 工作；要撤回，刪除該 init script 與 workflow 中複製它的步驟。`setup-java` 的 Gradle 快取只在工作成功時儲存，是否命中尚未觀察到。重試改為最多 2 次。  
   - `.github/workflows/ci.yml`：push 與 pull_request 到 `main` 時執行四個工作。`node`（版本核對與 `npm test`）、`rust`（`cargo test --lib --locked`，在 ubuntu-24.04、windows-2025、macos-15 三個平台的矩陣上執行，使 Windows 專屬分支也有測試跑到）、`android`（先執行完整的 `tauri android build --debug` 產生 Gradle 檔，再跑 `testUniversalDebugUnitTest`）、`ui`（介面測試）。`android` 工作把建置與 JUnit 的輸出寫到 `$RUNNER_TEMP` 的日誌檔，失敗時先截短各行（避免超長行擠掉關鍵段落）、保留 `What went wrong` 段落，再把結尾組成錯誤註記。可不登入以 `curl` 查 `https://api.github.com/repos/<倉庫>/check-runs/<job id>/annotations`。  
   - `.github/workflows/release.yml`：取代每版另開分支的做法。推送版本號標籤（沒有 `v` 前綴）時觸發，先以 `check-versions` 比對標籤與檔案版本，建置三個平台的桌面安裝檔，`publish` 工作把安裝檔上傳到已存在的 Release 並核對 SHA-256。它不會自動建立 Release，所以推送標籤後要隨即以 `gh release create` 建立；`publish` 若因 Release 尚未建立而失敗，建立後重跑失敗的工作即可。  
 - 編譯警告（`setValue` 棄用、AGP 的 `android.newDsl` 等）皆可忽略。  
@@ -307,7 +318,7 @@ npm run tauri build
 
 - 互通：Python 產生的 PWV1、PWV2、PWV3 可由 JS 解密，JS 寫出的 PWV1、PWV3 可由 Python 解密；Argon2id 與 `hashlib.blake2b` 輸出一致；Node 中 Argon2id 約 1.6 秒。  
 - 前端流程以 Playwright 或 headless Chrome 加假橋接測試（做法見第 10 節；當時的腳本未納入倉庫，現有的 `tests/ui/run.mjs` 是 2026-12-11 另外重寫的，涵蓋範圍不同）：`reauth` 設定、生物辨識流程（啟用、解鎖、主碼變更後更新、註冊過期清除、刪除設定檔清除、無橋接時按鈕隱藏）、自動填入模式（網域與子網域比對、假網域不符、手動顯示全部與警告、無來源、`afUser`、錯誤主碼、取消）、Android 生物辨識預設與就地自動填入（29 項）、儲存對話框的生物辨識（59 項）、清單副標（完整畫面與就地卡片各 9 項）皆通過。  
-- 自動化測試：`node --test tests/browser-extension.test.cjs`（擴充功能的來源比對與單次領取，2026-12-11 重跑 3 項通過）。2026-12-11 在 Ubuntu 主機的測試數量：`cargo test --lib` 35 項（含 `instance` 模組單元測試與 `sync::tests::slowPeers`）、Android JUnit `VaultFilesTest` 13 項、`npm test` 14 項、介面測試 19 項。同日在 macOS 主機：`cargo test --lib` 34 項（少的是只在 Linux 執行的 `failedFinalRenameRestoresDamagedMain`），其餘數量相同。  
+- 自動化測試：`node --test tests/browser-extension.test.cjs`（擴充功能的來源比對與單次領取，2026-12-11 重跑 3 項通過）。2026-12-11 在 Ubuntu 主機的測試數量：`cargo test --lib` 35 項（含 `instance` 模組單元測試與 `sync::tests::slowPeers`）、Android JUnit `VaultFilesTest` 13 項、`npm test` 14 項、介面測試 19 項。同日在 macOS 主機：`cargo test --lib` 34 項（少的是只在 Linux 執行的 `failedFinalRenameRestoresDamagedMain`），其餘數量相同。批次 2、3 之後（macOS 主機）：`cargo test --lib` 35 項（加上 `nav`）、`npm test` 14 項、介面測試 25 項、Android JUnit 13 項。  
 - 2026-12-11 單一實例鎖（Ubuntu 主機，見 6.11）：以 Xvfb 虛擬顯示加隔離的 `XDG_DATA_HOME` 啟動除錯組態的執行檔，第二個實例約 45 毫秒後以結束碼 0 結束，第一個仍在執行、視窗數維持 1；第一個結束後可以重新取得鎖。  
 - Worker 實測：總時間不變（約 1.7 秒），但運算期間畫面不再凍結（最大影格間隔由 1670 ms 降至 約 18 ms），故採用。  
 - 2026-12-11 實機（SM-A1760，Android 17，經 adb）：使用者同意後以 `adb install --no-incremental -r` 把 0.4.0（版本碼 4000）覆蓋安裝在 0.3.7 上，成功；既有設定檔數量安裝前後都是 1，沒有動過它。  
@@ -320,6 +331,7 @@ npm run tauri build
   - 存檔流程 7 個步驟（建立 PWV3 測試設定檔、新增兩筆、編輯並重新開啟、刪除一筆、鎖定後以主碼解鎖、`am force-stop` 重啟後解鎖、從介面刪除測試設定檔）全部通過，清單回到原本的 1 個。整段期間 `adb logcat -s ArgoVault` 沒有 `directory fsync failed`。  
   - 自動填入：Chrome（本機登入頁）與原生測試 App 的填入；儲存彈窗的網頁新增、網頁更新（先詢問）與原生 App 新增（建立 App 連結），寫入後主程式重新開啟皆看得到且密碼正確。細節見 8.2。  
   - 生物辨識：測試設定檔啟用（註冊）、鎖定後以指紋解鎖、冷啟動自動跳出指紋視窗皆通過；就地填入與儲存彈窗的指紋見 8.2。  
+  - 2026-12-11 批次 2 的 APK（未發行）覆蓋安裝後：冷啟動自動跳出指紋視窗，使用者按指紋後 HaveLight 解鎖、清單正常顯示（logcat 有指紋觸碰紀錄），表示 CSP 下頁面樣式、腳本、Tauri IPC 與 `PwBio` 的回呼都正常。含 B1 的 APK（SHA-256 `8066c6d8…70c20c41`）上：測試設定檔 `b1test` 的建立、新增兩筆紀錄並讀回正確；複製密碼後 App 顯示「已複製」，以自製測試 App 讀取剪貼簿描述得到 `EXTRA_IS_SENSITIVE=true`、標籤 `ArgoVault`；但 Samsung 鍵盤的剪貼簿建議仍顯示明文（見第 9 節）。  
   - 全新安裝（B6）：使用者同意後先匯出既有設定檔的備份（SHA-256 與 `.sha256` 一致）、記下設定，`adb uninstall` 後重新安裝。首次啟動時主視窗一出現就帶 `FLAG_SECURE`；同時錄下的 10 秒畫面只有系統啟動畫面（App 圖示）與全黑，沒有任何一格露出 App 內容；設定頁的禁止截圖為勾選（取消勾選時旗標消失、勾回恢復）。之後匯回備份（匯入對話框的 SHA-256 與匯出時相同）、設定改回原值、以 `settings put secure autofill_service` 重設自動填入服務，使用者以主碼解鎖並重新註冊指紋。  
 - 實機（三星，arm64，release APK）：基本功能、設定、Enter、狀態列、轉換、匯出入、變更主碼、多選刪除、PIN、返回鍵、圖示皆 OK；`reauth` 與生物辨識 OK；自動填入版 APK 成功建置與安裝。  
 
@@ -376,6 +388,13 @@ npm run tauri build
 - 匯出的 `.bin` 與 `.sha256` 以 `sha256sum` 比對、以原 Python 版解密；JS 寫出的 PWV2 由 Python 解密。  
 - Android SAF 寫入是否截斷既有檔、`defaultPath` 是否生效；系統檔案對話框讓 App 進背景時為何不觸發 `pagehide` 鎖定（實測正常，原因未確認）。  
 - 禁止截圖的最近工作畫面縮圖細節；重開偶發卡頓的真正原因（目前未再重現，復發時收集 `adb logcat -v time | grep -iE "\[PW\]|pypasswords|AndroidRuntime|FATAL|ANR|chromium|tauri"`）。  
+- 批次 2、3 的實機測試（2026-12-11 做到一半，使用者接手）。手機 SM-A076B 上已裝含 B1 的 APK（見 8.1），測試設定檔 `b1test`（主碼另行告知使用者）有兩筆紀錄：`gh-user`（`https://github.com`）與 `local-user`（`http://localhost:8765`）；生物辨識註冊時使用者回報已按指紋，結果沒有讀回（手機隨後離線）。Chrome 尚未加入信任清單。待測：  
+  1. Chrome 開 `https://github.com/login`，點欄位選 ArgoVault：應出現「確認瀏覽器」畫面，內容為「Chrome（com.android.chrome）要求填入 github.com 的登入資料」。按「這次不信任」、按指紋：應顯示清單（恰有一筆符合也不直接填入），來源列有「回報者」。點選後填入。  
+  2. 再點一次：應再次詢問。按「信任此瀏覽器」、按指紋：應不經清單直接填入。  
+  3. 開 `http://localhost:8765/login.html`（需要 `adb reverse tcp:8765 tcp:8765` 與本機的登入頁伺服器）：應不再詢問；按指紋後只顯示清單，並有 http 警告，沒有回報者列。  
+  4. 原生測試 App：應不詢問，直接跳出指紋視窗。  
+  5. 測完以 App 介面刪除 `b1test`。目前沒有撤銷信任的介面，Chrome 會留在信任清單裡。  
+- 批次 2 未驗證：外部導覽的攔截沒有在實機觸發過（只有單元測試）；Android 上 Argon2id 的 Worker 是否在 CSP 下執行（release 版看不到主控台訊息，失敗時會悄悄退回主執行緒）；桌面三個平台在 CSP 與導覽攔截下能否正常載入頁面（若 `nav.rs` 的來源判斷與實際不符，畫面會是空白）。  
 - 0.4.0 實機測試（2026-12-11）沒有涵蓋的項目：裝置對裝置移轉是否排除（備份已由 `bmgr` 確認被拒）；斷電情境；裝置對裝置同步。  
 - 桌面真實 App 的存檔與刪除（6.10）在三個平台的實測；三個平台的匯出備份與複製（移除 opener 與收斂權限之後）；自有金鑰簽署；Windows Hello 的次要情境（見 6.7）；裝置對裝置同步在 Windows 與 Android 對 Android 的實測（見 6.8）；macOS 改過程式碼再重建後舊註冊是否仍可用、新增指紋後註冊失效（見 6.6）。  
 - 2026-12-11 寫入層與單一實例鎖未驗證的項目：Android 目錄 fsync 是否真正落盤（實機只確認沒有 `directory fsync failed` 警告）、`.damaged` 與暫存檔清理在實機的表現、Android 上 `createTempFile` 的實際檔名形狀（release 版讀不到 App 私有目錄）、Windows 上以改名取代既有的 `.damaged`（見 6.10）；實際桌面（GNOME Wayland）上既有視窗是否被帶到前景、macOS 與 Windows 的單一實例鎖分支（Ubuntu 主機不編譯，待 CI 與實機，見 6.11）；同步分享端驗證前逾時與 0.3.7 的互通（見 6.8）。  
@@ -390,6 +409,8 @@ npm run tauri build
 - Android 備份已決定關閉並已實作（2026-12-11，避免 vault 與生物辨識密文被備份）：`<application>` 設 `allowBackup="false"`、`fullBackupContent="false"`、`dataExtractionRules="@xml/data_extraction_rules"`，`res/xml/data_extraction_rules.xml` 的雲端備份與裝置對裝置移轉兩段都排除全部 9 個 domain。2026-12-11 已確認 release 合併 manifest 含這三個屬性；2026-12-11 已在 SM-A1760 實機確認系統備份被拒（`bmgr backupnow` 回應 `Backup is not allowed`，見 8.1）；裝置對裝置移轉是否排除尚未測。Android 16 QPR2 的 `<cross-platform-transfer>` 沒有加。  
 - 提醒訊息改為需確認的對話框：建議但未決定。  
 - 桌面寫入鎖只在單一程序內有效；單一實例鎖已涵蓋三個桌面平台（見 6.11），僅在取鎖出錯而不帶鎖啟動時，兩個視窗同時存同一個設定檔的競態仍在。主檔存在但不可用、`.bak` 也不可用時，同名新建會先把舊主檔改名為 `.bin.damaged` 保留（見 6.10）；App 沒有還原它的介面。  
+- Samsung 鍵盤（SM-A076B，2026-12-11）的剪貼簿建議不理會 `EXTRA_IS_SENSITIVE`，複製的密碼仍以明文顯示在鍵盤上方；旗標本身已確認設上（見 8.1）。Android 文件只保證旗標影響 Android 13 以上的系統複製預覽。  
+- 自動填入的瀏覽器信任沒有撤銷介面：誤按信任後，只能清除 App 資料或解除安裝該瀏覽器（重裝後簽章相同仍會被信任）。建議下一版在設定頁加「清除信任的瀏覽器」。  
 - 自動填入後續：視實測決定資料集層級或回應層級驗證、是否新增專屬登入帳號欄位、是否支援多步驟登入與其他瀏覽器。  
 
 ## 10. 開發與測試方式
@@ -399,7 +420,8 @@ npm run tauri build
 - 語法檢查：抽出 `<script>` 內容存成 JS 檔，以 `node --check` 檢查。  
 - 自動化測試已納入倉庫（2026-12-11）：  
   - `npm test` 等於 `node --test "tests/*.test.cjs"`（`node --test tests/` 在 Node 24 會把目錄當成模組載入而失敗，新測試檔必須命名為 `*.test.cjs`），共 14 項：`crypto.test.cjs` 7 項、`i18n.test.cjs` 2 項、`record-id.test.cjs` 2 項、`browser-extension.test.cjs` 3 項。  
-  - 介面測試 `tests/ui/run.mjs`（`npm run test:ui`）共 18 項，以 `addInitScript` 注入假的 `window.__TAURI__`，其中 `vault_write` 與 `vault_delete` 照 Rust 的契約模擬。需要環境變數 `PLAYWRIGHT_CORE` 指向倉庫以外安裝的 playwright-core（1.66.0），Chrome 取 `CHROME_PATH`，預設 `/usr/bin/google-chrome`。介面語言預設跟隨 `navigator.language`（`autoLang`），CI 的 runner 是英文語系，中文斷言會等不到，所以 context 固定 `locale: "zh-TW"`（測試的假設問題，不是產品缺陷）。context 也固定 Linux 的 userAgent：產品在 userAgent 含 `Macintosh` 或 `Windows NT` 時掛上桌面生物辨識 shim，啟動時會呼叫假 IPC 沒有模擬的指令，在 macOS 主機上第一步就逾時（2026-12-11 修正）。第一個失敗就結束；整支腳本總時限 240 秒；在 GitHub Actions 上每個失敗另輸出 `::error` 註記；結尾統計行為「N 通過，M 失敗，已執行 K 項」。介面測試已在 CI 通過。2026-12-04 的 29 項流程腳本在本機已找不到，這支是重寫的。  
+  - 介面測試 `tests/ui/run.mjs`（`npm run test:ui`）共 25 項（2026-12-11 批次 2、3 之後），以 `addInitScript` 注入假的 `window.__TAURI__`，其中 `vault_write` 與 `vault_delete` 照 Rust 的契約模擬。需要環境變數 `PLAYWRIGHT_CORE` 指向倉庫以外安裝的 playwright-core（1.66.0），Chrome 取 `CHROME_PATH`，預設 `/usr/bin/google-chrome`。介面語言預設跟隨 `navigator.language`（`autoLang`），CI 的 runner 是英文語系，中文斷言會等不到，所以 context 固定 `locale: "zh-TW"`（測試的假設問題，不是產品缺陷）。context 也固定 Linux 的 userAgent：產品在 userAgent 含 `Macintosh` 或 `Windows NT` 時掛上桌面生物辨識 shim，啟動時會呼叫假 IPC 沒有模擬的指令，在 macOS 主機上第一步就逾時（2026-12-11 修正）。第一個失敗就結束；整支腳本總時限 240 秒；在 GitHub Actions 上每個失敗另輸出 `::error` 註記；結尾統計行為「N 通過，M 失敗，已執行 K 項」。介面測試已在 CI 通過。2026-12-04 的 29 項流程腳本在本機已找不到，這支是重寫的。  
+  - 2026-12-11 起介面測試以 `page.route` 把頁面放在 `http://tauri.localhost/index.html`，並照 Tauri 的做法送出 `tauri.conf.json` 的 CSP（內嵌 `<script>` 加 SHA-256 雜湊、`<style>` 加 nonce）；頁面的 `securitypolicyviolation` 會記成 console error，最後一步「全程無錯誤」因此失敗。第一步確認行內 `style` 確實被擋。設定檔種子改由網址 `?seed=` 帶入（`reboot()`），不經 sessionStorage：CI 曾偶發一次「.damaged 不是舊主檔」，症狀與重新載入後種子未載入相符（未證實）。自動填入另開 context，以假的 `PwAF` 涵蓋 B1 的四種情況；沒有 `PwBio` 時頁面一律改為完整畫面，所以「就地模式恰有一筆符合」以解鎖前把 `afq` 加回 body 模擬。拿掉 `afList` 的信任條件或 http 條件、拿掉 CSP 的 `worker-src blob:`，對應的測試都會失敗（2026-12-11 已試）。  
   - Rust：在 `src-tauri` 執行 `cargo test --lib -j 2`。  
   - Android JUnit：在 `src-tauri/gen/android` 執行 `./gradlew --no-daemon --max-workers=2 -Dorg.gradle.jvmargs=-Xmx1536m -Pkotlin.compiler.execution.strategy=in-process :app:testUniversalDebugUnitTest`；2026-12-11 實測單元測試任務不會觸發 Rust 建置。Gradle 需要 `tauri android build` 產生的三個未納入版控的檔案（`tauri.settings.gradle`、`app/tauri.build.gradle.kts`、`app/tauri.properties`）才能單獨執行。這台主機只有 7 GB 記憶體，`cargo` 與 Gradle 不可同時執行。  
 - 介面測試的做法：Playwright 以 `add_init_script` 在載入前注入假的 `window.__TAURI__`（記憶體檔案系統）、`window.PwBio`、`window.PwAF`，再以 `file://` 開啟 `index.html`，逐項操作並檢查 `pageerror`。測試用 PWV2（PBKDF2 由瀏覽器原生執行），PWV3 每次約 1.7 秒。  
@@ -482,6 +504,7 @@ tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.h
 | 0.3.5 | 2026-12-08 | `2cc4a8b` | APK、`.deb` | Android 改在來源畫面上的彈窗儲存密碼 |
 | 0.3.6 | 2026-12-09 | `2280904` | APK、`.dmg`、`.deb`、`.exe`、`.msi` | Android 只有密碼欄時只填入密碼 |
 | 0.3.7 | 2026-12-10 | `e6f543f` | APK | 放寬 Android 自動填入的帳號欄辨識 |
+| 0.4.0 | 2026-12-11 | `cdbf699` | APK | 關閉 Android 備份與裝置移轉；寫入確認落盤並同步目錄；主檔與備份都損毀時改名保留；新安裝預設禁止截圖；同步分享端 5 秒期限；收斂外掛與權限 |
 
 ## 參考資料
 
