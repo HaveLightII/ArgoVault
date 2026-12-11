@@ -140,7 +140,7 @@
 
 ### 6.2 禁止截圖
 
-前端預設為開啟（`DEF.secure`）。JS 把 `1` 或 `0` 寫入 `<AppData>/secure.flag`；`MainActivity` 在 `onCreate` 讀取並對視窗加減 `FLAG_SECURE`，以 `FileObserver` 監看（同時監看 `filesDir` 作保險），切換即時生效。兩個 `secure.flag` 都不存在時（首次啟動，或前端沒能寫入）原生端視為開啟；有檔案存在時，只有每一個存在的檔案都讀到 `0` 才關閉，讀檔例外、空內容與其他內容一律視為開啟（出錯時維持保護）。此預設尚未實機驗證。依賴「`appDataDir` 就是 `dataDir`」（`run-as ls` 已支持）。最近工作畫面縮圖會變黑，屬預期。  
+前端預設為開啟（`DEF.secure`）。JS 把 `1` 或 `0` 寫入 `<AppData>/secure.flag`；`MainActivity` 在 `onCreate` 讀取並對視窗加減 `FLAG_SECURE`，以 `FileObserver` 監看（同時監看 `filesDir` 作保險），切換即時生效。兩個 `secure.flag` 都不存在時（首次啟動，或前端沒能寫入）原生端視為開啟；有檔案存在時，只有每一個存在的檔案都讀到 `0` 才關閉，讀檔例外、空內容與其他內容一律視為開啟（出錯時維持保護）。實機只確認了既有使用者關閉的設定在升級後維持關閉（2026-12-11，SM-A1760，見 8.1）；新安裝的預設開啟與首次啟動有無空窗尚未驗證。依賴「`appDataDir` 就是 `dataDir`」（`run-as ls` 已支持）。最近工作畫面縮圖會變黑，屬預期。  
 
 `AutofillWindow` 會為填入驗證畫面和儲存彈窗設定 `FLAG_SECURE`。主畫面關閉「禁止截圖與螢幕錄影」時，這兩個視窗仍有截圖保護。
 
@@ -297,9 +297,14 @@ npm run tauri build
 ### 8.1 已驗證
 
 - 互通：Python 產生的 PWV1、PWV2、PWV3 可由 JS 解密，JS 寫出的 PWV1、PWV3 可由 Python 解密；Argon2id 與 `hashlib.blake2b` 輸出一致；Node 中 Argon2id 約 1.6 秒。  
-- 前端流程以 Playwright 或 headless Chrome 加假橋接測試（做法見第 10 節，腳本未納入倉庫）：`reauth` 設定、生物辨識流程（啟用、解鎖、主碼變更後更新、註冊過期清除、刪除設定檔清除、無橋接時按鈕隱藏）、自動填入模式（網域與子網域比對、假網域不符、手動顯示全部與警告、無來源、`afUser`、錯誤主碼、取消）、Android 生物辨識預設與就地自動填入（29 項）、儲存對話框的生物辨識（59 項）、清單副標（完整畫面與就地卡片各 9 項）皆通過。  
+- 前端流程以 Playwright 或 headless Chrome 加假橋接測試（做法見第 10 節；當時的腳本未納入倉庫，現有的 `tests/ui/run.mjs` 是 2026-12-11 另外重寫的，涵蓋範圍不同）：`reauth` 設定、生物辨識流程（啟用、解鎖、主碼變更後更新、註冊過期清除、刪除設定檔清除、無橋接時按鈕隱藏）、自動填入模式（網域與子網域比對、假網域不符、手動顯示全部與警告、無來源、`afUser`、錯誤主碼、取消）、Android 生物辨識預設與就地自動填入（29 項）、儲存對話框的生物辨識（59 項）、清單副標（完整畫面與就地卡片各 9 項）皆通過。  
 - 自動化測試：`node --test tests/browser-extension.test.cjs`（擴充功能的來源比對與單次領取，2026-12-11 重跑 3 項通過）；Android JUnit `VaultFilesTest` 與 `cargo test --lib` 的 `sync::tests::roundTrip` 先前通過，2026-12-11 未重跑。  
 - Worker 實測：總時間不變（約 1.7 秒），但運算期間畫面不再凍結（最大影格間隔由 1670 ms 降至 約 18 ms），故採用。  
+- 2026-12-11 實機（SM-A1760，Android 17，經 adb）：使用者同意後以 `adb install --no-incremental -r` 把 0.4.0（版本碼 4000）覆蓋安裝在 0.3.7 上，成功；既有設定檔數量安裝前後都是 1，沒有動過它。  
+  - 備份：`dumpsys package` 的旗標沒有 `ALLOW_BACKUP`；`adb shell bmgr backupnow com.havelight.pypasswords` 回應 `Backup is not allowed`。  
+  - 存檔流程 12 項通過，沒有任何錯誤訊息，全程只在新建的測試設定檔 `citest0400` 上操作：建立設定檔（PWV3）、新增兩筆紀錄（第二次寫入走到備份輪替）、編輯並重新開啟確認內容已變更、刪除一筆、鎖定後以主碼解鎖、`am force-stop` 重啟後再解鎖資料仍在、刪除測試設定檔（清單回到原本的 1 個）。  
+  - 禁止截圖：這支手機是既有使用者，設定為關閉。升級後視窗旗標不含 `FLAG_SECURE`、`screencap` 不是全黑、設定頁核取方塊未勾選，三者一致，表示既有使用者關閉的設定在升級後維持關閉。  
+  - 操作上的發現：已啟用生物辨識時，啟動 App 會先跳出指紋視窗，按「改用主碼」可取消；uiautomator 對 WebView 內核取方塊的 `checked` 屬性不可靠，要用截圖判斷。  
 - 實機（三星，arm64，release APK）：基本功能、設定、Enter、狀態列、轉換、匯出入、變更主碼、多選刪除、PIN、返回鍵、圖示皆 OK；`reauth` 與生物辨識 OK；自動填入版 APK 成功建置與安裝。  
 
 ### 8.2 自動填入實機結果
@@ -347,7 +352,8 @@ npm run tauri build
 - 匯出的 `.bin` 與 `.sha256` 以 `sha256sum` 比對、以原 Python 版解密；JS 寫出的 PWV2 由 Python 解密。  
 - Android SAF 寫入是否截斷既有檔、`defaultPath` 是否生效；系統檔案對話框讓 App 進背景時為何不觸發 `pagehide` 鎖定（實測正常，原因未確認）。  
 - 禁止截圖的最近工作畫面縮圖細節；重開偶發卡頓的真正原因（目前未再重現，復發時收集 `adb logcat -v time | grep -iE "\[PW\]|pypasswords|AndroidRuntime|FATAL|ANR|chromium|tauri"`）。  
-- 備份排除（`allowBackup="false"` 等，見第 9 節）在實機是否確實生效；桌面真實 App 的存檔與刪除（6.10）在三個平台的實測；三個平台的匯出備份與複製（移除 opener 與收斂權限之後）；自有金鑰簽署；Windows Hello 的次要情境（見 6.7）；裝置對裝置同步在 Windows 與 Android 對 Android 的實測（見 6.8）；macOS 改過程式碼再重建後舊註冊是否仍可用、新增指紋後註冊失效（見 6.6）。  
+- 0.4.0 實機測試（2026-12-11）沒有涵蓋的項目：新安裝時禁止截圖預設開啟與首次啟動有無空窗（需要全新安裝）；自動填入的填入與儲存彈窗（`AutofillSaveActivity` 的寫入路徑）；生物辨識解鎖（只按了「改用主碼」取消，沒有驗證）；裝置對裝置移轉是否排除（備份已由 `bmgr` 確認被拒）；斷電情境。  
+- 桌面真實 App 的存檔與刪除（6.10）在三個平台的實測；三個平台的匯出備份與複製（移除 opener 與收斂權限之後）；自有金鑰簽署；Windows Hello 的次要情境（見 6.7）；裝置對裝置同步在 Windows 與 Android 對 Android 的實測（見 6.8）；macOS 改過程式碼再重建後舊註冊是否仍可用、新增指紋後註冊失效（見 6.6）。  
 
 ## 9. 已知限制與待辦
 
@@ -356,7 +362,7 @@ npm run tauri build
 - 設定檔不加密，PIN 與設定可被能讀取 App 資料的人修改，與「裝置本身需可信」一致。  
 - 備註逐筆編輯尚未實作；搜尋只比對 `accountName` 與 `accountType`。  
 - 編輯中切到背景（2026-11-13 起）：不取消編輯、不啟動背景鎖定計時，密碼欄改回遮罩，編輯逾時延長為 5 分鐘；逾時才取消編輯並重啟閒置與背景鎖定計時。閒置鎖定在編輯中不觸發；`pagehide` 在編輯中不鎖定。編輯頁密碼旁有「複製」鈕，複製欄位目前的值。  
-- Android 備份已決定關閉並已實作（2026-12-11，避免 vault 與生物辨識密文被備份）：`<application>` 設 `allowBackup="false"`、`fullBackupContent="false"`、`dataExtractionRules="@xml/data_extraction_rules"`，`res/xml/data_extraction_rules.xml` 的雲端備份與裝置對裝置移轉兩段都排除全部 9 個 domain。2026-12-11 已確認 release 合併 manifest 含這三個屬性；尚未以實機確認備份確實被排除。Android 16 QPR2 的 `<cross-platform-transfer>` 沒有加。  
+- Android 備份已決定關閉並已實作（2026-12-11，避免 vault 與生物辨識密文被備份）：`<application>` 設 `allowBackup="false"`、`fullBackupContent="false"`、`dataExtractionRules="@xml/data_extraction_rules"`，`res/xml/data_extraction_rules.xml` 的雲端備份與裝置對裝置移轉兩段都排除全部 9 個 domain。2026-12-11 已確認 release 合併 manifest 含這三個屬性；2026-12-11 已在 SM-A1760 實機確認系統備份被拒（`bmgr backupnow` 回應 `Backup is not allowed`，見 8.1）；裝置對裝置移轉是否排除尚未測。Android 16 QPR2 的 `<cross-platform-transfer>` 沒有加。  
 - 提醒訊息改為需確認的對話框：建議但未決定。  
 - 桌面寫入鎖只在單一程序內有效，Linux 尚無單一實例鎖（`docs/status.md` 的 B4），兩個視窗同時存同一個設定檔的競態仍在。主檔存在但不可用、`.bak` 也不可用時，同名新建會直接覆蓋該主檔而不留備份（既有行為，Android 相同）。  
 - 自動填入後續：視實測決定資料集層級或回應層級驗證、是否新增專屬登入帳號欄位、是否支援多步驟登入與其他瀏覽器。  
