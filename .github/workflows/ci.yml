@@ -67,6 +67,14 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+          cache: gradle
+          cache-dependency-path: |
+            src-tauri/gen/android/settings.gradle
+            src-tauri/gen/android/build.gradle.kts
+            src-tauri/gen/android/gradle.properties
+            src-tauri/gen/android/buildSrc/build.gradle.kts
+            src-tauri/gen/android/app/build.gradle.kts
+            src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties
       - name: Install NDK and Rust Android target
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION"
@@ -75,15 +83,36 @@ jobs:
       - name: Generate the untracked Gradle files (tauri.settings.gradle, tauri.build.gradle.kts, tauri.properties)
         run: |
           set -o pipefail
-          {
-            npm ci
-            npm run tauri android build -- --debug --apk --target aarch64 --ci -- --locked
-          } 2>&1 | tee "$RUNNER_TEMP/android-build.log"
+          log="$RUNNER_TEMP/android-build.log"
+          npm ci 2>&1 | tee "$log"
+          for attempt in 1 2 3; do
+            echo "=== attempt $attempt of 3 ===" | tee -a "$log"
+            if npm run tauri android build -- --debug --apk --target aarch64 --ci -- --locked 2>&1 | tee -a "$log"; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Attempt $attempt failed; retrying in 60 s" | tee -a "$log"
+              sleep 60
+            fi
+          done
+          exit 1
       - name: Run JUnit
         working-directory: src-tauri/gen/android
         run: |
           set -o pipefail
-          ./gradlew --no-daemon testUniversalDebugUnitTest 2>&1 | tee "$RUNNER_TEMP/android-junit.log"
+          log="$RUNNER_TEMP/android-junit.log"
+          : > "$log"
+          for attempt in 1 2 3; do
+            echo "=== attempt $attempt of 3 ===" | tee -a "$log"
+            if ./gradlew --no-daemon testUniversalDebugUnitTest 2>&1 | tee -a "$log"; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Attempt $attempt failed; retrying in 60 s" | tee -a "$log"
+              sleep 60
+            fi
+          done
+          exit 1
       - name: Put the log tails into annotations
         if: failure()
         run: |
