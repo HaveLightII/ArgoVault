@@ -18,6 +18,7 @@ const PORT: u16 = 47826;
 const MAX: usize = 64 << 20;
 const LIFE: Duration = Duration::from_secs(300);
 const IO: Duration = Duration::from_secs(10);
+const PRE: Duration = Duration::from_secs(5);
 const IDA: &[u8] = b"argovault-sync-pull";
 const IDB: &[u8] = b"argovault-sync-share";
 
@@ -46,6 +47,41 @@ fn readFrame(s: &mut TcpStream, max: usize) -> io::Result<Vec<u8>> {
     Ok(b)
 }
 
+fn left(end: Instant) -> io::Result<Duration> {
+    let d = end.saturating_duration_since(Instant::now());
+    if d.is_zero() {
+        return Err(io::ErrorKind::TimedOut.into());
+    }
+    Ok(d)
+}
+
+// 每次 read 前把逾時設為到期限的剩餘時間，慢速滴送無法延長總時間。
+fn readExactBy(s: &mut TcpStream, b: &mut [u8], end: Instant) -> io::Result<()> {
+    let mut i = 0;
+    while i < b.len() {
+        s.set_read_timeout(Some(left(end)?))?;
+        match s.read(&mut b[i..]) {
+            Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+            Ok(n) => i += n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
+fn readFrameBy(s: &mut TcpStream, max: usize, end: Instant) -> io::Result<Vec<u8>> {
+    let mut l = [0u8; 4];
+    readExactBy(s, &mut l, end)?;
+    let n = u32::from_be_bytes(l) as usize;
+    if n > max {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "frame"));
+    }
+    let mut b = vec![0u8; n];
+    readExactBy(s, &mut b, end)?;
+    Ok(b)
+}
+
 fn fixedNonce(n: u8) -> [u8; 12] {
     let mut v = [0u8; 12];
     v[11] = n;
@@ -57,20 +93,23 @@ fn bad() -> io::Error {
 }
 
 // Ok(true) 已送達；Ok(false) 配對碼錯誤；Err 為連線或格式問題（不計入錯誤次數）。
+// 監聽迴圈是序列處理：配對碼驗證前的三步（讀 A、寫 B、讀 req）共用總期限 PRE，避免未驗證的連線占住迴圈。
 fn serve(mut s: TcpStream, code: &str, name: &str, data: &[u8]) -> io::Result<bool> {
+    let end = Instant::now() + PRE;
     s.set_nonblocking(false)?;
-    s.set_read_timeout(Some(IO))?;
-    s.set_write_timeout(Some(IO))?;
-    let msgA = readFrame(&mut s, 256)?;
+    let msgA = readFrameBy(&mut s, 256, end)?;
     let (st, msgB) = Spake2::<Ed25519Group>::start_b(&Password::new(code.as_bytes()), &Identity::new(IDA), &Identity::new(IDB));
+    s.set_write_timeout(Some(left(end)?))?;
     writeFrame(&mut s, &msgB)?;
     let key = st.finish(&msgA).map_err(|_| bad())?;
     let c = Aes256Gcm::new_from_slice(&key).map_err(|_| bad())?;
-    let req = readFrame(&mut s, 256)?;
+    let req = readFrameBy(&mut s, 256, end)?;
     match c.decrypt(Nonce::from_slice(&fixedNonce(1)), req.as_slice()) {
         Ok(p) if p == b"pull" => {}
         _ => return Ok(false),
     }
+    s.set_read_timeout(Some(IO))?;
+    s.set_write_timeout(Some(IO))?;
     let nb = name.as_bytes();
     let mut plain = Vec::with_capacity(2 + nb.len() + data.len());
     plain.extend_from_slice(&(nb.len() as u16).to_be_bytes());
@@ -195,8 +234,80 @@ pub fn sync_pull(addr: String, code: String) -> Result<Value, String> {
 mod tests {
     use super::*;
 
+    // 兩個測試共用全域 SHARE 與固定埠，必須序列執行。
+    static SERIAL: Mutex<()> = Mutex::new(());
+
+    fn serial() -> std::sync::MutexGuard<'static, ()> {
+        SERIAL.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    // 等分享端關閉這條連線，回傳從 t0 起算的時間。
+    fn waitClosed(s: &mut TcpStream, t0: Instant) -> Duration {
+        s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        let mut b = [0u8; 16];
+        match s.read(&mut b) {
+            Ok(0) => {}
+            Err(e) if matches!(e.kind(), io::ErrorKind::ConnectionReset | io::ErrorKind::ConnectionAborted) => {}
+            r => panic!("{r:?}"),
+        }
+        t0.elapsed()
+    }
+
+    // 輪詢到狀態變成 want 或過了 5 秒，回傳最後看到的狀態。
+    fn waitState(want: &str) -> String {
+        let end = Instant::now() + Duration::from_secs(5);
+        loop {
+            let s = sync_share_state();
+            if s == want || Instant::now() >= end {
+                return s;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    #[test]
+    fn slowPeers() {
+        let _g = serial();
+        let r = sync_share_start("x".into(), vec![7; 100]).unwrap();
+        let addr = format!("127.0.0.1:{}", r["port"]);
+        let code = r["code"].as_str().unwrap().to_string();
+
+        let t0 = Instant::now();
+        let mut idle = TcpStream::connect(&addr).unwrap();
+        let e1 = waitClosed(&mut idle, t0);
+        assert!(e1 >= PRE && e1 < PRE + Duration::from_secs(2), "{e1:?}");
+        assert_eq!(sync_share_state(), "waiting");
+
+        let t0 = Instant::now();
+        let mut drip = TcpStream::connect(&addr).unwrap();
+        let mut w = drip.try_clone().unwrap();
+        let dripper = std::thread::spawn(move || {
+            for b in [0u8, 0, 0, 32].into_iter().chain([1u8; 20]) {
+                if w.write_all(&[b]).is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_secs(1));
+            }
+        });
+        let e2 = waitClosed(&mut drip, t0);
+        assert!(e2 >= PRE && e2 < PRE + Duration::from_secs(2), "{e2:?}");
+        assert_eq!(sync_share_state(), "waiting");
+
+        let t0 = Instant::now();
+        let _idle2 = TcpStream::connect(&addr).unwrap();
+        let got = sync_pull(addr.clone(), code).unwrap();
+        let e3 = t0.elapsed();
+        assert_eq!(got["name"], "x");
+        assert!(e3 >= PRE && e3 < PRE + Duration::from_secs(3), "{e3:?}");
+        assert_eq!(waitState("done"), "done");
+        dripper.join().unwrap();
+        sync_share_stop();
+        eprintln!("slowPeers: idle {e1:?}, drip {e2:?}, pull after idle {e3:?}");
+    }
+
     #[test]
     fn roundTrip() {
+        let _g = serial();
         let data: Vec<u8> = (0..5000u32).map(|i| (i % 251) as u8).collect();
         let r = sync_share_start("測試-庫".into(), data.clone()).unwrap();
         let (port, code) = (r["port"].as_u64().unwrap(), r["code"].as_str().unwrap().to_string());
