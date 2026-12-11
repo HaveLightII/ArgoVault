@@ -93,12 +93,14 @@
 - `node scripts/check-versions.mjs` 回報 `OK: all versions are 0.4.0`。  
 - 核心變更經過兩輪獨立審查，第二輪沒有嚴重或中度發現。  
 - GitHub 上的 CI（`ci.yml`）第六次執行（`606ed61`）6 個工作全部通過，涵蓋 `node`、三個平台的 `rust`、`android`（除錯建置與 JUnit）與 `ui`。  
-- 本機以乾淨副本執行 `tauri android build --debug`，所有相依套件與本專案的 Rust 程式碼能對 `aarch64-linux-android` 編譯到最後的封存步驟；副本放在 `/tmp`（3.6 GB 的 tmpfs，有配額）而以 `Disk quota exceeded` 中斷，沒有完成。Rust 1.97.1 的 `aarch64-linux-android` target 已裝在這台主機。  
+- 第七次執行（`67413e0`，增版提交）同樣 6 個工作全部通過，`android` 3.3 分；`setup-java` 步驟耗時由 0 秒變為 9 秒，與 Gradle 快取命中相符，但沒有日誌可以確認。  
+- 以 0.4.0 在本機建出 release APK（`npm run tauri android build -- --apk --target aarch64`，`CARGO_BUILD_JOBS=2`，全程約 5.5 分）並以 uber-apk-signer 簽署：`src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-aligned-debugSigned.apk`，7,410,131 位元組，版本碼 4000；`apksigner verify` 通過（v2、v3），憑證摘要與前一版相同（`1e08a903…187b5953`）；`zipalign -c 4` 通過；APK 內的 manifest 含三個備份屬性；SHA-256 為 `4c3e5fde195443e952394b1edf895d3dd568862126bf6263b7abc4bdbb8e90ab`。尚未安裝到裝置。  
+- Rust 1.97.1 的 `aarch64-linux-android` target 已裝在這台主機。  
 
 未執行或未驗證：  
 
 - Windows 與 macOS 上的 `tauri build` 與實際操作。  
-- 完整的 `tauri build`；`tauri android build` 在本機未跑完，CI 上的除錯建置通過。  
+- 桌面的 `tauri build`（Linux 只做過除錯組態的 `cargo build`）。  
 - `release.yml`。  
 - 所有實機測試。  
 - 桌面真實 App 的存檔與刪除。  
