@@ -7,8 +7,10 @@
 - 最新發行版 0.3.7（Android 版本碼 3007）；桌面安裝檔停在 0.3.6。分支 `main`，遠端 `git@github.com:HaveLightII/ArgoVault.git`。  
 - 設計、平台整合、建置與實機驗證紀錄都在 `HANDOFF.md`。該檔仍用於對話介面交接，其中的容器說明、快照指令與 `present_files` 規則不可刪。  
 - A 批（A1 至 A9）與 B6 已於 2026-12-11 實作完成並通過本機檢查。專案層 `CLAUDE.md` 已建立。這些變更尚未發行，版本號仍是 0.3.7。  
-- 2026-12-11 全專案檢視的各項風險說明與依據在 `docs/review-2026-12-11.md`，需要時只讀對應的段落。  
-- CI 與發行 workflow 尚未在 GitHub 上執行過，結果待推送後補記：（待填）  
+- 2026-12-11 全專案檢視的各項風險說明與依據在 `docs/review-2026-12-11.md`，需要時只讀對應的段落。該檔尚未納入版控，是否公開由使用者決定。  
+- CI 首次執行（2026-12-11，提交 `33cdc64`）：`node` 與三個平台的 `rust` 通過；`ui` 失敗，原因是介面語言預設跟隨瀏覽器語系而 runner 是英文，屬測試假設問題，已修正；`android` 在 `tauri android build` 步驟失敗，原因未能查明（工作日誌需要登入，公開註記只有 `Process completed with exit code 1.`）。  
+- CI 第二次執行（提交 `f6f333f`，只含介面測試修正與 `android` 的日誌註記）：6 個工作全部通過。耗時：`node` 0.2 分、`ui` 0.9 分、`rust` 在 ubuntu-24.04 2.3 分、macos-15 2.4 分、windows-2025 3.3 分、`android` 4.4 分。`android` 的首次失敗沒有重現，原因不明，推測是暫時性問題；之後若再失敗，註記會帶出日誌結尾。`release.yml` 尚未執行，要到下次發行才會實跑。  
+- 全域規則要求的 token 檢視沒有做：`~/.claude/scripts/token-usage.py` 在這台主機不存在。  
 
 ## 決策
 
@@ -27,6 +29,7 @@
 | 2026-12-11 | 刪除用的名稱規則比寫入寬鬆 | 讓手動放入、無法存檔的檔案仍可由 App 刪除 |
 | 2026-12-11 | Windows 上拒絕保留裝置名稱；CI 的 Rust 測試擴為三個平台 | Windows 專屬分支要有測試執行到 |
 | 2026-12-11 | B6 提前完成，並把 Android 原生預設改為出錯時維持保護 | 前端預設改為開啟後，原生端在旗標檔不存在時原本判定為關閉 |
+| 2026-12-11 | CI 失敗時把日誌結尾寫進公開註記 | 工作日誌需要登入，這個環境的 `gh` 無法使用 |
 | 2026-12-11 | 不以 Tauri 的 mock runtime 寫 IPC 測試 | 測試可能寫到這台主機上真實的 App 資料目錄 |
 | 2026-12-11 | `rust-toolchain.toml` 只寫 channel；`sha2` 改為共用相依 | `Cargo.lock` 沒有新增套件 |
 
@@ -45,14 +48,14 @@
 | 編號 | 項目 | 驗證狀態 |
 | --- | --- | --- |
 | A1 | 關閉 Android 備份 | 合併 manifest 已確認含三個屬性；實機未驗證 |
-| A2 | 寫入加上 fsync | `VaultFilesTest` 4 項與 Rust 單元測試通過；桌面真實 App 未實測 |
+| A2 | 寫入加上 fsync | `VaultFilesTest` 4 項與 Rust 單元測試通過（Windows 與 macOS 的 Rust 單元測試在 CI 通過）；桌面真實 App 未實測 |
 | A3 | 紀錄 ID 加長並檢查重複 | `npm test` 與介面測試涵蓋 |
 | A4 | 收斂權限與相依套件 | `cargo test --lib` 通過（編譯期驗證權限識別字）；三個平台的實機匯出與複製未測 |
-| A5 | 測試納入倉庫 | `npm test` 14 項、介面測試 18 項 |
+| A5 | 測試納入倉庫 | `npm test` 14 項、介面測試 18 項；介面測試在 CI 通過 |
 | A6 | 倉庫整理 | 完成 |
 | A7 | 專案層 `CLAUDE.md` | 完成 |
 | A8 | 可重現建置 | `check-versions` 回報一致；macOS 主機的 NDK 仍是 28.2，尚未統一（見 B12） |
-| A9 | CI 與標籤發行 | workflow 已寫好，尚未在 GitHub 上執行；`release.yml` 要到下次發行才會實跑 |
+| A9 | CI 與標籤發行 | CI 於 2026-12-11 在 `main` 全數通過（第二次執行）；`release.yml` 要到下次發行才會實跑 |
 
 ### B 批：需要實機或介面決定
 
@@ -84,12 +87,14 @@
 - release 合併 manifest 含三個備份屬性。  
 - `node scripts/check-versions.mjs` 回報 `OK: all versions are 0.3.7`。  
 - 核心變更經過兩輪獨立審查，第二輪沒有嚴重或中度發現。  
+- GitHub 上的 CI（`ci.yml`）第二次執行 6 個工作全部通過，涵蓋 `node`、三個平台的 `rust`、`android`（除錯建置與 JUnit）與 `ui`。  
+- 本機以乾淨副本執行 `tauri android build --debug`，所有相依套件與本專案的 Rust 程式碼能對 `aarch64-linux-android` 編譯到最後的封存步驟；副本放在 `/tmp`（3.6 GB 的 tmpfs，有配額）而以 `Disk quota exceeded` 中斷，沒有完成。Rust 1.97.1 的 `aarch64-linux-android` target 已裝在這台主機。  
 
 未執行或未驗證：  
 
-- GitHub 上的 CI。  
-- Windows 與 macOS 上的任何建置或測試。  
-- `tauri build` 與 `tauri android build`。  
+- Windows 與 macOS 上的 `tauri build` 與實際操作。  
+- 完整的 `tauri build`；`tauri android build` 在本機未跑完，CI 上的除錯建置通過。  
+- `release.yml`。  
 - 所有實機測試。  
 - 桌面真實 App 的存檔與刪除。  
 
@@ -103,6 +108,9 @@
 - `rustup toolchain install` 會順便自我更新 rustup（1.29.1 變成 1.29.3）。  
 - tauri-build 在編譯期驗證 capabilities 的權限識別字，所以 `cargo test --lib` 能驗證 `default.json`。  
 - 介面測試的假 IPC 是照 `vault.rs` 的契約寫的，改動 `vault_write` 或 `vault_delete` 的行為時要同步改 `tests/ui/run.mjs`。  
+- GitHub 的工作日誌需要登入，但 runs、jobs 與 check-run annotations 的 API 對公開倉庫不需登入（`https://api.github.com/repos/<倉庫>/check-runs/<job id>/annotations`），可用 curl 查 CI 結果與錯誤註記。  
+- 介面語言預設跟隨瀏覽器語系，介面測試必須固定語系（`locale: "zh-TW"`）。  
+- Claude Code 的暫存目錄在 `/tmp`，是 3.6 GB 的 tmpfs（占用記憶體）且有配額，不要在裡面建置。  
 - playwright-core 裝在倉庫以外的暫存目錄，重開機後可能需要重裝。  
 - Argon2id 對照：從 `src/index.html` 切出 `/*A2*/` 到 `/*A2END*/`，與 Node 24 的 `crypto.argon2Sync('argon2id', {message, nonce, parallelism: 1, tagLength: 32, memory: 19456, passes: 2})` 比對。  
 - BLAKE2b 的 64 位元組輸出可與 `crypto.createHash('blake2b512')` 比對；32 位元組不能用 `outputLength` 取得（會擲出錯誤），改用 Python 的 `hashlib.blake2b(digest_size=32)`。  
