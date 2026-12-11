@@ -99,6 +99,18 @@ const fakeTauri = () => {
 const errors = [];
 let passed = 0;
 const failed = [];
+const ghEscape = s => String(s).replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+const finish = async code => {
+  console.log(`\n${passed} 通過，${failed.length} 失敗，已執行 ${passed + failed.length} 項`);
+  if (errors.length) console.log("收集到的錯誤：\n" + errors.join("\n"));
+  await Promise.race([browser.close().catch(() => {}), new Promise(r => setTimeout(r, 5000))]);
+  process.exit(code);
+};
+const hardLimit = setTimeout(() => {
+  console.log("FAIL 整支腳本超過總時限 240 秒");
+  if (process.env.GITHUB_ACTIONS === "true") console.log("::error title=UI test::整支腳本超過總時限 240 秒");
+  process.exit(1);
+}, 240000);
 const step = async (name, fn) => {
   const t0 = Date.now();
   try {
@@ -108,7 +120,10 @@ const step = async (name, fn) => {
   } catch (e) {
     failed.push(name);
     if (process.env.UI_SHOT) await page.screenshot({ path: `${process.env.UI_SHOT}/${failed.length}.png` }).catch(() => {});
-    console.log(`FAIL ${name}: ${String(e.message || e).split("\n").slice(0, 3).join(" / ")}`); if (process.env.UI_SHOT) console.log(e.stack);
+    const msg = String(e.message || e).split("\n").slice(0, 3).join(" / ");
+    console.log(`FAIL ${name}: ${msg}`); if (process.env.UI_SHOT) console.log(e.stack);
+    if (process.env.GITHUB_ACTIONS === "true") console.log(`::error title=UI test::${ghEscape(`${name}: ${msg}`)}`);
+    await finish(1);
   }
 };
 const assert = (c, m) => { if (!c) throw new Error(m); };
@@ -116,7 +131,9 @@ const assert = (c, m) => { if (!c) throw new Error(m); };
 const PW = "Zx9!kQ7#vLm2$Rt8";
 const SLOW = 45000;
 const browser = await pw.chromium.launch({ executablePath: chromePath, headless: true });
-const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
+// 產品的 cfg.lang 為空字串時依 navigator.language 決定介面語言（src/index.html autoLang），故固定瀏覽器語系，避免依賴主機語系。
+const context = await browser.newContext({ locale: "zh-TW", viewport: { width: 1100, height: 800 } });
+const page = await context.newPage();
 page.setDefaultTimeout(SLOW);
 page.on("pageerror", e => errors.push("pageerror: " + e.message));
 page.on("console", m => { if (m.type() === "error") errors.push("console.error: " + m.text()); });
@@ -461,7 +478,5 @@ await step("全程無 pageerror 與 console error", async () => {
   assert(errors.length === 0, errors.join(" | "));
 });
 
-await browser.close();
-console.log(`\n${passed} 通過，${failed.length} 失敗，共 ${passed + failed.length} 項`);
-if (errors.length) console.log("收集到的錯誤：\n" + errors.join("\n"));
-process.exit(failed.length ? 1 : 0);
+clearTimeout(hardLimit);
+await finish(0);

@@ -74,11 +74,29 @@ jobs:
           rustup target add aarch64-linux-android
       - name: Generate the untracked Gradle files (tauri.settings.gradle, tauri.build.gradle.kts, tauri.properties)
         run: |
-          npm ci
-          npm run tauri android build -- --debug --apk --target aarch64 --ci -- --locked
+          set -o pipefail
+          {
+            npm ci
+            npm run tauri android build -- --debug --apk --target aarch64 --ci -- --locked
+          } 2>&1 | tee "$RUNNER_TEMP/android-build.log"
       - name: Run JUnit
         working-directory: src-tauri/gen/android
-        run: ./gradlew --no-daemon testUniversalDebugUnitTest
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon testUniversalDebugUnitTest 2>&1 | tee "$RUNNER_TEMP/android-junit.log"
+      - name: Put the log tails into annotations
+        if: failure()
+        run: |
+          for pair in "android-build.log:Android build log tail" "android-junit.log:Android JUnit log tail"; do
+            f="$RUNNER_TEMP/${pair%%:*}"
+            [ -f "$f" ] || continue
+            msg=$(tail -n 60 "$f" | sed 's/\x1b\[[0-9;]*[A-Za-z]//g' | grep -Ev '^[[:space:]]*(Compiling|Downloading|Downloaded)' || true)
+            msg=${msg//'%'/'%25'}
+            msg=${msg//$'\r'/'%0D'}
+            msg=${msg//$'\n'/'%0A'}
+            echo "::error title=${pair#*:}::$msg"
+          done
+          exit 0
 
   ui:
     name: UI tests (Playwright, headless Chrome)
