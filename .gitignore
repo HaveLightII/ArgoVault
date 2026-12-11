@@ -40,3 +40,4 @@ README.pdf
 .agents/
 .aws/
 .codex/
+docs/review-*.md
