@@ -1,6 +1,6 @@
 # ArgoVault 交接文件
 
-更新於 2026-12-11。最新發行版為 0.5.0（Android 版本碼 5000，只附 APK）；桌面安裝檔停在 0.3.6。各版內容見第 13 節。0.5.0 含批次 2（B2、B3、B5）、批次 3（B1）、審查修正與設定頁的信任清單；B1 的實機流程已於 2026-12-11 在 SM-A1760 測完（見 8.2），未驗證的項目見 8.3。原名 PyPasswords（2026-11-11 改名）。本文件不內嵌程式碼，程式以快照檔（第 12 節）一併提供。
+更新於 2026-12-11。最新發行版為 0.5.0（Android 版本碼 5000）；Release 附 APK，發行後補上 Apple Silicon `.dmg` 與 Linux `.deb`，Windows 安裝檔停在 0.3.6。各版內容見第 13 節。0.5.0 含批次 2（B2、B3、B5）、批次 3（B1）、審查修正與設定頁的信任清單；B1 的實機流程已於 2026-12-11 在 SM-A1760 測完（見 8.2），未驗證的項目見 8.3。原名 PyPasswords（2026-11-11 改名）。本文件不內嵌程式碼，程式以快照檔（第 12 節）一併提供。
 
 ## 1. 專案與目前狀態
 
@@ -286,7 +286,7 @@ adb install --no-incremental -r src-tauri/gen/android/app/build/outputs/apk/univ
 - macOS：`npm run tauri build -- --bundles app` 產生 `src-tauri/target/release/bundle/macos/ArgoVault.app`（ad-hoc 簽署，已驗證可建置與啟動；最低系統版本 11.0）；`.dmg`（`--bundles app,dmg`）可建置；只指定 `--bundles dmg` 時只留下 `bundle/dmg/ArgoVault_<版本>_aarch64.dmg`，`bundle/macos/` 沒有 `.app`（2026-12-11）。本機建置的 App 只有主程式帶連結器產生的 ad-hoc 簽署，`codesign --verify --deep` 會回報 `code has no resources but signature indicates they must be present`，不影響本機啟動（見 8.1）。若出現 `error running bundle_dmg.sh`，先以 `hdiutil info` 檢查並卸載殘留的 `rw.*.dmg` 暫存映像；視窗寬度低於 820 會顯示手機版面；禁止截圖與返回鍵只在 Android 有效。  
 - Linux `.deb`（Ubuntu 主機）：`npm run tauri build -- --bundles deb` 產生 `src-tauri/target/release/bundle/deb/ArgoVault_<版本>_amd64.deb`（相依 `libwebkit2gtk-4.1-0`、`libgtk-3-0`）；沒有生物辨識與自動填入（`lib.rs` 的生物辨識只編譯於 macOS 與 Windows）。  
 - 0.3.6 的桌面安裝檔由 GitHub Actions 建置：分支 `build/desktop-0.3.6-release` 的 `.github/workflows/desktop-0.3.6.yml`（未併入 `main`）在該分支被推送時，從 `0.3.6` 標籤建置 Windows x64（`nsis,msi`）、Linux amd64（`deb`）與 macOS arm64（`app,dmg`，ad-hoc 簽署），核對版本與架構後附加到 Release。  
-- CI 與發行 workflow（2026-12-11 新增）：`ci.yml` 已在 GitHub 上執行，第六次執行（提交 `606ed61`）的六個工作全部通過；`release.yml` 於 2026-12-11 以 0.4.0 首次實跑（run 48735775508），三個平台的建置與 `publish` 全部通過；依使用者決定，發行後刪除四個桌面安裝檔，Release 只留 APK。0.5.0 第二次實跑（run 48791964203）同樣全部通過，四個桌面安裝檔也在上傳後刪除。經過：首次執行（`33cdc64`）`ui` 失敗（原因與修正見第 10 節），`android` 在 `tauri android build` 步驟失敗，當時無日誌可查。第四次（`c70485a`）`android` 失敗，註記顯示 Gradle 下載相依套件時 Maven Central 回應 429（Too Many Requests），首次失敗的時間點與此相符，但沒有日誌可以證實。第五次（`451d900`，加上 `setup-java` 的 Gradle 快取與 3 次重試）三次嘗試都失敗，同一個步驟；限流持續的時間顯然比重試間隔長。Maven Central 會對 GitHub runner 限流，重試無效，要靠快取或鏡像。第六次起 `android` 工作使用只在 CI 生效的 Gradle init script（`.github/gradle/ci-mirror.init.gradle`，由 workflow 複製到 `~/.gradle/init.d/`），把 Maven Central 的鏡像 `https://maven-central.storage-download.googleapis.com/maven2/` 排在所有 repositories 最前面，原有的保留作後備；`pluginManagement` 原本沒有宣告 repositories 時，腳本明確補回 `gradlePluginPortal()`（否則加入鏡像會讓預設的 Plugin Portal 失效）。該鏡像的說明頁寫明不是 Google 官方支援的產品，只用在沒有機密、產物不發行的 `android` 工作；要撤回，刪除該 init script 與 workflow 中複製它的步驟。`setup-java` 的 Gradle 快取只在工作成功時儲存，是否命中尚未觀察到。重試改為最多 2 次。  
+- CI 與發行 workflow（2026-12-11 新增）：`ci.yml` 已在 GitHub 上執行，第六次執行（提交 `606ed61`）的六個工作全部通過；`release.yml` 於 2026-12-11 以 0.4.0 首次實跑（run 48735775508），三個平台的建置與 `publish` 全部通過；依使用者決定，發行後刪除四個桌面安裝檔，Release 只留 APK。0.5.0 第二次實跑（run 48791964203）同樣全部通過，四個桌面安裝檔也在上傳後刪除；之後使用者補上 `.deb`（建置來源未記錄），macOS 主機補上本機建置的 `.dmg`（見 8.1）。經過：首次執行（`33cdc64`）`ui` 失敗（原因與修正見第 10 節），`android` 在 `tauri android build` 步驟失敗，當時無日誌可查。第四次（`c70485a`）`android` 失敗，註記顯示 Gradle 下載相依套件時 Maven Central 回應 429（Too Many Requests），首次失敗的時間點與此相符，但沒有日誌可以證實。第五次（`451d900`，加上 `setup-java` 的 Gradle 快取與 3 次重試）三次嘗試都失敗，同一個步驟；限流持續的時間顯然比重試間隔長。Maven Central 會對 GitHub runner 限流，重試無效，要靠快取或鏡像。第六次起 `android` 工作使用只在 CI 生效的 Gradle init script（`.github/gradle/ci-mirror.init.gradle`，由 workflow 複製到 `~/.gradle/init.d/`），把 Maven Central 的鏡像 `https://maven-central.storage-download.googleapis.com/maven2/` 排在所有 repositories 最前面，原有的保留作後備；`pluginManagement` 原本沒有宣告 repositories 時，腳本明確補回 `gradlePluginPortal()`（否則加入鏡像會讓預設的 Plugin Portal 失效）。該鏡像的說明頁寫明不是 Google 官方支援的產品，只用在沒有機密、產物不發行的 `android` 工作；要撤回，刪除該 init script 與 workflow 中複製它的步驟。`setup-java` 的 Gradle 快取只在工作成功時儲存，是否命中尚未觀察到。重試改為最多 2 次。  
   - `.github/workflows/ci.yml`：push 與 pull_request 到 `main` 時執行四個工作。`node`（版本核對與 `npm test`）、`rust`（`cargo test --lib --locked`，在 ubuntu-24.04、windows-2025、macos-15 三個平台的矩陣上執行，使 Windows 專屬分支也有測試跑到）、`android`（先執行完整的 `tauri android build --debug` 產生 Gradle 檔，再跑 `testUniversalDebugUnitTest`）、`ui`（介面測試）。`android` 工作把建置與 JUnit 的輸出寫到 `$RUNNER_TEMP` 的日誌檔，失敗時先截短各行（避免超長行擠掉關鍵段落）、保留 `What went wrong` 段落，再把結尾組成錯誤註記。可不登入以 `curl` 查 `https://api.github.com/repos/<倉庫>/check-runs/<job id>/annotations`。  
   - `.github/workflows/release.yml`：取代每版另開分支的做法。推送版本號標籤（沒有 `v` 前綴）時觸發，先以 `check-versions` 比對標籤與檔案版本，建置三個平台的桌面安裝檔，`publish` 工作把安裝檔上傳到已存在的 Release 並核對 SHA-256。它不會自動建立 Release，所以推送標籤後要隨即以 `gh release create` 建立；`publish` 若因 Release 尚未建立而失敗，建立後重跑失敗的工作即可。  
 - 編譯警告（`setValue` 棄用、AGP 的 `android.newDsl` 等）皆可忽略。  
@@ -335,7 +335,8 @@ npm run tauri build
   - 2026-12-11 批次 2 的 APK（未發行）覆蓋安裝後：冷啟動自動跳出指紋視窗，使用者按指紋後 HaveLight 解鎖、清單正常顯示（logcat 有指紋觸碰紀錄），表示 CSP 下頁面樣式、腳本、Tauri IPC 與 `PwBio` 的回呼都正常。含 B1 的 APK（SHA-256 `8066c6d8…70c20c41`）上：測試設定檔 `b1test` 的建立、新增兩筆紀錄並讀回正確；複製密碼後 App 顯示「已複製」，以自製測試 App 讀取剪貼簿描述得到 `EXTRA_IS_SENSITIVE=true`、標籤 `ArgoVault`；但 Samsung 鍵盤的剪貼簿建議仍顯示明文（見第 9 節）。  
   - 全新安裝（B6）：使用者同意後先匯出既有設定檔的備份（SHA-256 與 `.sha256` 一致）、記下設定，`adb uninstall` 後重新安裝。首次啟動時主視窗一出現就帶 `FLAG_SECURE`；同時錄下的 10 秒畫面只有系統啟動畫面（App 圖示）與全黑，沒有任何一格露出 App 內容；設定頁的禁止截圖為勾選（取消勾選時旗標消失、勾回恢復）。之後匯回備份（匯入對話框的 SHA-256 與匯出時相同）、設定改回原值、以 `settings put secure autofill_service` 重設自動填入服務，使用者以主碼解鎖並重新註冊指紋。  
 - 0.5.0 的 release APK（SHA-256 `69ec7588…e142d1d393`，版本碼 5000）於 2026-12-11 覆蓋安裝在 SM-A1760：冷啟動自動跳出指紋視窗（CSP 加上 `child-src` 與 `frame-src` 後頁面與 `PwBio` 正常）；設定頁「信任的瀏覽器」列出 8.2 測試時信任的「Chrome Beta（com.android.chrome）」，按「全部清除」後顯示「目前沒有信任的瀏覽器」，關閉設定再開仍為空。沒有按指紋，也沒有再測自動填入。  
-- macOS 正式建置（2026-12-11）：以 `npm run tauri build -- --bundles dmg` 在本機建出 0.5.0 的 `.dmg`（SHA-256 `39396fd3…1849a8fd538`，只裝在本機、沒有發行），覆蓋安裝 `/Applications` 原有的 0.3.1。使用者確認解鎖頁正常顯示、解鎖正常（沒有說明用主碼或 Touch ID，也沒有回報卡頓），表示 CSP、導覽攔截與 Argon2id 的 Worker 在 macOS 正式版下可用；複製與匯出沒有測。`codesign --verify --deep` 回報 `code has no resources but signature indicates they must be present`，`.dmg` 內的 App 結果相同：只有主程式帶連結器產生的 ad-hoc 簽署，整個 App 沒有簽署，本機啟動不受影響。  
+- macOS 正式建置（2026-12-11）：以 `npm run tauri build -- --bundles dmg` 在本機建出 0.5.0 的 `.dmg`（SHA-256 `39396fd3…1849a8fd538`，沒有發行），覆蓋安裝 `/Applications` 原有的 0.3.1。使用者確認解鎖頁正常顯示、解鎖正常（沒有說明用主碼或 Touch ID，也沒有回報卡頓），表示 CSP、導覽攔截與 Argon2id 的 Worker 在 macOS 正式版下可用；複製與匯出沒有測。`codesign --verify --deep` 回報 `code has no resources but signature indicates they must be present`，`.dmg` 內的 App 結果相同：只有主程式帶連結器產生的 ad-hoc 簽署，整個 App 沒有簽署，本機啟動不受影響。  
+- 0.5.0 的 `.dmg` 補上 Release（2026-12-11）：同日 23:18 在 macOS 主機重建的 `.dmg`（SHA-256 `86efe1ca…5f9ef09adb`），上傳後 GitHub 算出的雜湊相符。掛載確認版本 0.5.0、arm64、識別碼 `com.havelight.pypasswords`；主程式與 `/Applications` 中安裝的 App 位元相同。標籤 `0.5.0` 之後的提交只改文件。使用者確認畫面與解鎖的是上一條的建置，重建版開啟後的表現沒有記錄；`spctl -a` 拒絕這個 App（只有連結器產生的 ad-hoc 簽署，沒有經過公證）。  
 - 實機（三星，arm64，release APK）：基本功能、設定、Enter、狀態列、轉換、匯出入、變更主碼、多選刪除、PIN、返回鍵、圖示皆 OK；`reauth` 與生物辨識 OK；自動填入版 APK 成功建置與安裝。  
 
 ### 8.2 自動填入實機結果
@@ -405,6 +406,7 @@ npm run tauri build
 - 0.4.0 實機測試（2026-12-11）沒有涵蓋的項目：裝置對裝置移轉是否排除（備份已由 `bmgr` 確認被拒）；斷電情境；裝置對裝置同步。  
 - 桌面真實 App 的存檔與刪除（6.10）在三個平台的實測；三個平台的匯出備份與複製（移除 opener 與收斂權限之後）；自有金鑰簽署；Windows Hello 的次要情境（見 6.7）；裝置對裝置同步在 Windows 與 Android 對 Android 的實測（見 6.8）；macOS 改過程式碼再重建後舊註冊是否仍可用、新增指紋後註冊失效（見 6.6）。  
 - 2026-12-11 寫入層與單一實例鎖未驗證的項目：Android 目錄 fsync 是否真正落盤（實機只確認沒有 `directory fsync failed` 警告）、`.damaged` 與暫存檔清理在實機的表現、Android 上 `createTempFile` 的實際檔名形狀（release 版讀不到 App 私有目錄）、Windows 上以改名取代既有的 `.damaged`（見 6.10）；實際桌面（GNOME Wayland）上既有視窗是否被帶到前景、macOS 與 Windows 的單一實例鎖分支（Ubuntu 主機不編譯，待 CI 與實機，見 6.11）；同步分享端驗證前逾時與 0.3.7 的互通（見 6.8）。  
+- 0.5.0 Release 的桌面安裝檔：`.dmg` 從網路下載後（帶隔離屬性）在其他 Mac 首次開啟的情形未測；`.deb` 沒有實測。  
 
 ## 9. 已知限制與待辦
 
@@ -443,10 +445,10 @@ npm run tauri build
 - 倉庫 `HaveLightII/ArgoVault`，遠端為 SSH，`main` 已推送。`src-tauri/gen/android`、`src-tauri/icons`、`app-icon.png`、兩個 lock 檔納入版控；絕不納入金鑰（`*.jks`、`*.keystore`、`keystore.properties`）、`*.apk`、`*.dmg`、`README.pdf`、`node_modules`、`src-tauri/target`、vault 資料（`*.bin`、`*.sha256`、`*.bak`、`*.tmp`），規則在根目錄 `.gitignore`；根目錄的空資料夾 `.agents`、`.aws`、`.codex` 也列入其中（來源未能確認，只知道同一台主機的另一個倉庫也有同樣三個、在同一分鐘建立的空資料夾，推測是某個工具建立的）。  
 - `src-tauri/gen/android/app/src/main/assets/argovault-af.html` 是 `syncAutofillAsset` 每次建置從 `src/index.html` 複製的產物，已列入 `.gitignore`，不納入版控。  
 - 提交前檢查：`git ls-files | grep -E '\.(bin|jks|keystore|apk|dmg|sha256)$'` 不應有輸出。  
-- 發佈：標籤為版本號本身（附註標籤，訊息 `ArgoVault <版本>`），Release 標題同訊息。推送標籤會觸發 `release.yml` 建置三個平台的桌面安裝檔（見第 7 節），它不會自動建立 Release，所以推送後隨即建立 Release，`publish` 才有地方上傳。Ubuntu 主機的 `gh` 裝在 `~/.local/bin`（2026-12-04 安裝並登入），macOS 主機的 `gh` 也已登入（0.4.0 與 0.5.0 由它發行），以 `gh release create <版本> <附件…> --verify-tag --title … --notes-file …` 建立；附件沿用檔名 `app-universal-release-aligned-debugSigned.apk` 與 `ArgoVault_<版本>_amd64.deb`。  
+- 發佈：標籤為版本號本身（附註標籤，訊息 `ArgoVault <版本>`），Release 標題同訊息。推送標籤會觸發 `release.yml` 建置三個平台的桌面安裝檔（見第 7 節），它不會自動建立 Release，所以推送後隨即建立 Release，`publish` 才有地方上傳。Ubuntu 主機的 `gh` 裝在 `~/.local/bin`（2026-12-04 安裝並登入），macOS 主機的 `gh` 也已登入（0.4.0 與 0.5.0 由它發行），以 `gh release create <版本> <附件…> --verify-tag --title … --notes-file …` 建立；附件沿用檔名 `app-universal-release-aligned-debugSigned.apk`、`ArgoVault_<版本>_amd64.deb` 與 `ArgoVault_<版本>_aarch64.dmg`。  
 - 發佈前改版本號：`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`package.json` 與兩個 lock 檔，改完執行 `node scripts/check-versions.mjs <版本>` 確認一致。Android 版本碼由 Tauri 依版本號產生（0.2.0 為 2000，0.3.7 為 3007）。同步 README 開頭的下載說明，並新增兩個語系的 `fastlane/metadata/android/<語系>/changelogs/<版本碼>.txt`。  
 - 發佈 APK 前以 `apksigner verify --print-certs` 確認簽署憑證與前一版相同（憑證摘要 `1e08a903…187b5953`），才能覆蓋升級。Release 正文寫入「版本碼 <數字>」與附件的 SHA-256；發佈後下載附件核對雜湊。  
-- `README.pdf` 不納入版控（已列入 `.gitignore`，歷史版本佔 pack 的比例大）：發佈時以 `mdtopdf README.md` 重新產生（`~/.local/bin/mdtopdf`，pandoc 加 xelatex），附在 GitHub Release。README 開頭的 shields.io 徽章是 SVG，需要 `rsvg-convert`（套件 `librsvg2-bin`，Ubuntu 主機已安裝；macOS 主機是否已有未確認），否則 LaTeX 以 `Package svg Error` 失敗。0.4.0 與 0.5.0 依「只附 APK」的決定沒有附 `README.pdf`。  
+- `README.pdf` 不納入版控（已列入 `.gitignore`，歷史版本佔 pack 的比例大）：發佈時以 `mdtopdf README.md` 重新產生（`~/.local/bin/mdtopdf`，pandoc 加 xelatex），附在 GitHub Release。README 開頭的 shields.io 徽章是 SVG，需要 `rsvg-convert`（套件 `librsvg2-bin`，Ubuntu 主機已安裝；macOS 主機是否已有未確認），否則 LaTeX 以 `Package svg Error` 失敗。0.4.0 與 0.5.0 依「只附 APK」的決定沒有附 `README.pdf`，0.5.0 補上桌面安裝檔時也沒有補。  
 - `sudo` 須在一般終端機執行：Claude Code 的 `!` 沒有終端機，會以 `A terminal is required to authenticate` 失敗。  
 
 ### F-Droid 送審與更新
@@ -512,7 +514,7 @@ tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.h
 | 0.3.6 | 2026-12-09 | `2280904` | APK、`.dmg`、`.deb`、`.exe`、`.msi` | Android 只有密碼欄時只填入密碼 |
 | 0.3.7 | 2026-12-10 | `e6f543f` | APK | 放寬 Android 自動填入的帳號欄辨識 |
 | 0.4.0 | 2026-12-11 | `cdbf699` | APK | 關閉 Android 備份與裝置移轉；寫入確認落盤並同步目錄；主檔與備份都損毀時改名保留；新安裝預設禁止截圖；同步分享端 5 秒期限；收斂外掛與權限 |
-| 0.5.0 | 2026-12-11 | `fb3113e` | APK | 網站自動填入先確認瀏覽器，設定頁可清除信任；非 https 網站一律顯示清單；複製的密碼標記為敏感；主 WebView 加 CSP 與導覽攔截 |
+| 0.5.0 | 2026-12-11 | `fb3113e` | APK；發行後補上 `.dmg`、`.deb` | 網站自動填入先確認瀏覽器，設定頁可清除信任；非 https 網站一律顯示清單；複製的密碼標記為敏感；主 WebView 加 CSP 與導覽攔截 |
 
 ## 參考資料
 

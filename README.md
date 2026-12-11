@@ -17,7 +17,7 @@ An offline, multi-profile password manager: a single-file HTML frontend packaged
 
 0.5.0 提供 Android arm64-v8a APK。網站自動填入會先確認回報網址的瀏覽器，未信任時一律先顯示清單，信任清單可在設定頁清除；不是 https 的網站一律顯示清單並提示；複製的密碼標記為敏感內容。可從 0.4.0 覆蓋升級並保留既有設定檔。[下載與發行說明](https://github.com/HaveLightII/ArgoVault/releases/tag/0.5.0)
 
-0.5.0 的桌面程式碼有修改（內容安全政策與導覽限制），只在一台 Apple Silicon Mac 以本機建置確認過畫面與解鎖，所以不提供桌面安裝檔。Windows x64、Apple Silicon Mac 與 Debian／Ubuntu amd64 請繼續使用 [0.3.6 發行頁](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.6)的安裝檔。
+0.5.0 的桌面安裝檔於發行後補上：Apple Silicon Mac 的 `.dmg` 與 Debian／Ubuntu amd64 的 `.deb`。桌面版只在一台 Apple Silicon Mac 確認過畫面與解鎖，Linux 沒有實測。本版沒有 Windows 安裝檔，Windows x64 請繼續使用 [0.3.6 發行頁](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.6)的安裝檔。
 
 F-Droid 於 2026-12-09 關閉了 0.3.6 的收錄申請。目前可從上述 GitHub Release 下載 Android 版。[F-Droid 維護者回覆](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/61406#note_4434594936)
 
@@ -182,7 +182,7 @@ GPL-3.0 license
 
 Release 0.5.0 includes an Android arm64-v8a APK. Website autofill first checks the browser that reports the address: for an untrusted browser the list is always shown first, and trusted browsers can be cleared in Settings. Sites without https always show the list with a notice, and copied passwords are marked as sensitive. You can install the APK over 0.4.0 and keep your existing profiles. [Download and release notes](https://github.com/HaveLightII/ArgoVault/releases/tag/0.5.0)
 
-The desktop code changed in 0.5.0 (content security policy and navigation limits) and was only checked for display and unlocking on one Apple Silicon Mac with a local build, so this release has no desktop installers. For Windows x64, Apple Silicon Macs and Debian/Ubuntu amd64, keep using the installers on the [0.3.6 release page](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.6).
+Desktop installers for 0.5.0 were added after the release: a `.dmg` for Apple Silicon Macs and a `.deb` for Debian/Ubuntu amd64. The desktop build was only checked for display and unlocking on one Apple Silicon Mac, and the Linux build has not been tested. This release has no Windows installer; on Windows x64, keep using the installers on the [0.3.6 release page](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.6).
 
 F-Droid closed the 0.3.6 submission on December 9, 2026. The Android APK is available from the GitHub release above. [F-Droid maintainer’s reply](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/61406#note_4434594936)
 

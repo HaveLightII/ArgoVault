@@ -4,7 +4,7 @@
 
 ## 現況
 
-- 最新發行版 0.5.0（Android 版本碼 5000，標籤提交見 `HANDOFF.md` 第 13 節），Release 只附 APK；桌面安裝檔停在 0.3.6。分支 `main`，遠端 `git@github.com:HaveLightII/ArgoVault.git`。  
+- 最新發行版 0.5.0（Android 版本碼 5000，標籤提交見 `HANDOFF.md` 第 13 節），Release 附 APK，發行後補上 Apple Silicon `.dmg`（本機建置）與 Linux `.deb`；Windows 安裝檔停在 0.3.6。分支 `main`，遠端 `git@github.com:HaveLightII/ArgoVault.git`。  
 - 0.5.0 包含批次 2（B2 CSP、B3 複製標記為敏感、B5 導覽攔截）、批次 3（B1 自動填入的瀏覽器信任）、審查修正與設定頁的信任清單。設計與驗證狀態在 `HANDOFF.md` 6.5、6.12、8.1、8.3。  
 - 設計、平台整合、建置與實機驗證紀錄都在 `HANDOFF.md`。該檔仍用於對話介面交接，其中的容器說明、快照指令與 `present_files` 規則不可刪。  
 - 2026-12-11 全專案檢視的風險報告 `docs/review-2026-12-11.md` 不納入版控，只存在 Ubuntu 主機。  
@@ -14,10 +14,10 @@
 
 ### 目前在哪裡
 
-- 0.5.0 發行（2026-12-11）：批次 2、3、審查修正與設定頁的信任清單。只附 Android APK，依 0.4.0 的決定刪除 `release.yml` 上傳的桌面安裝檔。標籤提交 `fb3113e`，CI 與 `release.yml`（run 48791964203）全部通過；下載 Release 的 APK 核對 SHA-256 `69ec7588…e142d1d393` 相符。發行紀錄見 `HANDOFF.md` 第 13 節。  
+- 0.5.0 發行（2026-12-11）：批次 2、3、審查修正與設定頁的信任清單。只附 Android APK，依 0.4.0 的決定刪除 `release.yml` 上傳的桌面安裝檔。標籤提交 `fb3113e`，CI 與 `release.yml`（run 48791964203）全部通過；下載 Release 的 APK 核對 SHA-256 `69ec7588…e142d1d393` 相符。發行紀錄見 `HANDOFF.md` 第 13 節。之後補上 `.deb`（使用者上傳，建置來源未記錄）與本機建置的 `.dmg`（SHA-256 `86efe1ca…5f9ef09adb`，GitHub 算出的雜湊相符），Release 說明的下載段落已改寫，README 同步。  
 - 批次 2、3 的獨立審查已完成：沒有嚴重問題，一項中度、五項輕微，六項都確認成立並修正，修正經一次複審（見「已驗證與未驗證」）。  
 - 設定頁「信任的瀏覽器」：列出名稱並可全部清除，使用者決定加入，沒有逐一移除。  
-- macOS：使用者要求在本機建置 `.dmg` 並安裝，已覆蓋 `/Applications` 的 0.3.1；使用者確認畫面與解鎖正常，複製與匯出沒有測。這個 `.dmg` 沒有發行。  
+- macOS：使用者要求在本機建置 `.dmg` 並安裝，已覆蓋 `/Applications` 的 0.3.1；使用者確認畫面與解鎖正常，複製與匯出沒有測。這個 `.dmg` 沒有發行；之後重建的 `.dmg` 已補上 0.5.0 Release，主程式與 `/Applications` 中的 App 相同（`HANDOFF.md` 8.1）。  
 - 本機檢查全過：`npm test` 14 項、`check-versions`、`cargo test --lib` 36 項、介面測試 28 項、Android JUnit 18 項。  
 
 ### 實機測試的環境
@@ -83,6 +83,7 @@
 | 2026-12-11 | 版本號改為 0.5.0、只附 APK | 使用者指示增版發行；新增功能，依前例遞增次版號。沿用 0.4.0 的決定：桌面只在一台 Mac 確認過畫面與解鎖。使用者要求的本機 `.dmg` 只安裝在本機，不發行 |
 | 2026-12-11 | 取不到 scheme 的網站請求視同不是 https | 審查發現 Android 8.x 與不回報 scheme 的瀏覽器會讓 http 網站被就地填入。改為只有 scheme 為 https 才可能就地填入，其餘只顯示清單並提示「無法確認此網站使用加密連線」。代價是 Android 8.x 上信任的瀏覽器也一律顯示清單。Claude 依使用者「http 一律顯示清單與警告」的原意決定，使用者可推翻 |
 | 2026-12-11 | 介面測試以 Tauri 相同的 CSP 提供頁面，自動填入以假的 `PwAF` 測試 | 主 session 的決定。CSP 違規會讓測試失敗，B1 的分支不必上手機也有回歸測試 |
+| 2026-12-11 | 0.5.0 發行後補上 `.dmg` 與 `.deb` | 使用者決定，取代同日「只附 APK」的決定。`.deb` 由使用者上傳；`.dmg` 是 macOS 主機的本機建置，只有 ad-hoc 簽署、沒有經過公證。Windows 安裝檔仍沿用 0.3.6 |
 
 本次由我決定的事：  
 
@@ -125,7 +126,7 @@
 | B8 | 核心 | Argon2id 參數 | 未動。目前等於 OWASP 最低建議值（憑記憶，未查證）；改用 WebAssembly 時以檔頭版本碼 `0x02` 提高記憶體用量 | 與路線圖的 WebAssembly 項目一起做 |
 | B9 | 核心 | Android 寫入的殘餘風險 | 0.4.0。`VaultFiles.change` 在改名與刪除後對目錄 fsync，並在鎖內清理殘留的暫存檔；存檔流程已在 SM-A1760 與 SM-A076B 重測，logcat 沒有 `directory fsync failed` | 目錄 fsync 是否真正落盤；`createTempFile` 的實際檔名形狀（release 版讀不到 App 私有目錄） |
 | B10 | 核心 | 主檔與 `.bak` 都不可用時的同名新建 | 0.4.0。損毀的主檔改名為 `<名稱>.bin.damaged` 保留，只留最近一份，刪除設定檔時一併刪除；桌面、Android 與介面測試的假 IPC 一致 | Windows 上以改名取代既有的 `.damaged` 未測；實機無法直接檢查 |
-| B11 | 一般 | 發行前的實測清單 | 0.4.0 與 0.5.0 都依此發行，Android 部分已完成；使用者決定兩版都只附 APK | 桌面三個平台的存檔、刪除設定檔、匯出備份與複製（macOS 0.5.0 只確認畫面與解鎖） |
+| B11 | 一般 | 發行前的實測清單 | 0.4.0 與 0.5.0 都依此發行，Android 部分已完成；0.4.0 只附 APK；0.5.0 發行後補上 `.dmg` 與 `.deb` | 桌面三個平台的存檔、刪除設定檔、匯出備份與複製（macOS 0.5.0 只確認畫面與解鎖） |
 | B12 | 一般 | macOS 主機的 NDK 統一 | 完成，改為 `27.2.12479018` | 無 |
 
 ### 批次 2 動工前的查證結果（2026-12-11）
@@ -194,6 +195,7 @@ B3（複製標記為敏感）：
 - B 批次 1：`browser/mod.rs`、`browser/install.rs` 與 `lib.rs` 的 macOS、Windows 分支沒有實際操作過；實際桌面上第二個實例是否把既有視窗帶到前景；同步與 0.3.7 的互通。  
 - Android：裝置對裝置移轉是否排除、斷電情境、目錄 fsync 是否真正落盤、外部導覽的攔截、release 版 Worker 是否在 CSP 下執行、詢問畫面連點、真正的第三方 App。  
 - 沒有裝置：Android 8.x（取不到 scheme）、Safari 15.5 以前的 WebKit。  
+- 0.5.0 Release 的 `.dmg` 只有 ad-hoc 簽署、沒有經過公證，其他 Mac 下載後首次開啟的情形未測；`.deb` 沒有實測。  
 
 ## 本次學到的事
 
