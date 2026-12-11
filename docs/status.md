@@ -7,7 +7,7 @@
 - 最新發行版 0.3.7（Android 版本碼 3007）；桌面安裝檔停在 0.3.6。`main` 的版本號已改為 0.4.0（版本碼 4000），尚未發行、尚未打標籤。分支 `main`，遠端 `git@github.com:HaveLightII/ArgoVault.git`。  
 - 設計、平台整合、建置與實機驗證紀錄都在 `HANDOFF.md`。該檔仍用於對話介面交接，其中的容器說明、快照指令與 `present_files` 規則不可刪。  
 - A 批（A1 至 A9）與 B6 已於 2026-12-11 實作完成並通過本機檢查。專案層 `CLAUDE.md` 已建立。這些變更尚未發行。0.4.0 已於 2026-12-11 裝到 SM-A1760 實測（備份被拒、存檔流程通過、禁止截圖設定維持），細節見「已驗證與未驗證」。  
-- B 批次 1（B4、B7、B9、B10）已於 2026-12-11 實作、審查並通過本機檢查，尚未發行，也尚未推送，所以 macOS 與 Windows 的編譯還沒有經過 CI。批次 2 為 B2、B3、B5，批次 3 為 B1；B6 的全新安裝驗證、B8、B11、B12 不在這一輪。  
+- B 批次 1（B4、B7、B9、B10）已於 2026-12-11 實作、審查並通過本機檢查，已推送（`981435c`），尚未發行。CI 第八次執行 6 個工作全部通過，macOS 與 Windows 的分支已由 CI 編譯並通過單元測試；這兩個平台的實際操作仍未測。批次 2 為 B2、B3、B5，批次 3 為 B1；B6 的全新安裝驗證、B8、B11、B12 不在這一輪。  
 - 2026-12-11 全專案檢視的各項風險說明與依據在 `docs/review-2026-12-11.md`，需要時只讀對應的段落。該檔依使用者決定不納入版控（`.gitignore` 的 `docs/review-*.md`），只存在 Ubuntu 主機。  
 - CI 首次執行（2026-12-11，提交 `33cdc64`）：`node` 與三個平台的 `rust` 通過；`ui` 失敗，原因是介面語言預設跟隨瀏覽器語系而 runner 是英文，屬測試假設問題，已修正；`android` 在 `tauri android build` 步驟失敗，原因未能查明（工作日誌需要登入，公開註記只有 `Process completed with exit code 1.`）。  
 - CI 第二次執行（提交 `f6f333f`，只含介面測試修正與 `android` 的日誌註記）：6 個工作全部通過。耗時：`node` 0.2 分、`ui` 0.9 分、`rust` 在 ubuntu-24.04 2.3 分、macos-15 2.4 分、windows-2025 3.3 分、`android` 4.4 分。`release.yml` 尚未執行，要到下次發行才會實跑。  
@@ -83,14 +83,14 @@
 | B1 | 核心 | 自動填入的來源信任 | `ArgoAutofillService.kt:159` 目前只在沒有網域時才取 App 簽章，改為一律取得並傳給驗證畫面；某套件第一次提供 `webDomain` 時詢問是否信任它為瀏覽器，記下套件與憑證；未信任前不走就地直接填入（`src/index.html:1199-1200`），來源列（`:1188`）同時顯示 App 名稱與套件。`http` 來源一律顯示清單與警告（`scheme` 已傳入但前端未使用） | 信任清單存原生端 SharedPreferences（已決定），由 `PwAF` 新增讀寫方法。詢問畫面的設計須先給使用者看過；新增的詢問文字須加進 `EN` 字典；實機驗證 |
 | B2 | 核心 | 主 WebView 加 CSP | `src-tauri/tauri.conf.json:18-20`（目前 `"csp": null`），起點為 `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; worker-src blob:; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'` | 三個平台實測。頁面大量使用 `style` 屬性；Tauri 對 `style-src` 注入 nonce 後 `'unsafe-inline'` 可能失效，需要 `dangerousDisableAssetCspModification: ["style-src"]`，這點憑記憶，未查證。Worker 被擋時程式會退回主執行緒 |
 | B3 | 一般 | 複製密碼標記為敏感 | `PwBio.kt` 新增帶 `ClipDescription.EXTRA_IS_SENSITIVE` 的複製方法，`src/index.html:674` 的 `copy()` 在 Android 改用它 | Android 13 以上實機確認預覽不顯示明文 |
-| B4 | 核心 | 桌面單一實例鎖涵蓋 Linux | 程式碼已完成（2026-12-11）：鎖與喚起既有視窗的機制移到 `src-tauri/src/instance.rs`，三個桌面平台共用；細節見 `HANDOFF.md` | 實際桌面（GNOME Wayland）上既有視窗是否被帶到前景；macOS 與 Windows 的分支在這台主機不會被編譯，待 CI 與實機 |
+| B4 | 核心 | 桌面單一實例鎖涵蓋 Linux | 程式碼已完成（2026-12-11）：鎖與喚起既有視窗的機制移到 `src-tauri/src/instance.rs`，三個桌面平台共用；細節見 `HANDOFF.md` | 實際桌面（GNOME Wayland）上既有視窗是否被帶到前景；macOS 與 Windows 的分支已由 CI 編譯並通過單元測試（`981435c`），實機未測 |
 | B5 | 核心 | `PwBio` 掛載方式 | 封鎖主 WebView 的外部導覽（已決定；`MainActivity.kt:31` 的 `addJavascriptInterface` 保留），以 Tauri 的導覽攔截只允許 App 自己的來源；`PwBio.kt:56` 的字串拼接改用 `JSONObject.quote` | 實機重測生物辨識流程（`HANDOFF.md` 8.2 第 8、9 項） |
 | B6 | 一般 | 禁止截圖預設開 | 程式碼已完成（`src/index.html:416` 的 `DEF.secure` 為 `true`，`MainActivity.kt` 的 `applySecure()` 出錯時維持保護），待實機確認 | 既有使用者關閉的設定維持關閉，已實機確認；新安裝預設開啟與首次啟動有無空窗仍待全新安裝時確認 |
 | B7 | 核心 | 同步監聽迴圈 | 程式碼已完成（2026-12-11）：配對碼驗證前共用 5 秒總期限（`sync.rs` 的 `PRE`），維持序列處理 | 與 0.3.7 的互通、Android 實機與區網上的表現未測。已知限制：同時有兩條以上不送資料的連線排隊時，排在後面的接收端仍會逾時 |
 | B8 | 核心 | Argon2id 參數 | 目前等於 OWASP 最低建議值（憑記憶，未查證）。現在不動；改用 WebAssembly 時以檔頭版本碼 `0x02` 提高記憶體用量 | 與路線圖的 WebAssembly 項目一起做 |
 | B9 | 核心 | Android 寫入的殘餘風險 | 程式碼已完成（2026-12-11）：`VaultFiles.change` 在改名與刪除後對目錄 fsync，並在鎖內清理殘留的暫存檔 | 實機：存檔流程重測；以 logcat 確認沒有 `directory fsync failed` 警告；`createTempFile` 的實際檔名形狀 |
 | B10 | 核心 | 主檔與 `.bak` 都不可用時的同名新建 | 程式碼已完成（2026-12-11）：寫入新主檔前把損毀的主檔改名為 `<名稱>.bin.damaged`，只留最近一份，刪除設定檔時一併刪除；桌面、Android 與介面測試的假 IPC 一致。前端的 `storeGet` 只快取可用的檔案，所以新建與匯入在這種情況不會跳出同名確認 | Windows 上以改名取代既有的 `.damaged` 未測；實機無法直接檢查（release 版讀不到 App 私有目錄） |
-| B11 | 一般 | 發行前的實測清單 | 桌面三個平台：存檔、刪除設定檔、匯出備份、複製。Android：備份排除、存檔流程與升級後的禁止截圖設定已在 SM-A1760 完成；剩下自動填入的填入與儲存彈窗、生物辨識解鎖、全新安裝的禁止截圖預設。發行當下：改 README 第 18、183 行的下載段落（目前指向 `releases/tag/0.3.7`）；打標籤 `0.4.0` 並建立 Release（`release.yml` 會在推送標籤時首次實跑，建置桌面安裝檔）；`HANDOFF.md` 第 13 節加上 0.4.0 一列 | 無 |
+| B11 | 一般 | 發行前的實測清單 | 桌面三個平台：存檔、刪除設定檔、匯出備份、複製。Android：備份排除、存檔流程與升級後的禁止截圖設定已在 SM-A1760 完成；剩下自動填入的填入與儲存彈窗、生物辨識解鎖、全新安裝的禁止截圖預設。發行當下：改 README 第 18、183 行的下載段落（目前指向 `releases/tag/0.3.7`）；打標籤 `0.4.0` 並建立 Release（`release.yml` 會在推送標籤時首次實跑，建置桌面安裝檔）；`HANDOFF.md` 第 13 節加上 0.4.0 一列 | 實機測過的 APK 建於 B 批次 1 之前，發行前要以最新的 `main` 重建並重測（寫入路徑已改，自動填入的儲存彈窗也走這段程式）。A4 收斂了對話框與剪貼簿的權限，桌面真實 App 的匯出與複製要實際操作一次。`release.yml` 會附上四個安裝檔（`.exe`、`.msi`、`.deb`、`.dmg`），缺一個 `publish` 就失敗，而且 Release 必須先存在；Windows 與 macOS 的安裝檔是否一併公開，待使用者決定 |
 | B12 | 一般 | macOS 主機的 NDK 統一 | 由 28.2 改為 `27.2.12479018` | 無 |
 
 ### 批次 2 動工前的查證結果（2026-12-11）
@@ -136,6 +136,7 @@ B3（複製標記為敏感）：
 - `VaultFilesTest` 13 項通過（B 批次 1 之後；A 批時為 4 項）。  
 - B4 的第二實例實測：以 Xvfb 虛擬顯示加隔離的 `XDG_DATA_HOME` 啟動除錯組態的執行檔，第一個實例建立 `instance.lock` 與 `session.json`（目錄權限 700）；第二個實例約 45 毫秒後以結束碼 0 結束，第一個仍在執行、視窗數維持 1；第一個結束後再啟動可以取得鎖。修正後的建置重跑一次，結果相同。  
 - B 批次 1 的程式碼經一輪獨立審查（一項中度、五項輕微）、修正與複審，複審沒有新發現。  
+- CI 第八次執行（`981435c`，B 批次 1）6 個工作全部通過：`node` 0.2 分、`ui` 0.8 分、`rust` 在 ubuntu-24.04 2.5 分、macos-15 1.8 分、windows-2025 2.3 分、`android` 2.7 分。  
 - release 合併 manifest 含三個備份屬性。  
 - `node scripts/check-versions.mjs` 回報 `OK: all versions are 0.4.0`。  
 - 核心變更經過兩輪獨立審查，第二輪沒有嚴重或中度發現。  
@@ -156,7 +157,7 @@ B3（複製標記為敏感）：
 - 這次實機沒有測到的：新安裝時禁止截圖預設開啟與首次啟動有無空窗（需要全新安裝）；自動填入的填入與儲存彈窗（`AutofillSaveActivity` 的寫入路徑）；生物辨識解鎖（只按了「改用主碼」取消，沒有驗證）；裝置對裝置移轉是否排除；斷電情境。  
 - 其他實機測試（Windows、macOS 與其他 Android 機型）。  
 - 桌面真實 App 的存檔與刪除。  
-- B 批次 1：`browser/mod.rs`、`browser/install.rs` 與 `lib.rs` 的 macOS、Windows 分支只經逐行對照，沒有編譯過；實際桌面上第二個實例是否把既有視窗帶到前景（虛擬顯示沒有視窗管理員，看不出來）；Android 實機上的目錄 fsync、暫存檔清理與存檔流程；同步與 0.3.7 的互通。  
+- B 批次 1：`browser/mod.rs`、`browser/install.rs` 與 `lib.rs` 的 macOS、Windows 分支只有 CI 的編譯與單元測試，沒有在這兩個平台實際操作過；實際桌面上第二個實例是否把既有視窗帶到前景（虛擬顯示沒有視窗管理員，看不出來）；Android 實機上的目錄 fsync、暫存檔清理與存檔流程；同步與 0.3.7 的互通。  
 
 ## 本次學到的事
 
