@@ -1,5 +1,6 @@
 package com.havelight.pypasswords
 
+import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
@@ -99,14 +100,18 @@ class AutofillAuthActivity : AutofillWindow() {
       finish()
       return
     }
+    val domain = intent.getStringExtra("domain") ?: ""
+    val pkg = intent.getStringExtra("pkg") ?: ""
+    val cert = intent.getStringExtra("cert") ?: ""
     val req = JSONObject()
-      .put("domain", intent.getStringExtra("domain") ?: "")
+      .put("domain", domain)
       .put("scheme", intent.getStringExtra("scheme") ?: "")
-      .put("pkg", intent.getStringExtra("pkg") ?: "")
-      .put("cert", intent.getStringExtra("cert") ?: "")
+      .put("pkg", pkg)
+      .put("cert", cert)
       .put("label", intent.getStringExtra("label") ?: "")
 
-    loadWindow { it.addJavascriptInterface(PwAF(this, req.toString()), "PwAF") }
+    val trust = BrowserTrust(this, if (domain.isBlank()) "" else pkg, cert)
+    loadWindow { it.addJavascriptInterface(PwAF(this, req.toString(), trust), "PwAF") }
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() { cancelFlow() }
     })
@@ -136,10 +141,29 @@ class AutofillAuthActivity : AutofillWindow() {
   }
 }
 
+// 信任的瀏覽器（B1）：網站請求的網址由發出請求的 App 回報，ArgoVault 無法查證。
+// 以套件名稱對應簽章憑證 SHA-256，存在本 App 的 SharedPreferences（備份與裝置移轉皆排除），不同步也不匯出。
+// pkg 為空字串表示不是網站請求，一律不信任也不可加入。
+class BrowserTrust(context: Context, private val pkg: String, private val cert: String) {
+  private val prefs = context.getSharedPreferences("af_trusted_browsers", Context.MODE_PRIVATE)
+  private val usable get() = pkg.isNotEmpty() && cert.isNotEmpty()
+
+  fun trusted(): Boolean = usable && prefs.getString(pkg, null) == cert
+
+  fun add(): Boolean = usable && prefs.edit().putString(pkg, cert).commit()
+}
+
 @RequiresApi(Build.VERSION_CODES.O)
-class PwAF(private val act: AutofillAuthActivity, private val reqJson: String) : AutofillVault(act.dataDir, 64L * 1024 * 1024) {
+class PwAF(private val act: AutofillAuthActivity, private val reqJson: String, private val browsers: BrowserTrust) :
+  AutofillVault(act.dataDir, 64L * 1024 * 1024) {
   @JavascriptInterface
   fun request(): String = reqJson
+
+  @JavascriptInterface
+  fun trusted(): Boolean = browsers.trusted()
+
+  @JavascriptInterface
+  fun trust(): Boolean = browsers.add()
 
   @JavascriptInterface
   fun fill(user: String, pass: String) {

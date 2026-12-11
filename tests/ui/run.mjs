@@ -3,12 +3,26 @@
 // 含 usable 判斷、.bak 與 .bin.damaged）。
 // 環境變數：PLAYWRIGHT_CORE（playwright-core 的模組路徑）、CHROME_PATH（預設 /usr/bin/google-chrome）。
 import { createRequire } from "node:module";
-import { existsSync } from "node:fs";
+import { createHash, randomInt } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const indexUrl = pathToFileURL(path.resolve(here, "../../src/index.html")).href;
+const indexUrl = "http://tauri.localhost/index.html";
+// 與 Tauri 相同：以 tauri.conf.json 的 CSP 提供頁面，行內 <script> 以 SHA-256 雜湊放行、<style> 加上 nonce
+// （tauri-codegen context.rs 的 inject_script_hashes 與 tauri-utils html.rs 的 inject_nonce_token）。
+const servePage = () => {
+  let html = readFileSync(path.resolve(here, "../../src/index.html"), "utf8");
+  const policy = JSON.parse(readFileSync(path.resolve(here, "../../src-tauri/tauri.conf.json"), "utf8")).app.security.csp;
+  if (!/script-src[^;]*/.test(policy) || !/style-src[^;]*/.test(policy)) throw new Error("tauri.conf.json 的 CSP 缺少 script-src 或 style-src");
+  const hashes = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].filter(m => m[1])
+    .map(m => `'sha256-${createHash("sha256").update(m[1].replace(/\r\n?/g, "\n")).digest("base64")}'`);
+  const nonce = String(randomInt(2 ** 47));
+  html = html.replace(/<style>/g, `<style nonce="${nonce}">`);
+  const csp = policy.replace(/script-src[^;]*/, m => `${m} ${hashes.join(" ")}`).replace(/style-src[^;]*/, m => `${m} 'nonce-${nonce}'`);
+  return { html, csp };
+};
 const chromePath = process.env.CHROME_PATH || "/usr/bin/google-chrome";
 
 function loadPlaywright() {
@@ -35,11 +49,14 @@ if (!existsSync(chromePath)) {
 }
 
 const fakeTauri = () => {
+  document.addEventListener("securitypolicyviolation", e => console.error(`CSP 違規：${e.violatedDirective} ${e.blockedURI}`));
   const files = new Map();
-  try {
-    const seed = sessionStorage.getItem("__seed");
-    if (seed) { for (const [k, v] of JSON.parse(seed)) files.set(k, Uint8Array.from(v)); sessionStorage.removeItem("__seed"); }
-  } catch {}
+  // 種子由網址帶入（見 reboot），不經 sessionStorage：CI 曾偶發「.damaged 不是舊主檔」，症狀與重新載入後種子未載入相符（未證實）。
+  const seed = new URLSearchParams(location.search).get("seed");
+  if (seed) {
+    for (const [k, v] of JSON.parse(seed)) files.set(k, Uint8Array.from(v));
+    history.replaceState(null, "", location.href.split("?")[0]);
+  }
   const dirs = new Set(["/data"]);
   const clip = [];
   const log = { dialogSave: [], writes: [] };
@@ -148,6 +165,13 @@ page.setDefaultTimeout(SLOW);
 page.on("pageerror", e => errors.push("pageerror: " + e.message));
 page.on("console", m => { if (m.type() === "error") errors.push("console.error: " + m.text()); });
 await page.addInitScript(fakeTauri);
+const appHost = u => u.host === "tauri.localhost";
+const serveRoute = route => {
+  if (new URL(route.request().url()).pathname !== "/index.html") return route.fulfill({ status: 404, body: "" });
+  const { html, csp } = servePage();
+  return route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", headers: { "content-security-policy": csp }, body: html });
+};
+await page.route(appHost, serveRoute);
 
 const toastText = () => page.locator("#toast").innerText();
 const clearToast = () => page.evaluate(() => { const t = document.querySelector("#toast"); clearTimeout(t._t); t.className = ""; t.textContent = ""; });
@@ -171,6 +195,14 @@ const diskSha = async name => page.evaluate(async n => {
   return b ? window.__fake.sha(b) : null;
 }, name);
 const disk = (p) => page.evaluate(k => { const b = window.__fake.files.get(k); return b ? [...b] : null; }, p);
+const reboot = async () => {
+  const seed = await page.evaluate(() => JSON.stringify([...window.__fake.files].map(([k, v]) => [k, [...v]])));
+  const booted = page.waitForEvent("console", { predicate: m => m.text().startsWith("[PW] storeInit"), timeout: SLOW });
+  await page.goto(indexUrl + "?seed=" + encodeURIComponent(seed));
+  await booted;
+  assert(!new URL(page.url()).search, "網址仍帶種子");
+  await page.locator("#gate:not([hidden])").waitFor();
+};
 const ids = () => page.$$eval("#ul .it", els => els.map(e => e.dataset.id));
 const select = id => page.click(`#ul .it[data-id="${id}"]`);
 const fillRec = async (r) => {
@@ -191,6 +223,23 @@ const booted = page.waitForEvent("console", { predicate: m => m.text().startsWit
 await page.goto(indexUrl);
 await booted;
 await page.locator("#gate:not([hidden])").waitFor();
+
+await step("CSP 生效：行內 style 屬性被擋，違規會記為錯誤", async () => {
+  const n = errors.length;
+  const reported = page.waitForEvent("console", { predicate: m => m.text().startsWith("CSP 違規：style-src"), timeout: 5000 });
+  const color = await page.evaluate(() => {
+    const d = document.createElement("div");
+    d.innerHTML = '<span style="color: rgb(1, 2, 3)"></span>';
+    document.body.append(d);
+    const c = getComputedStyle(d.firstChild).color;
+    d.remove();
+    return c;
+  });
+  assert(color !== "rgb(1, 2, 3)", "行內 style 未被擋");
+  await reported;
+  assert(errors.slice(n).some(e => e.includes("CSP 違規")), "違規未記入錯誤");
+  errors.splice(n);
+});
 
 await step("新安裝：禁止截圖預設為開", async () => {
   await page.click("#bSet");
@@ -426,15 +475,11 @@ await step("刪除設定檔成功，同名重建後可存檔", async () => {
 
 await step("檔名含 . 的設定檔：可解鎖、存檔回報不支援字元且不改檔、可刪除", async () => {
   const dotted = "/data/vault/my.vault.bin";
-  await page.evaluate(async () => {
+  await page.evaluate(() => {
     const f = window.__fake;
     f.files.set("/data/vault/my.vault.bin", f.files.get("/data/vault/uitest.bin").slice());
-    sessionStorage.setItem("__seed", JSON.stringify([...f.files].map(([k, v]) => [k, [...v]])));
   });
-  const booted2 = page.waitForEvent("console", { predicate: m => m.text().startsWith("[PW] storeInit"), timeout: SLOW });
-  await page.reload();
-  await booted2;
-  await page.locator("#gate:not([hidden])").waitFor();
+  await reboot();
   await page.selectOption("#uSel", "my.vault");
   await unlock();
   assert((await page.locator("#prof").innerText()) === "my.vault", "設定檔名稱");
@@ -469,12 +514,9 @@ await step("主檔損毀時同名新建：舊位元組留在 .bin.damaged，刪�
     const f = window.__fake;
     f.files.set(k, Uint8Array.from(m));
     f.files.set(k + ".bak", Uint8Array.from(b));
-    sessionStorage.setItem("__seed", JSON.stringify([...f.files].map(([k, v]) => [k, [...v]])));
   }, [k, brokenMain, brokenBak]);
-  const booted3 = page.waitForEvent("console", { predicate: m => m.text().startsWith("[PW] storeInit"), timeout: SLOW });
-  await page.reload();
-  await booted3;
-  await page.locator("#gate:not([hidden])").waitFor();
+  await reboot();
+  assert(JSON.stringify(await disk(k)) === JSON.stringify(brokenMain), "種子未載入");
   assert(!(await inGateList("broken")), "損毀的設定檔不應出現在清單");
   await clearToast();
   await page.click('.tabs button[data-t="C"]');
@@ -521,6 +563,111 @@ await step("切換為英文介面：流程無漏翻或錯誤", async () => {
   const gate = await page.locator("#gate").innerText();
   assert(!cjk.test(gate), "解鎖頁仍有中文：" + gate);
   await unlock();
+});
+
+// 自動填入（B1）：另開 context，以假的 PwAF 載入同一頁（CSP 相同）。沒有 PwBio，生物辨識不可用，頁面一律改為完整畫面並以主碼解鎖；
+// 「就地模式下恰有一筆符合」的分支，以解鎖前把 body 加回 afq 模擬指紋解鎖後的狀態。
+const afUrl = "https://example.com/login", afPw = "Af-Pw-1!";
+await step("自動填入：準備含網址的紀錄", async () => {
+  await addRecord({ accountType: "AF", accountName: "af-user", url: afUrl, password: afPw }, /Saved|encrypted/i);
+});
+const afVault = await page.evaluate(() => {
+  const b = window.__fake.files.get("/data/vault/uitest.bin");
+  let s = "";
+  for (const x of b) s += String.fromCharCode(x);
+  return btoa(s);
+});
+const afCtx = await browser.newContext({ locale: "zh-TW", userAgent, viewport: { width: 420, height: 800 } });
+await afCtx.route(appHost, serveRoute);
+const fakeAf = ({ vault, req, trusted }) => {
+  document.addEventListener("securitypolicyviolation", e => console.error(`CSP 違規：${e.violatedDirective} ${e.blockedURI}`));
+  const st = window.__af = { trusted, trustCalls: 0, filled: null, cancelled: 0, opaque: 0 };
+  window.PwAF = {
+    request: () => JSON.stringify(req),
+    profiles: () => JSON.stringify(["uitest"]),
+    read: (name, ext) => (name === "uitest" && ext === ".bin" ? vault : ""),
+    settings: () => "{}",
+    trusted: () => st.trusted,
+    trust: () => { st.trustCalls++; st.trusted = true; return true; },
+    fill: (u, p) => { st.filled = [u, p]; },
+    cancel: () => { st.cancelled++; },
+    opaque: () => { st.opaque++; },
+  };
+};
+const chrome = { pkg: "com.android.chrome", cert: "ab12", label: "Chrome" };
+const afOpen = async (req, trusted = false) => {
+  const p = await afCtx.newPage();
+  p.setDefaultTimeout(SLOW);
+  p.on("pageerror", e => errors.push("af pageerror: " + e.message));
+  p.on("console", m => { if (m.type() === "error") errors.push("af console.error: " + m.text()); });
+  await p.addInitScript(fakeAf, { vault: afVault, req, trusted });
+  const booted = p.waitForEvent("console", { predicate: m => m.text().startsWith("[PW] storeInit"), timeout: SLOW });
+  await p.goto(indexUrl);
+  await booted;
+  return p;
+};
+const afState = p => p.evaluate(() => ({ ...window.__af }));
+const afUnlockInline = async p => {
+  await p.locator("#gate:not([hidden])").waitFor();
+  await p.fill("#uPw", PW);
+  await p.evaluate(() => { document.body.classList.add("afq"); document.querySelector("#bUnlock").click(); });
+};
+
+await step("自動填入：未信任的瀏覽器先詢問；「這次不信任」後只顯示清單並標示回報者", async () => {
+  const p = await afOpen({ domain: "example.com", scheme: "https", ...chrome });
+  await p.locator("#afAsk:not([hidden])").waitFor();
+  const ask = await p.locator("#afAskSrc").innerText();
+  assert(ask.includes("Chrome（com.android.chrome）") && ask.includes("example.com"), "詢問內容 " + ask);
+  assert(await p.isVisible("#afTrust") && !(await p.isVisible("#afAskErr")), "信任按鈕");
+  await p.click("#afOnce");
+  await afUnlockInline(p);
+  await p.locator("#afp:not([hidden])").waitFor();
+  const st = await afState(p);
+  assert(st.filled === null && st.trustCalls === 0, "不應直接填入或加入信任");
+  const src = await p.locator("#afSrc").innerText();
+  assert(src.includes("回報者：Chrome（com.android.chrome）"), "來源 " + src);
+  await p.click("#afUl .afit");
+  assert(JSON.stringify((await afState(p)).filled) === JSON.stringify(["af-user", afPw]), "點選後填入");
+  await p.close();
+});
+
+await step("自動填入：「信任此瀏覽器」後就地模式恰有一筆符合時直接填入", async () => {
+  const p = await afOpen({ domain: "www.example.com", scheme: "https", ...chrome });
+  await p.locator("#afAsk:not([hidden])").waitFor();
+  await p.click("#afTrust");
+  assert((await afState(p)).trustCalls === 1, "trust 次數");
+  await afUnlockInline(p);
+  await p.waitForFunction(() => window.__af.filled !== null);
+  assert(JSON.stringify((await afState(p)).filled) === JSON.stringify(["af-user", afPw]), "填入內容");
+  assert(await p.locator("#afp").isHidden(), "不應顯示清單");
+  await p.close();
+});
+
+await step("自動填入：已信任時不詢問；http 網站仍只顯示清單並警告", async () => {
+  const p = await afOpen({ domain: "example.com", scheme: "http", ...chrome }, true);
+  await p.locator("#gate:not([hidden])").waitFor();
+  assert(await p.locator("#afAsk").isHidden(), "不應詢問");
+  await afUnlockInline(p);
+  await p.locator("#afp:not([hidden])").waitFor();
+  assert((await afState(p)).filled === null, "不應直接填入");
+  assert(/未加密的 http/.test(await p.locator("#afWarn").innerText()), "缺少 http 警告");
+  assert(!(await p.locator("#afSrc").innerText()).includes("回報者"), "已信任時不顯示回報者");
+  await p.close();
+});
+
+await step("自動填入：App 請求不詢問；取不到簽章時不可信任，取消即結束", async () => {
+  const a = await afOpen({ domain: "", scheme: "", pkg: "com.example.app", cert: "cd34", label: "Example" });
+  await a.locator("#gate:not([hidden])").waitFor();
+  assert(await a.locator("#afAsk").isHidden(), "App 請求不應詢問");
+  await a.close();
+  const p = await afOpen({ domain: "example.com", scheme: "https", pkg: "com.unknown.browser", cert: "", label: "" });
+  await p.locator("#afAsk:not([hidden])").waitFor();
+  assert(await p.locator("#afTrust").isHidden(), "不應可信任");
+  assert(/無法取得此 App 的簽章/.test(await p.locator("#afAskErr").innerText()), "缺少簽章說明");
+  assert((await p.locator("#afAskSrc").innerText()).includes("com.unknown.browser"), "未顯示套件名稱");
+  await p.click("#afAskNo");
+  assert((await afState(p)).cancelled === 1, "取消");
+  await p.close();
 });
 
 await step("全程無 pageerror 與 console error", async () => {

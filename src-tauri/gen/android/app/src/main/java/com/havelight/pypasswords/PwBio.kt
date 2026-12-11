@@ -1,11 +1,15 @@
 package com.havelight.pypasswords
 
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import android.view.autofill.AutofillManager
 import android.os.Build
+import android.os.PersistableBundle
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
@@ -16,8 +20,11 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import org.json.JSONObject
 import java.security.KeyStore
 import java.security.MessageDigest
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -53,7 +60,8 @@ class PwBio(private val activity: FragmentActivity, private val webView: WebView
   }
 
   private fun reply(id: String, code: String, data: String = "") {
-    val js = "window.__pwBioDone&&window.__pwBioDone(\"$id\",\"$code\",\"$data\")"
+    // 三個值都以 JSON 字串常值帶入，id 來自頁面，不能直接拼進 JavaScript。
+    val js = "window.__pwBioDone&&window.__pwBioDone(${JSONObject.quote(id)},${JSONObject.quote(code)},${JSONObject.quote(data)})"
     activity.runOnUiThread { webView.evaluateJavascript(js, null) }
   }
 
@@ -186,6 +194,28 @@ class PwBio(private val activity: FragmentActivity, private val webView: WebView
         reply(id, "error", e.javaClass.simpleName)
       }
     }
+  }
+
+  // 複製密碼（B3）：標記為敏感，Android 13 起系統的剪貼簿預覽不顯示內容。在主執行緒寫入，最多等 2 秒回報結果。
+  @JavascriptInterface
+  fun copySecret(text: String): Boolean {
+    val done = CountDownLatch(1)
+    var ok = false
+    activity.runOnUiThread {
+      try {
+        val clip = ClipData.newPlainText("ArgoVault", text)
+        clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+        val cm = activity.getSystemService(ClipboardManager::class.java)
+        if (cm != null) {
+          cm.setPrimaryClip(clip)
+          ok = true
+        }
+      } catch (e: Exception) {
+      } finally {
+        done.countDown()
+      }
+    }
+    return done.await(2, TimeUnit.SECONDS) && ok
   }
 
   // 區域網路權限（裝置對裝置同步用）：Android 17（API 37）起強制，較舊版本視為已允許。

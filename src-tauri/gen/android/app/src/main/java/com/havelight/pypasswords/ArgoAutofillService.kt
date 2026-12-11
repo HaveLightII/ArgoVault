@@ -156,11 +156,14 @@ class ArgoAutofillService : AutofillService() {
       ?: plain.firstOrNull { labels(it.node).any(userWords::containsMatchIn) }
       ?: candidates.takeWhile { inputs.indexOf(it) < inputs.indexOf(pw) }.lastOrNull()?.takeIf { it in plain }
 
-    val app = if (pw.domain.isBlank()) appInfo(pkg) else null
+    // 發出請求的 App：App 請求時是登入對象；網站請求時是回報網址的瀏覽器，驗證畫面據此判斷是否為信任的瀏覽器（B1）。
+    // 每個 extra 都要設定（即使是空字串）：PendingIntent 可變，fill-in 只能補上原本沒有的 extra。
+    val reporter = appInfo(pkg)
+    val app = if (pw.domain.isBlank()) reporter else null
     val intent = Intent(this, AutofillAuthActivity::class.java)
       .putExtra("domain", pw.domain)
-      .putExtra("cert", app?.first.orEmpty())
-      .putExtra("label", app?.second.orEmpty())
+      .putExtra("cert", reporter?.first.orEmpty())
+      .putExtra("label", reporter?.second.orEmpty())
       .putExtra("scheme", pw.scheme)
       .putExtra("pkg", pkg)
       .putExtra("passId", pw.id)
