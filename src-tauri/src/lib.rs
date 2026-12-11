@@ -1,4 +1,5 @@
 mod sync;
+mod vault;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod browser;
 
@@ -295,8 +296,7 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_fs::init())
-        .plugin(tauri_plugin_opener::init());
+        .plugin(tauri_plugin_fs::init());
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     let builder = builder.setup(move |app| {
         if let Some(instance) = instance {
@@ -311,6 +311,8 @@ pub fn run() {
         sync::sync_share_state,
         sync::sync_share_stop,
         sync::sync_pull,
+        vault::vault_write,
+        vault::vault_delete,
         bio::bio_init,
         bio::bio_remove,
         bio::bio_enroll,
@@ -321,7 +323,9 @@ pub fn run() {
         sync::sync_share_start,
         sync::sync_share_state,
         sync::sync_share_stop,
-        sync::sync_pull
+        sync::sync_pull,
+        vault::vault_write,
+        vault::vault_delete
     ]);
     builder
         .run(tauri::generate_context!())

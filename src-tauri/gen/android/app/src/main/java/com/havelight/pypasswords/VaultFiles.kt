@@ -58,6 +58,13 @@ internal object VaultFiles {
     return hash.digest().joinToString("") { "%02x".format(it) }
   }
 
+  // Flush to storage before a rename, so a power loss cannot leave a renamed but empty
+  // or partial file. Opening "rw" would create a missing file, so check first.
+  private fun sync(file: File) {
+    if (!file.isFile) throw IOException()
+    java.io.RandomAccessFile(file, "rw").use { it.fd.sync() }
+  }
+
   @Synchronized
   fun change(dir: File, name: String, expected: String, staged: File?): String {
     require(safeName(name))
@@ -69,10 +76,12 @@ internal object VaultFiles {
       if (backup.exists() && !backup.delete()) throw IOException()
       if (main.exists() && !main.delete()) throw IOException()
     } else {
+      sync(staged)
       if (current == main) {
         val copy = File.createTempFile("backup-", ".tmp", dir)
         try {
           main.copyTo(copy, overwrite = true)
+          sync(copy)
           if (!copy.renameTo(backup)) throw IOException()
         } finally { copy.delete() }
       }

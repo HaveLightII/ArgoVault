@@ -355,6 +355,7 @@ const b64u=u=>b64(u).replace(/\+/g,"-").replace(/\//g,"_");
 const unb64u=s=>unb64(s.replace(/-/g,"+").replace(/_/g,"/"));
 const hex=u=>[...u].map(b=>b.toString(16).padStart(2,"0")).join("");
 const rb=n=>crypto.getRandomValues(new Uint8Array(n));
+const newId=taken=>{let id;do id=hex(rb(8));while(taken.has(id));taken.add(id);return id};
 const FMT={PWV3:"PWV3（Argon2id + AES-256-GCM）",PWV2:"PWV2（PBKDF2-HMAC-SHA256 + AES-256-GCM）",FERNET:"PWV1（PBKDF2 + AES-128-CBC + HMAC-SHA256，Fernet 格式）"};
 const isFernet=r=>r.length>=16+73&&dec.decode(r.slice(16,21))==="gAAAA";
 function hdr(raw){
@@ -412,7 +413,7 @@ const WEAK=new Set(["password","123456","12345678","qwerty","111111","123456789"
 let S=null,idle,revT,edT,hidT,clipTimer=null,pend=null;
 
 /* ---------- 設定 ---------- */
-const DEF={lang:"",fmt:"PWV3",auto:false,weak:true,secure:false,pin:null,idle:5,bg:60,rev:30,len:20,clip:true,reauth:true,afUser:"accountName",last:""};
+const DEF={lang:"",fmt:"PWV3",auto:false,weak:true,secure:true,pin:null,idle:5,bg:60,rev:30,len:20,clip:true,reauth:true,afUser:"accountName",last:""};
 let cfg={...DEF};
 const FMTID={PWV3:"PWV3",PWV2:"PWV2",FERNET:"PWV1"};
 function cfgClean(){
@@ -630,7 +631,7 @@ const EN={
 "PIN 必須是 4 至 8 位數字":"The PIN must be 4 to 8 digits","兩次輸入的 PIN 不一致":"The two PINs do not match",
 "已設定刪除用 PIN":"Deletion PIN set","已移除刪除用 PIN":"Deletion PIN removed","已還原預設值":"Defaults restored",
 "還原預設值會一併移除 PIN，仍要繼續嗎？":"Restoring defaults also removes the PIN. Continue?",
-"寫入驗證失敗，原資料未變更":"Write verification failed. The original data is unchanged.","轉換驗證失敗，原資料未變更":"Conversion verification failed. The original data is unchanged.",
+"寫入驗證失敗，原資料未變更":"Write verification failed. The original data is unchanged.","寫入失敗，原資料未變更":"Write failed. The original data is unchanged.","設定檔名稱含不支援的字元，無法存檔，原資料未變更。請匯出備份後以新名稱匯入。":"The profile name contains unsupported characters, so it cannot be saved. The original data is unchanged. Export a backup and import it under a new name.","設定檔已在其他地方變更，未刪除。請重新開啟 App 載入最新內容。":"The profile was changed elsewhere, so it was not deleted. Reopen the app to load the latest version.","設定檔名稱含不支援的字元，無法由 App 刪除。請直接到資料夾刪除該檔案。":"The profile name contains unsupported characters, so the app cannot delete it. Delete the file from the folder directly.","刪除失敗，設定檔未刪除":"Delete failed. The profile was not deleted.","設定檔已在其他地方變更，這次修改未寫入。請重新開啟 App 載入最新內容。":"The profile was changed elsewhere, so this change was not saved. Reopen the app to load the latest version.","轉換驗證失敗，原資料未變更":"Conversion verification failed. The original data is unchanged.",
 "Tauri 全域 API 缺少 fs 或 path":"The Tauri global API is missing fs or path","讀取資料庫失敗：{m}":"Failed to read the database: {m}","錯誤：{m}":"Error: {m}",
 "不支援的 KDF 版本代碼":"Unsupported KDF version","主碼錯誤，或資料庫已損毀":"Wrong master password, or the database is corrupted",
 "資料庫檔案格式錯誤":"Invalid database file format","無法辨識的資料庫格式":"Unrecognized database format"
@@ -744,30 +745,42 @@ async function finishVaultWrite(id,op,name,expected){
 async function storePut(name,bytes,expected=storeGet(name)){
  if(afApi||saveApi)throw new Error("自動填入模式為唯讀");
  if(!tauriApi){localStorage.setItem(PRE+name,b64(bytes));return}
+ if(!vaultWriter){
+  const digest=expected?await sha(expected):"";
+  try{await tauriApi.core.invoke("vault_write",{name,bytes:[...bytes],expected:digest})}
+  catch(e){
+   if(e==="changed")throw new Error("設定檔已在其他地方變更，這次修改未寫入。請重新開啟 App 載入最新內容。");
+   if(e==="badname")throw new Error("設定檔名稱含不支援的字元，無法存檔，原資料未變更。請匯出備份後以新名稱匯入。");
+   console.error("vault_write",e);throw new Error("寫入失敗，原資料未變更");
+  }
+  vaultCache.set(name,bytes.slice());
+  return;
+ }
  const id=hex(rb(8));
- const fs=tauriApi.fs,main=await vaultPath(name),tmp=await vaultPath(name,vaultWriter?"."+id+".bin.tmp":".bin.tmp"),bak=await vaultPath(name,".bin.bak");
+ const fs=tauriApi.fs,tmp=await vaultPath(name,"."+id+".bin.tmp");
  await fs.writeFile(tmp,bytes);
  const back=await fs.readFile(tmp);
  if(back.length!==bytes.length||back.some((v,i)=>v!==bytes[i])){
   await fs.remove(tmp).catch(()=>{});
   throw new Error("寫入驗證失敗，原資料未變更");
  }
- if(vaultWriter){
-  try{await finishVaultWrite(id,"put",name,expected)}
-  catch(e){await fs.remove(tmp).catch(()=>{});throw e}
-  if(storeGet(name)===expected)vaultCache.set(name,bytes.slice());
-  return;
- }
- const cur=await fs.readFile(main).catch(()=>null);
- if(cur&&isVaultBytes(cur))await fs.copyFile(main,bak);
- await fs.rename(tmp,main);
- vaultCache.set(name,bytes.slice());
+ try{await finishVaultWrite(id,"put",name,expected)}
+ catch(e){await fs.remove(tmp).catch(()=>{});throw e}
+ if(storeGet(name)===expected)vaultCache.set(name,bytes.slice());
 }
 async function storeDel(name,expected){
  if(afApi||saveApi)throw new Error("自動填入模式為唯讀");
  if(!tauriApi){localStorage.removeItem(PRE+name);return}
  if(vaultWriter)await finishVaultWrite(hex(rb(8)),"delete",name,expected);
- else for(const ext of [".bin",".bin.bak",".bin.tmp"])await tauriApi.fs.remove(await vaultPath(name,ext)).catch(()=>{});
+ else{
+  const digest=expected?await sha(expected):"";
+  try{await tauriApi.core.invoke("vault_delete",{name,expected:digest})}
+  catch(e){
+   if(e==="changed")throw new Error("設定檔已在其他地方變更，未刪除。請重新開啟 App 載入最新內容。");
+   if(e==="badname")throw new Error("設定檔名稱含不支援的字元，無法由 App 刪除。請直接到資料夾刪除該檔案。");
+   console.error("vault_delete",e);throw new Error("刪除失敗，設定檔未刪除");
+  }
+ }
  vaultCache.delete(name);
 }
 async function saveFile(name,data){
@@ -1108,7 +1121,7 @@ async function saveSiteLogin(withBio){
     if(siteRequest!==req)return;
    }
    if(link){saved=same[0];saved.apps=[...(Array.isArray(same[0].apps)?same[0].apps:[]).filter(a=>a.pkg!==app.pkg),app];done="已連結 App"}
-   else {saved={id:hex(rb(4)),accountType:app?app.label:"",accountName:user,linkedAccount:cfg.afUser==="linkedAccount"?user:"",name:"",notes:[],url:app?"":req.url,...(app?{apps:[app]}:{}),password:req.password};opened.recs.push(saved)}
+   else {saved={id:newId(new Set(opened.recs.map(r=>r.id))),accountType:app?app.label:"",accountName:user,linkedAccount:cfg.afUser==="linkedAccount"?user:"",name:"",notes:[],url:app?"":req.url,...(app?{apps:[app]}:{}),password:req.password};opened.recs.push(saved)}
   }
   status.textContent=t("加密儲存中…");
   const bytes=await seal(opened.fmt,opened.salt,opened.keys,opened.recs);
@@ -1324,7 +1337,7 @@ $("#dt").onclick=async e=>{
  else if(a==="gen"){$("#e_password").value=generatePassword(cfg.len);$("#e_password").dispatchEvent(new Event("input",{bubbles:true}))}
  else if(a==="save"){
   const E=S.ed,g=k=>$("#e_"+k).value.trim();
-  const rec={...E.rec,id:E.rec.id||hex(rb(4)),accountType:g("accountType"),accountName:g("accountName"),url:g("url"),linkedAccount:g("linkedAccount"),name:g("name"),password:$("#e_password").value,notes:$("#e_notes").value.split("\n").map(s=>s.trim()).filter(Boolean)};
+  const rec={...E.rec,id:E.rec.id||"",accountType:g("accountType"),accountName:g("accountName"),url:g("url"),linkedAccount:g("linkedAccount"),name:g("name"),password:$("#e_password").value,notes:$("#e_notes").value.split("\n").map(s=>s.trim()).filter(Boolean)};
   if(Array.isArray(E.rec.apps)){rec.apps=[...$("#dt").querySelectorAll("[data-app]")].map(e=>E.rec.apps[+e.dataset.app]);if(!rec.apps.length)delete rec.apps}
   if(!rec.accountName)return toast("帳號名稱不可為空",1);
   const ok=await work(t("加密儲存中…"),async()=>{
@@ -1336,7 +1349,7 @@ $("#dt").onclick=async e=>{
     const original={...recs[i],notes:recs[i].notes||[]};
     if(vaultWriter&&JSON.stringify(original)!==JSON.stringify(E.rec))throw new Error("設定檔已變更，請重新驗證。");
     recs[i]=rec;
-   }else recs.push(rec);
+   }else{rec.id=newId(new Set(recs.map(r=>r.id)));recs.push(rec)}
    await commit(E,recs);return true;
   });
   if(ok){endEdit();S.sel=rec.id;render();toast("已加密儲存")}
@@ -1508,9 +1521,10 @@ $("#fCsv").onchange=async e=>{
  const col=n=>head.indexOf(n),nc=head.map((h,i)=>h.includes("備註")?i:-1).filter(i=>i>=0);
  if(!head.length||col("帳號名稱")<0)return toast("CSV 欄位需包含：帳戶類型,帳號名稱,密碼,連結帳戶,姓名,備註",1);
  const get=(r,n)=>col(n)<0?"":(r[col(n)]||"").trim();
- const add=rows.map(r=>({id:hex(rb(4)),accountType:get(r,"帳戶類型"),accountName:get(r,"帳號名稱"),password:get(r,"密碼"),linkedAccount:get(r,"連結帳戶"),name:get(r,"姓名"),url:get(r,"網址"),
+ const add=rows.map(r=>({id:"",accountType:get(r,"帳戶類型"),accountName:get(r,"帳號名稱"),password:get(r,"密碼"),linkedAccount:get(r,"連結帳戶"),name:get(r,"姓名"),url:get(r,"網址"),
   notes:nc.flatMap(i=>(r[i]||"").split(/[;；]/).map(s=>s.trim()).filter(Boolean))}));
  const o=await authOpen(t("匯入 {n} 筆 CSV 需要驗證主碼",{n:add.length}));if(!o)return;
+ const ids=new Set(o.recs.map(r=>r.id));add.forEach(r=>r.id=newId(ids));
  const ok=await work(t("加密儲存中…"),async()=>{await commit(o,o.recs.concat(add));return true});
  drop(o);if(ok){render();toast(t("已匯入 {n} 筆；來源 CSV 為明文，請自行安全刪除",{n:add.length}))}
 };

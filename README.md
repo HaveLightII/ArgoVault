@@ -147,7 +147,7 @@ Android 版已在三星 arm64 實機測試；macOS 與 Windows 版已實機測�
 | `src-tauri/` | Tauri 2 專案（Rust、設定、權限、圖示）；`src/sync.rs` 為裝置同步，`macos/bio.swift` 為 Touch ID |
 | `src-tauri/gen/android/` | Android 專案，含 `MainActivity.kt`（狀態列內縮、禁止截圖、返回鍵）、`PwBio.kt`（生物辨識橋接）、`ArgoAutofillService.kt` 與 `AutofillAuthActivity.kt`（自動填入服務與驗證畫面）、`AutofillSaveActivity.kt`（儲存彈窗）、`WebsiteSave.kt`（待儲存登入資料的暫存與票證）、`VaultFiles.kt`（設定檔寫入與版本檢查）、`res/layout/autofill_item.xml`（建議按鈕版面） |
 | `browser-extension/`、`src-tauri/src/browser/` | 桌面 Chrome／Edge 擴充功能與原生通訊 |
-| `tests/` | 擴充功能測試（`node --test tests/browser-extension.test.cjs`） |
+| `tests/` | Node 測試（`npm test`）與介面測試（`tests/ui/run.mjs`，`npm run test:ui`） |
 | `fastlane/`、`fdroid/` | F-Droid 商店資料、建置設定與送審說明 |
 | `HANDOFF.md` | 開發交接文件 |
 
@@ -312,7 +312,7 @@ The Android build has been tested on Samsung arm64 devices. The macOS and Window
 | `src-tauri/` | Tauri 2 project (Rust, configuration, permissions, icons); `src/sync.rs` is device sync and `macos/bio.swift` is Touch ID |
 | `src-tauri/gen/android/` | Android project, including `MainActivity.kt` (status bar insets, screenshot block, back key), `PwBio.kt` (biometric bridge), `ArgoAutofillService.kt` and `AutofillAuthActivity.kt` (autofill service and authentication screen), `AutofillSaveActivity.kt` (save popup), `WebsiteSave.kt` (pending login storage and one-time tickets), `VaultFiles.kt` (profile writes and version checks), and `res/layout/autofill_item.xml` (suggestion layout) |
 | `browser-extension/`, `src-tauri/src/browser/` | Desktop Chrome / Edge extension and native messaging host |
-| `tests/` | Extension tests (`node --test tests/browser-extension.test.cjs`) |
+| `tests/` | Node tests (`npm test`) and UI tests (`tests/ui/run.mjs`, `npm run test:ui`) |
 | `fastlane/`, `fdroid/` | F-Droid store metadata, build recipe and submission notes |
 | `HANDOFF.md` | Development handoff document (Traditional Chinese) |
 

@@ -66,10 +66,15 @@ class MainActivity : TauriActivity() {
 
   private fun flagFiles() = listOf(File(dataDir, "secure.flag"), File(filesDir, "secure.flag"))
 
+  // Fails closed. No flag file yet (first launch, or the frontend failed to write it) means on,
+  // matching the frontend default. Otherwise it is off only if every existing file reads "0"; a
+  // read error, an empty file (e.g. caught mid-write) or any other content counts as on. The
+  // frontend writes only "0" or "1", so normally this equals "on if any existing file reads 1".
   private fun applySecure() {
-    val on = flagFiles().any {
-      try { it.exists() && it.readText().trim() == "1" } catch (e: Exception) { false }
+    val values = flagFiles().mapNotNull {
+      try { if (it.exists()) it.readText().trim() else null } catch (e: Exception) { "" }
     }
+    val on = values.isEmpty() || values.any { it != "0" }
     runOnUiThread {
       if (on) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
       else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
