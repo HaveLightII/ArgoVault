@@ -1,6 +1,6 @@
 # ArgoVault 交接文件
 
-更新於 2026-12-11。最新發行版為 0.3.7（Android 版本碼 3007，只附 APK）；桌面安裝檔停在 0.3.6。各版內容見第 13 節。原名 PyPasswords（2026-11-11 改名）。本文件不內嵌程式碼，程式以快照檔（第 12 節）一併提供。
+更新於 2026-12-11。最新發行版為 0.3.7（Android 版本碼 3007，只附 APK）；桌面安裝檔停在 0.3.6。`main` 的版本號已改為 0.4.0（Android 版本碼 4000），尚未發行、尚未打標籤。各版內容見第 13 節。原名 PyPasswords（2026-11-11 改名）。本文件不內嵌程式碼，程式以快照檔（第 12 節）一併提供。
 
 ## 1. 專案與目前狀態
 
@@ -265,8 +265,8 @@ adb install --no-incremental -r src-tauri/gen/android/app/build/outputs/apk/univ
 - macOS：`npm run tauri build -- --bundles app` 產生 `src-tauri/target/release/bundle/macos/ArgoVault.app`（ad-hoc 簽署，已驗證可建置與啟動；最低系統版本 11.0）；`.dmg`（`--bundles app,dmg`）可建置，若出現 `error running bundle_dmg.sh`，先以 `hdiutil info` 檢查並卸載殘留的 `rw.*.dmg` 暫存映像；視窗寬度低於 820 會顯示手機版面；禁止截圖與返回鍵只在 Android 有效。  
 - Linux `.deb`（Ubuntu 主機）：`npm run tauri build -- --bundles deb` 產生 `src-tauri/target/release/bundle/deb/ArgoVault_<版本>_amd64.deb`（相依 `libwebkit2gtk-4.1-0`、`libgtk-3-0`）；沒有生物辨識與自動填入（`lib.rs` 的生物辨識只編譯於 macOS 與 Windows）。  
 - 0.3.6 的桌面安裝檔由 GitHub Actions 建置：分支 `build/desktop-0.3.6-release` 的 `.github/workflows/desktop-0.3.6.yml`（未併入 `main`）在該分支被推送時，從 `0.3.6` 標籤建置 Windows x64（`nsis,msi`）、Linux amd64（`deb`）與 macOS arm64（`app,dmg`，ad-hoc 簽署），核對版本與架構後附加到 Release。  
-- CI 與發行 workflow（2026-12-11 新增）：`ci.yml` 已在 GitHub 上執行，第二次執行（提交 `f6f333f`）的六個工作全部通過；`release.yml` 尚未執行，要到下次發行才會實跑。首次執行（提交 `33cdc64`）`ui` 失敗（原因與修正見第 10 節），`android` 在 `tauri android build` 步驟失敗，原因未能查明（工作日誌需要登入才能讀，公開註記只有 `Process completed with exit code 1.`），第二次執行沒有重現，推測是暫時性問題。  
-  - `.github/workflows/ci.yml`：push 與 pull_request 到 `main` 時執行四個工作。`node`（版本核對與 `npm test`）、`rust`（`cargo test --lib --locked`，在 ubuntu-24.04、windows-2025、macos-15 三個平台的矩陣上執行，使 Windows 專屬分支也有測試跑到）、`android`（先執行完整的 `tauri android build --debug` 產生 Gradle 檔，再跑 `testUniversalDebugUnitTest`）、`ui`（介面測試）。`android` 工作把建置與 JUnit 的輸出寫到 `$RUNNER_TEMP` 的日誌檔，失敗時把結尾組成錯誤註記。可不登入以 `curl` 查 `https://api.github.com/repos/<倉庫>/check-runs/<job id>/annotations`。  
+- CI 與發行 workflow（2026-12-11 新增）：`ci.yml` 已在 GitHub 上執行，第六次執行（提交 `606ed61`）的六個工作全部通過；`release.yml` 尚未執行，要到下次發行才會實跑。經過：首次執行（`33cdc64`）`ui` 失敗（原因與修正見第 10 節），`android` 在 `tauri android build` 步驟失敗，當時無日誌可查。第四次（`c70485a`）`android` 失敗，註記顯示 Gradle 下載相依套件時 Maven Central 回應 429（Too Many Requests），首次失敗的時間點與此相符，但沒有日誌可以證實。第五次（`451d900`，加上 `setup-java` 的 Gradle 快取與 3 次重試）三次嘗試都失敗，同一個步驟；限流持續的時間顯然比重試間隔長。Maven Central 會對 GitHub runner 限流，重試無效，要靠快取或鏡像。第六次起 `android` 工作使用只在 CI 生效的 Gradle init script（`.github/gradle/ci-mirror.init.gradle`，由 workflow 複製到 `~/.gradle/init.d/`），把 Maven Central 的鏡像 `https://maven-central.storage-download.googleapis.com/maven2/` 排在所有 repositories 最前面，原有的保留作後備；`pluginManagement` 原本沒有宣告 repositories 時，腳本明確補回 `gradlePluginPortal()`（否則加入鏡像會讓預設的 Plugin Portal 失效）。該鏡像的說明頁寫明不是 Google 官方支援的產品，只用在沒有機密、產物不發行的 `android` 工作；要撤回，刪除該 init script 與 workflow 中複製它的步驟。`setup-java` 的 Gradle 快取只在工作成功時儲存，是否命中尚未觀察到。重試改為最多 2 次。  
+  - `.github/workflows/ci.yml`：push 與 pull_request 到 `main` 時執行四個工作。`node`（版本核對與 `npm test`）、`rust`（`cargo test --lib --locked`，在 ubuntu-24.04、windows-2025、macos-15 三個平台的矩陣上執行，使 Windows 專屬分支也有測試跑到）、`android`（先執行完整的 `tauri android build --debug` 產生 Gradle 檔，再跑 `testUniversalDebugUnitTest`）、`ui`（介面測試）。`android` 工作把建置與 JUnit 的輸出寫到 `$RUNNER_TEMP` 的日誌檔，失敗時先截短各行（避免超長行擠掉關鍵段落）、保留 `What went wrong` 段落，再把結尾組成錯誤註記。可不登入以 `curl` 查 `https://api.github.com/repos/<倉庫>/check-runs/<job id>/annotations`。  
   - `.github/workflows/release.yml`：取代每版另開分支的做法。推送版本號標籤（沒有 `v` 前綴）時觸發，先以 `check-versions` 比對標籤與檔案版本，建置三個平台的桌面安裝檔，`publish` 工作把安裝檔上傳到已存在的 Release 並核對 SHA-256。它不會自動建立 Release，所以推送標籤後要隨即以 `gh release create` 建立；`publish` 若因 Release 尚未建立而失敗，建立後重跑失敗的工作即可。  
 - 編譯警告（`setValue` 棄用、AGP 的 `android.newDsl` 等）皆可忽略。  
 

@@ -4,12 +4,14 @@
 
 ## 現況
 
-- 最新發行版 0.3.7（Android 版本碼 3007）；桌面安裝檔停在 0.3.6。分支 `main`，遠端 `git@github.com:HaveLightII/ArgoVault.git`。  
+- 最新發行版 0.3.7（Android 版本碼 3007）；桌面安裝檔停在 0.3.6。`main` 的版本號已改為 0.4.0（版本碼 4000），尚未發行、尚未打標籤。分支 `main`，遠端 `git@github.com:HaveLightII/ArgoVault.git`。  
 - 設計、平台整合、建置與實機驗證紀錄都在 `HANDOFF.md`。該檔仍用於對話介面交接，其中的容器說明、快照指令與 `present_files` 規則不可刪。  
-- A 批（A1 至 A9）與 B6 已於 2026-12-11 實作完成並通過本機檢查。專案層 `CLAUDE.md` 已建立。這些變更尚未發行，版本號仍是 0.3.7。  
+- A 批（A1 至 A9）與 B6 已於 2026-12-11 實作完成並通過本機檢查。專案層 `CLAUDE.md` 已建立。這些變更尚未發行。  
 - 2026-12-11 全專案檢視的各項風險說明與依據在 `docs/review-2026-12-11.md`，需要時只讀對應的段落。該檔依使用者決定不納入版控（`.gitignore` 的 `docs/review-*.md`），只存在 Ubuntu 主機。  
 - CI 首次執行（2026-12-11，提交 `33cdc64`）：`node` 與三個平台的 `rust` 通過；`ui` 失敗，原因是介面語言預設跟隨瀏覽器語系而 runner 是英文，屬測試假設問題，已修正；`android` 在 `tauri android build` 步驟失敗，原因未能查明（工作日誌需要登入，公開註記只有 `Process completed with exit code 1.`）。  
-- CI 第二次執行（提交 `f6f333f`，只含介面測試修正與 `android` 的日誌註記）：6 個工作全部通過。耗時：`node` 0.2 分、`ui` 0.9 分、`rust` 在 ubuntu-24.04 2.3 分、macos-15 2.4 分、windows-2025 3.3 分、`android` 4.4 分。`android` 的首次失敗沒有重現，原因不明，推測是暫時性問題；之後若再失敗，註記會帶出日誌結尾。`release.yml` 尚未執行，要到下次發行才會實跑。  
+- CI 第二次執行（提交 `f6f333f`，只含介面測試修正與 `android` 的日誌註記）：6 個工作全部通過。耗時：`node` 0.2 分、`ui` 0.9 分、`rust` 在 ubuntu-24.04 2.3 分、macos-15 2.4 分、windows-2025 3.3 分、`android` 4.4 分。`release.yml` 尚未執行，要到下次發行才會實跑。  
+- `android` 後續：第四次（`c70485a`）失敗，註記顯示 Gradle 下載相依套件時 Maven Central 回應 429（Too Many Requests）；首次失敗（`33cdc64`）的時間點與此相符，但沒有日誌可以證實。第五次（`451d900`，加 `setup-java` 的 Gradle 快取與 3 次重試）三次嘗試都失敗，同一個步驟；註記被兩行超長的錯誤訊息擠掉關鍵段落，沒有直接證據，但限流持續的時間顯然比重試間隔長。  
+- 第六次（`606ed61`）：6 個工作全部通過，`android` 4.6 分。做法：新增只在 CI 使用的 Gradle init script（`.github/gradle/ci-mirror.init.gradle`，由 workflow 複製到 `~/.gradle/init.d/`），把 Maven Central 鏡像排在所有 repositories 最前面，原有的保留作後備；重試改為最多 2 次；註記改為先截短各行並保留 `What went wrong` 段落。`setup-java` 的 Gradle 快取只在工作成功時儲存，所以第六次之後才會有快取；是否命中尚未觀察到。  
 - 全域規則要求的 token 檢視沒有做：`~/.claude/scripts/token-usage.py` 在這台主機不存在。  
 
 ## 決策
@@ -30,6 +32,8 @@
 | 2026-12-11 | Windows 上拒絕保留裝置名稱；CI 的 Rust 測試擴為三個平台 | Windows 專屬分支要有測試執行到 |
 | 2026-12-11 | B6 提前完成，並把 Android 原生預設改為出錯時維持保護 | 前端預設改為開啟後，原生端在旗標檔不存在時原本判定為關閉 |
 | 2026-12-11 | 風險報告不進版控 | 使用者決定。`docs/review-*.md` 列入 `.gitignore` |
+| 2026-12-11 | 版本號改為 0.4.0 | 使用者指示增版（x.y.z 到 x.y+1.z）；依過去標籤慣例（0.1.1 之後 0.2.0、0.2.0 之後 0.3.0），次版號遞增時修訂號歸零 |
+| 2026-12-11 | CI 的 `android` 工作使用 Maven Central 鏡像 | 鏡像位於 Google 的網域，但說明頁（https://maven-central.storage.googleapis.com/index.html）寫明不是 Google 官方支援的產品。採用理由：只在 CI 的 `android` 工作生效、不改建置檔、該工作沒有機密且產物不發行；本機以全新的 Gradle user home 驗證 `BUILD SUCCESSFUL in 5m 41s`、JUnit 4 項通過、對 `repo.maven.apache.org` 的請求為 0；抽查一個 POM 的 MD5 與 Maven Central 一致。這是主 session 的決定，使用者尚未表示意見；要撤回只需刪除該 init script 與 workflow 中複製它的步驟 |
 | 2026-12-11 | CI 失敗時把日誌結尾寫進公開註記 | 工作日誌需要登入，這個環境的 `gh` 無法使用 |
 | 2026-12-11 | 不以 Tauri 的 mock runtime 寫 IPC 測試 | 測試可能寫到這台主機上真實的 App 資料目錄 |
 | 2026-12-11 | `rust-toolchain.toml` 只寫 channel；`sha2` 改為共用相依 | `Cargo.lock` 沒有新增套件 |
@@ -56,7 +60,7 @@
 | A6 | 倉庫整理 | 完成 |
 | A7 | 專案層 `CLAUDE.md` | 完成 |
 | A8 | 可重現建置 | `check-versions` 回報一致；macOS 主機的 NDK 仍是 28.2，尚未統一（見 B12） |
-| A9 | CI 與標籤發行 | CI 於 2026-12-11 在 `main` 全數通過（第二次執行）；`release.yml` 要到下次發行才會實跑 |
+| A9 | CI 與標籤發行 | CI 於 2026-12-11 在 `main` 全數通過（第六次執行）；`release.yml` 要到下次發行才會實跑 |
 
 ### B 批：需要實機或介面決定
 
@@ -74,7 +78,7 @@
 | B8 | 核心 | Argon2id 參數 | 目前等於 OWASP 最低建議值（憑記憶，未查證）。現在不動；改用 WebAssembly 時以檔頭版本碼 `0x02` 提高記憶體用量 | 與路線圖的 WebAssembly 項目一起做 |
 | B9 | 核心 | Android 寫入的殘餘風險 | 改名後對目錄 fsync；清理 `backup-*.tmp`、`save-*.tmp` 殘留檔（`VaultFiles.kt`） | 改暫存檔名可能和自動填入儲存視窗進行中的寫入互相干擾，需實機驗證 |
 | B10 | 核心 | 主檔與 `.bak` 都不可用時的同名新建 | 目前會直接覆蓋主檔而不留備份（桌面與 Android 相同） | 是否另存為新的檔案種類；兩個平台要一致 |
-| B11 | 一般 | 發行前的實測清單 | 桌面三個平台：存檔、刪除設定檔、匯出備份、複製。Android：備份排除（`adb shell bmgr`）、禁止截圖、存檔流程 | 無 |
+| B11 | 一般 | 發行前的實測清單 | 桌面三個平台：存檔、刪除設定檔、匯出備份、複製。Android：備份排除（`adb shell bmgr`）、禁止截圖、存檔流程。發行當下：改 README 第 18、183 行的下載段落（目前指向 `releases/tag/0.3.7`）；打標籤 `0.4.0` 並建立 Release（`release.yml` 會在推送標籤時首次實跑，建置桌面安裝檔）；`HANDOFF.md` 第 13 節加上 0.4.0 一列 | 無 |
 | B12 | 一般 | macOS 主機的 NDK 統一 | 由 28.2 改為 `27.2.12479018` | 無 |
 
 ## 已驗證與未驗證
@@ -86,9 +90,9 @@
 - `cargo test --lib -j 2` 23 項通過。  
 - `VaultFilesTest` 4 項通過。  
 - release 合併 manifest 含三個備份屬性。  
-- `node scripts/check-versions.mjs` 回報 `OK: all versions are 0.3.7`。  
+- `node scripts/check-versions.mjs` 回報 `OK: all versions are 0.4.0`。  
 - 核心變更經過兩輪獨立審查，第二輪沒有嚴重或中度發現。  
-- GitHub 上的 CI（`ci.yml`）第二次執行 6 個工作全部通過，涵蓋 `node`、三個平台的 `rust`、`android`（除錯建置與 JUnit）與 `ui`。  
+- GitHub 上的 CI（`ci.yml`）第六次執行（`606ed61`）6 個工作全部通過，涵蓋 `node`、三個平台的 `rust`、`android`（除錯建置與 JUnit）與 `ui`。  
 - 本機以乾淨副本執行 `tauri android build --debug`，所有相依套件與本專案的 Rust 程式碼能對 `aarch64-linux-android` 編譯到最後的封存步驟；副本放在 `/tmp`（3.6 GB 的 tmpfs，有配額）而以 `Disk quota exceeded` 中斷，沒有完成。Rust 1.97.1 的 `aarch64-linux-android` target 已裝在這台主機。  
 
 未執行或未驗證：  
@@ -112,6 +116,7 @@
 - GitHub 的工作日誌需要登入，但 runs、jobs 與 check-run annotations 的 API 對公開倉庫不需登入（`https://api.github.com/repos/<倉庫>/check-runs/<job id>/annotations`），可用 curl 查 CI 結果與錯誤註記。  
 - 介面語言預設跟隨瀏覽器語系，介面測試必須固定語系（`locale: "zh-TW"`）。  
 - Claude Code 的暫存目錄在 `/tmp`，是 3.6 GB 的 tmpfs（占用記憶體）且有配額，不要在裡面建置。  
+- Maven Central 會對 GitHub runner 回應 429，重試無效，要用快取或鏡像。Gradle 的 init script 在 `pluginManagement` 原本沒有宣告 repositories 時，加入鏡像會讓預設的 Plugin Portal 失效，必須明確補回 `gradlePluginPortal()`。錯誤註記要先截短各行，否則超長行會把關鍵段落擠掉。  
 - playwright-core 裝在倉庫以外的暫存目錄，重開機後可能需要重裝。  
 - Argon2id 對照：從 `src/index.html` 切出 `/*A2*/` 到 `/*A2END*/`，與 Node 24 的 `crypto.argon2Sync('argon2id', {message, nonce, parallelism: 1, tagLength: 32, memory: 19456, passes: 2})` 比對。  
 - BLAKE2b 的 64 位元組輸出可與 `crypto.createHash('blake2b512')` 比對；32 位元組不能用 `outputLength` 取得（會擲出錯誤），改用 Python 的 `hashlib.blake2b(digest_size=32)`。  
