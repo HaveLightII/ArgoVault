@@ -1,0 +1,148 @@
+name: Build ArgoVault 0.3.6 desktop installers
+
+on:
+  push:
+    branches: [build/desktop-0.3.6-release]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Windows x64
+            runner: windows-2025
+            bundles: nsis,msi
+          - platform: Linux amd64
+            runner: ubuntu-24.04
+            bundles: deb
+          - platform: macOS arm64
+            runner: macos-15
+            bundles: app,dmg
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/tags/0.3.6
+          persist-credentials: false
+
+      - name: Verify release source
+        run: |
+          test "$(git rev-parse HEAD)" = 228090478219e5dcda6ec10801483b8b891bae71
+          test "$(node -p "require('./src-tauri/tauri.conf.json').version")" = 0.3.6
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev
+
+      - name: Build installers
+        run: |
+          rustup default stable
+          npm ci
+          args=(--bundles "${{ matrix.bundles }}")
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            args+=(--config '{"bundle":{"macOS":{"signingIdentity":"-"}}}')
+          fi
+          npm run tauri build -- "${args[@]}" -- --locked
+
+      - name: Verify Windows installers
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $bundle = 'src-tauri/target/release/bundle'
+          $exe = Get-Item "$bundle/nsis/ArgoVault_0.3.6_x64-setup.exe"
+          $msi = Get-Item "$bundle/msi/ArgoVault_0.3.6_x64_en-US.msi"
+          $installer = New-Object -ComObject WindowsInstaller.Installer
+          $db = $installer.OpenDatabase($msi.FullName, 0)
+          $query = $db.OpenView("SELECT ``Value`` FROM ``Property`` WHERE ``Property`` = 'ProductVersion'")
+          $query.Execute()
+          if ($query.Fetch().StringData(1) -ne '0.3.6') { throw 'Incorrect MSI version' }
+          if ($exe.VersionInfo.ProductVersion -notmatch '^0\.3\.6(\.0)?$') { throw 'Incorrect EXE version' }
+          New-Item -ItemType Directory -Path dist
+          Copy-Item $exe.FullName, $msi.FullName -Destination dist
+
+      - name: Verify Debian package
+        if: runner.os == 'Linux'
+        run: |
+          deb=src-tauri/target/release/bundle/deb/ArgoVault_0.3.6_amd64.deb
+          test "$(dpkg-deb -f "$deb" Architecture)" = amd64
+          test "$(dpkg-deb -f "$deb" Version)" = 0.3.6
+          mkdir dist
+          cp "$deb" dist/
+
+      - name: Verify macOS disk image
+        if: runner.os == 'macOS'
+        run: |
+          dmg=src-tauri/target/release/bundle/dmg/ArgoVault_0.3.6_aarch64.dmg
+          hdiutil verify "$dmg"
+          mount="$RUNNER_TEMP/argovault-dmg"
+          mkdir "$mount"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
+          trap 'hdiutil detach "$mount"' EXIT
+          app="$mount/ArgoVault.app"
+          plist="$app/Contents/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = 0.3.6
+          binary=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")
+          lipo "$app/Contents/MacOS/$binary" -verify_arch arm64
+          codesign --verify --deep --strict "$app"
+          mkdir dist
+          cp "$dmg" dist/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installers-${{ matrix.runner }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Attach installers to release 0.3.6
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: installers-*
+          path: dist
+          merge-multiple: true
+
+      - name: Upload and verify the four release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          assets=(
+            ArgoVault_0.3.6_x64-setup.exe
+            ArgoVault_0.3.6_x64_en-US.msi
+            ArgoVault_0.3.6_amd64.deb
+            ArgoVault_0.3.6_aarch64.dmg
+          )
+          release_assets() {
+            gh release view 0.3.6 --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | [.digest, .name] | @tsv'
+          }
+          existing=$(release_assets)
+          for file in "${assets[@]}"; do
+            test -s "$file"
+            digest="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+            if ! grep -Fxq "$digest"$'\t'"$file" <<< "$existing"; then
+              gh release upload 0.3.6 "$file" --repo "$GITHUB_REPOSITORY"
+            fi
+          done
+          published=$(release_assets)
+          for file in "${assets[@]}"; do
+            digest="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+            grep -Fx "$digest"$'\t'"$file" <<< "$published"
+          done
