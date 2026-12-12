@@ -1,0 +1,30 @@
+name: 功能建議
+description: 提議新功能，或改善 ArgoVault 現有的操作流程。
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issue 內容會公開。若要舉例，請使用虛構的帳號與資料。
+
+  - type: textarea
+    id: use-case
+    attributes:
+      label: 使用情境
+      description: 你在哪個平台使用 ArgoVault？想完成什麼事，目前遇到什麼困難？
+    validations:
+      required: true
+
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 希望改善的行為
+      description: 請描述理想的操作流程，或說明怎樣的結果能解決你的問題。
+    validations:
+      required: true
+
+  - type: textarea
+    id: workaround
+    attributes:
+      label: 目前的替代做法
+      description: 如果你已經有其他做法，它有哪些不方便的地方？

@@ -1,0 +1,62 @@
+name: 錯誤回報
+description: 回報 ArgoVault 某個功能未如預期運作的情形。
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issue 內容會公開。請使用測試帳號描述問題，並遮住截圖或錯誤訊息中的個人資料。請勿貼出主碼、密碼、PIN、同步配對碼，或上傳密碼庫備份與 CSV 檔。
+
+  - type: input
+    id: version
+    attributes:
+      label: ArgoVault 版本
+      description: 請填版本號，自行建置時可填 Git 提交代碼。無法確認時可填「不確定」。
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 發生問題的平台
+      description: 可複選。若是裝置同步問題，請選取兩端使用的平台。
+      multiple: true
+      options:
+        - Android
+        - macOS
+        - Windows
+        - Linux
+        - 瀏覽器版（直接開啟 HTML）
+        - 桌面瀏覽器擴充功能（Chrome／Edge）
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: 系統與瀏覽器版本
+      description: 請填作業系統版本。若涉及自動填入或擴充功能，也請填瀏覽器或 App 名稱與版本。
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 重現步驟
+      description: 請從出現問題前的畫面開始，依序描述操作。若問題偶爾發生，請寫下當時記得的步驟。
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: 實際結果
+      description: 你看到了什麼？若畫面顯示錯誤訊息，可附上遮去個人資料的原文。
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 預期結果
+      description: 完成上述操作後，你預期 ArgoVault 會怎麼做？
+    validations:
+      required: true

@@ -1,8 +1,10 @@
 # ArgoVault 交接文件
 
-更新於 2026-12-11。最新發行版為 0.5.0（Android 版本碼 5000）；Release 附 APK，發行後補上 Apple Silicon `.dmg` 與 Linux `.deb`，Windows 安裝檔停在 0.3.6。各版內容見第 13 節。0.5.0 含批次 2（B2、B3、B5）、批次 3（B1）、審查修正與設定頁的信任清單；B1 的實機流程已於 2026-12-11 在 SM-A1760 測完（見 8.2），未驗證的項目見 8.3。原名 PyPasswords（2026-11-11 改名）。本文件不內嵌程式碼，程式以快照檔（第 12 節）一併提供。
+更新於 2026-12-12。最新發行版為 0.5.0（Android 版本碼 5000）；Release 附 APK，發行後補上 Apple Silicon `.dmg` 與 Linux `.deb`，Windows 安裝檔停在 0.3.6。各版內容見第 13 節。0.5.0 含批次 2（B2、B3、B5）、批次 3（B1）、審查修正與設定頁的信任清單；B1 的實機流程已於 2026-12-11 在 SM-A1760 測完（見 8.2），未驗證的項目見 8.3。原名 PyPasswords（2026-11-11 改名）。本文件不內嵌程式碼，程式以快照檔（第 12 節）一併提供。
 
 ## 1. 專案與目前狀態
+
+GitHub 的錯誤回報與功能建議表單存放在 `.github/ISSUE_TEMPLATE/`。
 
 本機多設定檔密碼庫，是原 Python 命令列程式 `PyPasswords.py` 的 HTML 重寫。前端為單一檔案 `src/index.html`（原生 JavaScript，無外部相依），以 Tauri 2 打包成 Android、macOS、Windows 與 Linux（`.deb`）App；也可直接在瀏覽器開啟（資料存 `localStorage`，Tauri 內存 AppData 檔案，以 `window.__TAURI__` 自動切換）。  
 
