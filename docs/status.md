@@ -1,10 +1,10 @@
 # ArgoVault 專案現況
 
-更新於 2026-12-11 晚（macOS 主機的 session）。B 批表格的行號以 A 批提交為準，動工前以內容重新定位。  
+更新於 2026-12-19（0.6.0 發行後）。B 批表格的行號以 A 批提交為準，動工前以內容重新定位。  
 
 ## 現況
 
-- 最新發行版 0.5.0（Android 版本碼 5000，標籤提交見 `HANDOFF.md` 第 13 節），Release 附 APK，發行後補上 Apple Silicon `.dmg`（本機建置）與 Linux `.deb`；Windows 安裝檔停在 0.3.6。分支 `main`，遠端 `git@github.com:HaveLightII/ArgoVault.git`。  
+- 最新發行版 0.6.0（Android 版本碼 6000，標籤提交 `f1d35a8`），Release 附 APK、Windows x64 EXE 與 MSI、Apple Silicon `.dmg`、Linux amd64 `.deb`，且為 Latest。分支 `main`，遠端 `git@github.com:HaveLightII/ArgoVault.git`。  
 - 0.5.0 包含批次 2（B2 CSP、B3 複製標記為敏感、B5 導覽攔截）、批次 3（B1 自動填入的瀏覽器信任）、審查修正與設定頁的信任清單。設計與驗證狀態在 `HANDOFF.md` 6.5、6.12、8.1、8.3。  
 - 設計、平台整合、建置與實機驗證紀錄都在 `HANDOFF.md`。該檔仍用於對話介面交接，其中的容器說明、快照指令與 `present_files` 規則不可刪。  
 - 2026-12-11 全專案檢視的風險報告 `docs/review-2026-12-11.md` 不納入版控，只存在 Ubuntu 主機。  
@@ -225,12 +225,12 @@ B3（複製標記為敏感）：
 - 介面測試的假 IPC 現在會判斷檔案是否可用並回傳 `badinput`，新寫的契約步驟要用可用的密文位元組（例如 PWV2 檔頭加 60 位元組）。  
 - `cfg(desktop)` 與 `cfg(mobile)` 由 tauri-build 提供，本 crate 可以直接使用。  
 
-## 0.6.0 狀態（尚未發行）
+## 0.6.0 狀態（2026-12-19 發行）
 
 - 已實作桌面 Chrome／Edge 儲存與填入、Linux Native Messaging、連接狀態與中斷連接；擴充功能不列舉密碼庫，填入請求短效、一次性並綁定 HTTPS 來源與原分頁。  
 - 已實作 Android 手動選取未符合紀錄後連結網站或 App；未信任瀏覽器、非 https 或無法確認加密時不提供網站連結，App 簽章不符時警告。受控寫入走版本核對與 `VaultFiles.change`，失敗仍完成填入。  
 - 已實作 `username`、`urls`、多 App 連結管理、備註逐筆編輯、搜尋 `name`、CSV 預覽與重複偵測、`.bin.damaged` 救援與備份提醒。  
-- 版號與 Fastlane 6000 已更新；F-Droid commit 雜湊待 0.6.0 標籤建立後填寫。Windows、macOS、Linux 桌面瀏覽器與 Android 連結流程列為待實機驗證。  
+- 標籤 `0.6.0` 指向 `f1d35a8ea23a5dce03f398fcb906c8680c038d87`；`release.yml` run 50501142274 成功，五個資產已核對大小與 SHA-256。F-Droid metadata 已更新為 0.6.0（6000）與標籤 commit。Windows、macOS、Linux 桌面瀏覽器與 Android 連結流程仍待實機驗證。  
 
 ## 參考資料
 
