@@ -45,6 +45,16 @@ internal object VaultFiles {
   private const val STALE_SAVE_MS = 10 * 60 * 1000L
   fun safeName(name: String) = name.isNotEmpty() && '/' !in name && '\\' !in name && ".." !in name
 
+  fun usable(bytes: ByteArray): Boolean {
+    if (bytes.size < 48) return false
+    val magic = String(bytes, 0, 4, Charsets.US_ASCII)
+    return when (magic) {
+      "PWV3" -> bytes[4] == 1.toByte()
+      "PWV2" -> true
+      else -> bytes.size >= 89 && String(bytes, 16, 5, Charsets.US_ASCII) == "gAAAA"
+    }
+  }
+
   private fun usable(file: File): Boolean {
     if (!file.isFile || file.length() < 48) return false
     val head = ByteArray(21)

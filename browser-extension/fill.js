@@ -17,7 +17,11 @@ globalThis.ArgoVaultFill = {
     if (scope.filter(field => field.type === "password").length !== 1) {
       return { ok: false, reason: "form" };
     }
-    const users = scope.filter(field => ["email", "text", "tel"].includes(field.type));
+    if (scope.some(field => field.autocomplete.split(/\s+/).includes("one-time-code"))) {
+      return { ok: false, reason: "form" };
+    }
+    const users = scope.filter(field => ["email", "text", "tel"].includes(field.type) &&
+      !/cc-|search|one-time-code/.test(field.autocomplete));
     const username = users.find(field => field.autocomplete.split(/\s+/).includes("username"))
       || users.find(field => field.type === "email")
       || scope.slice(0, scope.indexOf(pass)).reverse().find(field => users.includes(field));

@@ -205,8 +205,7 @@ class VaultFilesTest {
     assertEquals(true, guard.begin("profile", expected))
     assertEquals(false, guard.consume("other", expected))
     assertEquals(false, guard.consume("profile", expected))
-    assertEquals(true, guard.begin("profile", expected))
-    assertEquals(true, guard.consume("profile", expected))
+    assertEquals(false, guard.begin("profile", expected))
     assertEquals(false, guard.consume("profile", expected))
   }
 }

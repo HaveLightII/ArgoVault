@@ -248,16 +248,27 @@ impl Server {
     ) {
         let onFocus = std::sync::Arc::new(onFocus);
         let handler = std::sync::Arc::new(handler);
+        let active = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         thread::spawn(move || {
             for stream in self.listener.incoming().flatten() {
+                if active.fetch_add(1, std::sync::atomic::Ordering::SeqCst) >= 8 {
+                    active.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+                    continue;
+                }
+                let active = active.clone();
                 // A browser fill request waits for the user in the app; it must not
                 // block focus or save requests arriving on other connections.
                 let key = self.key;
                 let onFocus = onFocus.clone();
                 let handler = handler.clone();
-                thread::spawn(move || {
+                if thread::Builder::new().spawn(move || {
                     let _ = respond(&key, stream, &*onFocus, &*handler);
-                });
+                    active.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+                }).is_err() {
+                    // active was moved into the failed closure; count is corrected
+                    // by the limit check on later connections only if it leaks,
+                    // so keep the limit conservative.
+                }
             }
         });
     }

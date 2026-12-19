@@ -466,7 +466,8 @@ async function seal(fmt,salt,k,recs){
 }
 async function openVault(raw,pw){const h=hdr(raw),keys=await derive(h.fmt,pw,h.salt);return{raw,fmt:h.fmt,salt:h.salt,keys,recs:await unseal(h.fmt,keys,h.body)}}
 
-const urlKey=u=>{const v=String(u||"").trim();if(!v)return "";try{const x=new URL(v.includes("://")?v:"https://"+v);return x.origin.toLowerCase()}catch{return v.toLowerCase()}};
+const urlKey=u=>{const v=String(u||"").trim();if(!v)return "";try{const x=new URL(v.includes("://")?v:"https://"+v);return x.href.toLowerCase()}catch{return v.toLowerCase()}};
+const originKey=u=>{const v=String(u||"").trim();if(!v)return "";try{const x=new URL(v.includes("://")?v:"https://"+v);return x.origin.toLowerCase()}catch{return v.toLowerCase()}};
 const recordUrls=r=>{const out=[],seen=new Set();for(const u of [r?.url,...(Array.isArray(r?.urls)?r.urls:[])]){const v=String(u||"").trim(),k=urlKey(v);if(v&&!seen.has(k)){seen.add(k);out.push(v)}}return out};
 const setRecordUrls=(r,urls)=>{const out=[],seen=new Set();for(const u of urls||[]){const v=String(u||"").trim(),k=urlKey(v);if(v&&!seen.has(k)){seen.add(k);out.push(v)}}r.urls=out;r.url=out[0]||"";if(!out.length)delete r.urls;return r};
 const loginUser=(r,fallback="accountName")=>String(r?.username||r?.[fallback]||r?.accountName||"");
@@ -474,7 +475,7 @@ function parseCsv(txt){
  const rows=[];let r=[],f="",q=false;txt=String(txt||"").replace(/^\uFEFF/,"");
  for(let i=0;i<txt.length;i++){const c=txt[i];
   if(q){if(c==='"'){if(txt[i+1]==='"'){f+='"';i++}else q=false}else f+=c}
-  else if(c==='"')q=true;else if(c===","){r.push(f);f=""}
+  else if(c==='"'&&f==="")q=true;else if(c===","){r.push(f);f=""}
   else if(c==="\n"||c==="\r"){if(c==="\r"&&txt[i+1]==="\n")i++;r.push(f);f="";rows.push(r);r=[]}else f+=c}
  if(f||r.length){r.push(f);rows.push(r)}return rows.filter(x=>x.some(c=>c.trim()));
 }
@@ -521,14 +522,14 @@ function csvPlan(rows){
   setRecordUrls(rec,rec.urls);
   if(!rec.accountName)rec.accountName=rec.username||(()=>{try{return new URL(recordUrls(rec)[0]).hostname}catch{return rec.accountType}})();
   if(!rec.username)delete rec.username;
-  const invalid=!rec.accountName&&!rec.username;
+  const invalid=(!rec.accountName&&!rec.username)||!rec.password;
   items.push({line:li+1,status:invalid?"invalid":"new",unsupported,rec:invalid?null:rec});
  }
  return {format,items,unsupportedFields:unsupportedIdx.map(i=>rawHead[i])};
 }
 const csvDupKeys=r=>{
  const user=loginUser(r).trim().toLowerCase();
- const hosts=[...new Set(recordUrls(r).map(urlKey).filter(Boolean))];
+ const hosts=[...new Set(recordUrls(r).map(originKey).filter(Boolean))];
  return hosts.length?hosts.map(h=>user+"|"+h):[user+"|"+String(r.accountName||"").trim().toLowerCase()];
 };
 function csvClassify(items,existing){
@@ -565,7 +566,7 @@ function cfgClean(){
  cfg.len=Math.min(64,Math.max(12,Math.round(+cfg.len)||20));
  cfg.last=typeof cfg.last==="string"?cfg.last:"";
  cfg.backupDays=pick(+cfg.backupDays,[0,7,30,90],30);
- const cleanTimes=v=>{const out={};if(v&&typeof v==="object"&&!Array.isArray(v))for(const [k,n] of Object.entries(v))if(typeof k==="string"&&Number.isFinite(+n)&&+n>0)out[k]=+n;return out};
+ const cleanTimes=v=>{const out=Object.create(null);if(v&&typeof v==="object"&&!Array.isArray(v))for(const [k,n] of Object.entries(v))if(typeof k==="string"&&Number.isFinite(+n)&&+n>0)out[k]=+n;return out};
  cfg.backups=cleanTimes(cfg.backups);cfg.backupSnooze=cleanTimes(cfg.backupSnooze);
  const p=cfg.pin;cfg.pin=p&&typeof p.s==="string"&&typeof p.h==="string"&&Number.isInteger(p.i)?p:null;
 }
@@ -958,6 +959,7 @@ async function storeInit(){
  const ents=await fs.readDir(dir);
  for(const e of ents)if(e.isFile&&e.name.endsWith(".bin.tmp"))fs.remove(dir+"/"+e.name).catch(()=>{});
  const names=ents.filter(e=>e.isFile&&e.name.endsWith(".bin")).map(e=>e.name.slice(0,-4));
+ names.forEach(n=>vaultFiles.add(n));
  if(!afApi&&!saveApi)await Promise.all(ents.filter(e=>e.isFile&&e.name.endsWith(".bin.damaged")).map(async e=>{
   const name=e.name.slice(0,-12),bytes=await fs.readFile(dir+"/"+e.name).catch(()=>null);
   if(bytes)damagedCache.set(name,bytes);
@@ -1161,7 +1163,7 @@ const drop=o=>{if(o){o.recs=null;o.keys=null}};
 async function commit(o,recs){await storePut(S.profile,await seal(o.fmt,o.salt,o.keys,recs),o.raw);S.meta=metaOf(recs)}
 
 /* ---------- 損毀檔救援與備份提醒 ---------- */
-const damagedCache=new Map();
+const damagedCache=new Map(),vaultFiles=new Set();
 let importRescue=false;
 async function damagedDelete(name,bytes){
  const expected=await sha(bytes);
@@ -1208,7 +1210,7 @@ $("#damagedList").addEventListener("click",async e=>{
 function renderBackupBar(){
  const bar=$("#backupBar");if(!bar)return;
  if(!S||!cfg.backupDays){bar.hidden=true;return}
- const last=cfg.backups[S.profile]||0,snooze=cfg.backupSnooze[S.profile]||0;
+ const last=Object.hasOwn(cfg.backups,S.profile)?cfg.backups[S.profile]:0,snooze=Object.hasOwn(cfg.backupSnooze,S.profile)?cfg.backupSnooze[S.profile]:0;
  const due=!last||Date.now()-last>=cfg.backupDays*864e5;
  bar.hidden=!(due&&Date.now()>=snooze);
  if(!bar.hidden)$("#backupText").textContent=last
@@ -1542,8 +1544,9 @@ async function unlockBrowserFill(withBio){
   if(req.opened)drop(req.opened);
   req.opened=opened;
   const origin=siteOrigin(req.url),host=afHost(req.url);
-  req.recs=opened.recs.filter(r=>recordUrls(r).some(u=>{
-   const h=afHost(u);return siteOrigin(u)===origin||(!!h&&!!host&&(host===h||host.endsWith("."+h)));
+  req.recs=opened.recs.filter(r=>!!r.password&&recordUrls(r).some(u=>{
+   try{const x=new URL(u.includes("://")?u:"https://"+u),y=new URL(req.url);
+    return x.protocol==="https:"&&x.port===y.port&&x.hostname.replace(/^www\./,"")===y.hostname.replace(/^www\./,"")}catch{return false}
   }));
   status.textContent=req.recs.length?t("選擇要填入的紀錄。"):t("此設定檔沒有符合此網站的紀錄。");
   $("#browserFillList").innerHTML=req.recs.map((r,i)=>
@@ -1587,7 +1590,7 @@ const afApps=r=>Array.isArray(r.apps)?r.apps.filter(a=>a.pkg===afReq.pkg):[];
 const afHost=u=>{u=String(u||"").trim();if(!u)return"";try{if(!/^[a-z][a-z0-9+.-]*:\/\//i.test(u))u="https://"+u;return new URL(u).hostname.toLowerCase().replace(/^www\./,"")}catch{return""}};
 const afMatch=r=>{
  const urls=recordUrls(r);
- const q=String(afReq.domain||"").toLowerCase().replace(/^www\./,"");
+ const q=String(afReq.domain||"").toLowerCase().replace(/\.$/,"").replace(/^www\./,"");
  if(!q){
   if(!afReq.pkg)return false;
   const links=afApps(r);
@@ -1596,7 +1599,7 @@ const afMatch=r=>{
  }
  return urls.some(u=>{const h=afHost(u);return !!h&&(q===h||q.endsWith("."+h))});
 };
-let afRecs=[],afAll=false,afShown=[],afTimer=null,afCtx=null,afPending=null;
+let afRecs=[],afAll=false,afShown=[],afTimer=null,afCtx=null,afPending=null,afLinkBusy=false;
 /* 就地模式（body.afq，由 <body> 開頭的 script 在 window.PwAF 存在時設定）：視窗與頁面透明，只在原畫面上顯示生物辨識、進度與選單；需要主碼或發生錯誤時以 afShow() 還原完整畫面 */
 const afInline=()=>document.body.classList.contains("afq");
 function afShow(){
@@ -1660,7 +1663,7 @@ function afList(o,name,raw){
  $("#gate").hidden=true;$("#afp").hidden=false;afDraw();afArmTimer();
 }
 function afLinkCancel(){
- afPending=null;$("#afLink").hidden=true;$("#afp").hidden=false;afDraw();afArmTimer();
+ afPending=null;$("#afLink").hidden=true;$("#afp").hidden=false;afDraw();
 }
 function afChoose(r){
  if(afMatch(r)||!afAll){afFill(r);return}
@@ -1685,10 +1688,11 @@ function afChoose(r){
  yes.hidden=!(canWeb||canApp);
  yes.textContent=t(mismatch?"以新簽章連結並填入":"連結並填入");
  yes.classList.toggle("pri",!mismatch);
- $("#afp").hidden=true;$("#afLink").hidden=false;afArmTimer();
+ $("#afp").hidden=true;$("#afLink").hidden=false;
  $("#afLinkOnly").focus();
 }
 async function afLinkFill(r){
+ if(afLinkBusy)return;afLinkBusy=true;$("#afLinkYes").disabled=true;$("#afLinkOnly").disabled=true;
  const ctx=afCtx;
  if(!ctx){afFill(r);return}
  let linked=false;
@@ -1711,13 +1715,13 @@ async function afLinkFill(r){
  }catch{
   try{afApi.notice(t("連結未儲存，仍為你填入。"))}catch{}
  }
- afFill(r);
+ afLinkBusy=false;afFill(r);
 }
 $("#afUl").addEventListener("click",e=>{
  const b=e.target.closest("[data-i]");if(!b)return;
  const r=afShown[+b.dataset.i];if(r)afChoose(r);
 });
-$("#afAll").onclick=()=>{afAll=!afAll;afDraw();afArmTimer()};
+$("#afAll").onclick=()=>{afAll=!afAll;afDraw()};
 $("#afNo").onclick=()=>{afClear();afApi.cancel()};
 $("#afLinkOnly").onclick=()=>{const r=afPending;$("#afLink").hidden=true;if(r)afFill(r)};
 $("#afLinkYes").onclick=()=>{const r=afPending;$("#afLink").hidden=true;if(r)afLinkFill(r)};
@@ -2010,11 +2014,12 @@ async function importBackup(file){
 $("#fImp").onchange=e=>{importBackup(e.target.files[0]);e.target.value=""};
 $("#bImpG").onclick=()=>$("#fImp").click();
 $("#iNo").onclick=()=>{pend=null;importRescue=false;$("#dlgImp").close()};
+$("#dlgImp").addEventListener("close",()=>{pend=null;importRescue=false});
 $("#iOk").onclick=async()=>{
  const name=$("#iName").value.trim(),er=m=>{$("#iErr").textContent=t(m);$("#iErr").hidden=false};
  if(!NAME_RE.test(name))return er("設定檔名稱僅允許字母、數字、底線、連字號、中文字元");
  const expected=storeGet(name);
- if(importRescue&&expected)return er("救援須使用新設定檔名稱，不能覆蓋現有設定檔");
+ if(importRescue&&(expected||vaultFiles.has(name)))return er("救援須使用新設定檔名稱，不能覆蓋現有設定檔");
  if(expected&&!await askYesNo(t("匯入將覆蓋同名設定檔現有資料庫，是否繼續？")))return;
  if(!pend)return er("匯入資料已失效，請重新選擇檔案");
  try{await storePut(name,pend,expected)}catch(e){return er(e.message||String(e))}
@@ -2038,6 +2043,7 @@ let csvPending=null;
 function clearCsvPending(){
  if(csvPending?.opened)drop(csvPending.opened);
  csvPending=null;
+ const info=$("#csvInfo");if(info)info.innerHTML="";const all=$("#csvAll");if(all)all.checked=false;
  const d=$("#dlgCsv");if(d?.open)d.close();
 }
 $("#fCsv").onchange=async e=>{

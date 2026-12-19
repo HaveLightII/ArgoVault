@@ -173,10 +173,12 @@ class BrowserTrust(private val prefs: SharedPreferences, domain: String, private
 internal class AutofillWriteGuard {
   private var name: String? = null
   private var expected: String? = null
+  private var armed = false
 
   @Synchronized
   fun begin(name: String, expected: String): Boolean {
-    if (!VaultFiles.safeName(name) || expected.length != 64) return false
+    if (armed || !VaultFiles.safeName(name) || !expected.matches(Regex("[0-9a-f]{64}"))) return false
+    armed = true
     this.name = name
     this.expected = expected
     return true
@@ -210,8 +212,11 @@ class PwAF(private val act: AutofillAuthActivity, private val reqJson: String, p
   @JavascriptInterface
   fun replace(name: String, expected: String, ciphertext: String, meta: String): String {
     if (!writeGuard.consume(name, expected)) return "expired"
+    if (ciphertext.length > 90_000_000 || meta.length > 65536) return "error"
     return runCatching {
+      org.json.JSONObject(meta)
       val bytes = Base64.decode(ciphertext, Base64.NO_WRAP)
+      check(bytes.size >= 48 && VaultFiles.usable(bytes))
       val tmp = File.createTempFile("save-", ".tmp", vault)
       try {
         tmp.writeBytes(bytes)

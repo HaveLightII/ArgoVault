@@ -47,7 +47,7 @@
     try {
       if (!await stillEnabled()) throw new Error("disabled");
       const inspected = await pageCall("inspect");
-      if (!inspected?.ok) {
+      if (!inspected?.ok || !inspected.hasUser) {
         status.textContent = msg("此頁不是標準登入表單，ArgoVault 不會填入。請確認只有一個密碼欄，且表單不在嵌入頁框內。",
           "This is not a standard sign-in form, so ArgoVault will not fill it. Make sure there is one password field and the form is not in an embedded frame.");
         return;

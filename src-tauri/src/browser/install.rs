@@ -174,6 +174,7 @@ pub fn browser_connect(app: tauri::AppHandle) -> Result<Value, String> {
 #[tauri::command(async)]
 pub fn browser_disconnect(app: tauri::AppHandle) -> Result<Value, String> {
     requireInbox(&app)?;
+    super::cancelCurrent(&app);
     let dir = directory().map_err(|e| e.to_string())?;
     disconnectIn(&dir).map_err(|e| e.to_string())?;
     Ok(statusIn(&dir))

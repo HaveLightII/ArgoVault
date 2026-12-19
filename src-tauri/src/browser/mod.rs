@@ -118,6 +118,14 @@ fn finish(app: &AppHandle, id: &str, credential: Option<Credential>) -> bool {
 #[tauri::command]
 pub fn browser_finish(app: AppHandle, id: String) { finish(&app, &id, None); }
 
+pub(crate) fn cancelCurrent(app: &AppHandle) {
+    let Some(state) = app.try_state::<Inbox>() else { return; };
+    let mut slot = state.0.lock().unwrap();
+    if let Some(ticket) = slot.take() {
+        if let Some(reply) = ticket.reply { let _ = reply.send(None); }
+    }
+}
+
 #[tauri::command]
 pub fn browser_fill_complete(app: AppHandle, id: String, user: String, password: String) -> Result<(), String> {
     let url = {
