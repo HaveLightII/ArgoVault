@@ -108,7 +108,7 @@ fn respond(
     key: &[u8; 32],
     mut stream: TcpStream,
     onFocus: &dyn Fn(),
-    handler: &dyn Fn(&[u8]) -> bool,
+    handler: &dyn Fn(&[u8]) -> Vec<u8>,
 ) -> io::Result<()> {
     timeout(&stream)?;
     let cipher = Aes256Gcm::new(key.into());
@@ -120,26 +120,32 @@ fn respond(
     let mut plain = cipher
         .decrypt(Nonce::from_slice(&nonce), encrypted.as_slice())
         .map_err(|_| invalid())?;
-    let accepted = if plain == b"focus" {
+    let mut payload = if plain == b"focus" {
         onFocus();
-        true
+        vec![1]
     } else {
         handler(&plain)
     };
     plain.fill(0);
+    if payload.is_empty() || payload.len() > MAX_FRAME {
+        payload = vec![0];
+    }
     let reply = cipher
-        .encrypt(
-            Nonce::from_slice(&replyNonce(nonce)),
-            &[accepted as u8][..],
-        )
+        .encrypt(Nonce::from_slice(&replyNonce(nonce)), payload.as_slice())
         .map_err(|_| invalid())?;
+    payload.fill(0);
     frameWrite(&mut stream, &reply)
 }
 
 pub(crate) fn exchange(session: &Session, bytes: &[u8]) -> io::Result<bool> {
+    Ok(exchangeBytes(session, bytes, IO_TIMEOUT)? == [1])
+}
+
+pub(crate) fn exchangeBytes(session: &Session, bytes: &[u8], wait: Duration) -> io::Result<Vec<u8>> {
     let addr = (Ipv4Addr::LOCALHOST, session.port).into();
     let mut stream = TcpStream::connect_timeout(&addr, IO_TIMEOUT)?;
-    timeout(&stream)?;
+    stream.set_read_timeout(Some(wait))?;
+    stream.set_write_timeout(Some(IO_TIMEOUT))?;
     let mut nonce = [0; 12];
     stream.read_exact(&mut nonce)?;
     if nonce[0] & 0x80 != 0 {
@@ -151,10 +157,9 @@ pub(crate) fn exchange(session: &Session, bytes: &[u8]) -> io::Result<bool> {
         .map_err(|_| invalid())?;
     frameWrite(&mut stream, &encrypted)?;
     let reply = frameRead(&mut stream)?;
-    let plain = cipher
+    cipher
         .decrypt(Nonce::from_slice(&replyNonce(nonce)), reply.as_slice())
-        .map_err(|_| invalid())?;
-    Ok(plain == [1])
+        .map_err(|_| invalid())
 }
 
 pub(crate) fn readSession(dir: &Path) -> io::Result<Session> {
@@ -238,12 +243,21 @@ pub(crate) struct Server {
 impl Server {
     fn spawn(
         self,
-        onFocus: impl Fn() + Send + 'static,
-        handler: impl Fn(&[u8]) -> bool + Send + 'static,
+        onFocus: impl Fn() + Send + Sync + 'static,
+        handler: impl Fn(&[u8]) -> Vec<u8> + Send + Sync + 'static,
     ) {
+        let onFocus = std::sync::Arc::new(onFocus);
+        let handler = std::sync::Arc::new(handler);
         thread::spawn(move || {
             for stream in self.listener.incoming().flatten() {
-                let _ = respond(&self.key, stream, &onFocus, &handler);
+                // A browser fill request waits for the user in the app; it must not
+                // block focus or save requests arriving on other connections.
+                let key = self.key;
+                let onFocus = onFocus.clone();
+                let handler = handler.clone();
+                thread::spawn(move || {
+                    let _ = respond(&key, stream, &*onFocus, &*handler);
+                });
             }
         });
     }
@@ -253,7 +267,7 @@ impl Server {
         self,
         app: &AppHandle,
         instance: Instance,
-        handler: impl Fn(&[u8]) -> bool + Send + 'static,
+        handler: impl Fn(&[u8]) -> Vec<u8> + Send + Sync + 'static,
     ) {
         app.manage(instance);
         let app = app.clone();
@@ -269,7 +283,7 @@ mod tests {
 
     fn listening(
         dir: &Path,
-        handler: impl Fn(&[u8]) -> bool + Send + 'static,
+        handler: impl Fn(&[u8]) -> Vec<u8> + Send + Sync + 'static,
     ) -> (Instance, Arc<AtomicUsize>) {
         let instance = primaryIn(dir.to_path_buf()).unwrap().unwrap();
         let focused = Arc::new(AtomicUsize::new(0));
@@ -301,7 +315,7 @@ mod tests {
         let calls = called.clone();
         let (_instance, focused) = listening(dir.path(), move |_| {
             calls.fetch_add(1, Ordering::SeqCst);
-            true
+            vec![1]
         });
         let session = readSession(dir.path()).unwrap();
         assert!(exchange(&session, b"focus").unwrap());
@@ -323,10 +337,10 @@ mod tests {
         let log = seen.clone();
         let (_instance, focused) = listening(dir.path(), move |bytes| {
             log.lock().unwrap().push(bytes.to_vec());
-            bytes == b"yes"
+            if bytes == b"yes" { b"reply".to_vec() } else { vec![0] }
         });
         let session = readSession(dir.path()).unwrap();
-        assert!(exchange(&session, b"yes").unwrap());
+        assert_eq!(exchangeBytes(&session, b"yes", IO_TIMEOUT).unwrap(), b"reply");
         assert!(!exchange(&session, b"no").unwrap());
         assert_eq!(*seen.lock().unwrap(), [b"yes".to_vec(), b"no".to_vec()]);
         assert_eq!(focused.load(Ordering::SeqCst), 0);

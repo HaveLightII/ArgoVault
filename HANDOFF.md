@@ -518,6 +518,15 @@ tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.h
 | 0.4.0 | 2026-12-11 | `cdbf699` | APK | 關閉 Android 備份與裝置移轉；寫入確認落盤並同步目錄；主檔與備份都損毀時改名保留；新安裝預設禁止截圖；同步分享端 5 秒期限；收斂外掛與權限 |
 | 0.5.0 | 2026-12-11 | `fb3113e` | APK；發行後補上 `.dmg`、`.deb` | 網站自動填入先確認瀏覽器，設定頁可清除信任；非 https 網站一律顯示清單；複製的密碼標記為敏感；主 WebView 加 CSP 與導覽攔截 |
 
+## 0.6.0 桌面完整化（尚未發行）
+
+- 規劃與驗收見 `docs/plan-0.6.0.md`。版號已更新為 0.6.0，Fastlane 兩語系已新增 `6000.txt`；尚未建立標籤或 GitHub Release，F-Droid 0.6.0 的 commit 雜湊須待標籤建立後填寫，不得捏造。  
+- 紀錄新增選填 `username` 與 `urls`；`url` 維持第一個網址的相容鏡像。`loginUser` 優先使用 `username`，舊紀錄才依 `cfg.afUser` 備援。詳情與編輯頁可查看、新增與移除多個網站及 App 連結，備註逐筆編輯，搜尋包含 `name` 與 `username`。  
+- 桌面瀏覽器模組擴至 Linux；擴充功能 1.1.0 只能在使用者於已啟用 HTTPS 網站主動觸發時提出 fill 請求，擴充功能不取得紀錄清單。App 內解鎖後只列符合紀錄，選定後一次性回傳該筆帳密，請求 90 秒失效並綁定 HTTPS 來源；填入前擴充功能再次核對分頁、來源與授權，不自動送出。設定頁顯示連接狀態，可中斷連接並清除 Native Messaging 註冊與擴充功能資料夾；瀏覽器內已載入的擴充功能仍須使用者移除。  
+- Android 自動填入手動展開全部紀錄並選取未符合者時才詢問連結。網站僅在瀏覽器已信任且為 https 時提供連結；未信任、http 或無法確認加密時只允許本次填入。App 以 pkg 加 cert 連結，簽章不符時警告並保留舊簽章連結。寫入經 `PwAF.beginWrite` 一次性授權綁定設定檔與密文 SHA-256，再走 `VaultFiles.change`；失敗仍填入並以原生 toast 提示。  
+- `.bin.damaged` 在主畫面偵測並提供匯出、救援為新設定檔與刪除；救援不得覆蓋現有設定檔，刪除經名稱確認、PIN 與損毀檔 SHA-256 核對。備份提醒設定為關閉、7、30、90 天，只記錄成功匯出時間。CSV 支援中文、Chrome、Bitwarden 與英文通用欄位，先預覽並預設略過重複與衝突，TOTP 等不支援欄位不保存。  
+- Node 測試需求為 Node.js 24 以上，因測試使用 `crypto.argon2Sync`。Windows、macOS 與 Linux 桌面瀏覽器填入、Android 連結流程仍須實機驗證，見規劃文件未驗證清單。  
+
 ## 參考資料
 
 - Apple. (n.d.). *SecureEnclave*. Apple Developer Documentation. https://developer.apple.com/documentation/cryptokit/secureenclave  

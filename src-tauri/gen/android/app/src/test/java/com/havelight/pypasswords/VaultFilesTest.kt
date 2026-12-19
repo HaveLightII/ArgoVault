@@ -187,4 +187,26 @@ class VaultFilesTest {
     assertEquals("broken", main.readText())
     assertEquals(setOf("profile.bin", "locked"), names())
   }
+
+  @Test fun deleteDamagedChecksDigestAndKeepsMain() {
+    File(dir, "profile.bin").writeBytes(vault(1))
+    val damaged = File(dir, "profile.bin.damaged").apply { writeText("broken") }
+    assertEquals("changed", VaultFiles.deleteDamaged(dir, "profile", digest(vault(9))))
+    assertEquals("broken", damaged.readText())
+    assertEquals("ok", VaultFiles.deleteDamaged(dir, "profile", digest("broken".toByteArray())))
+    assertEquals(setOf("profile.bin"), names())
+  }
+
+  @Test fun autofillWriteGuardIsOneShotAndBound() {
+    val guard = AutofillWriteGuard()
+    val expected = "a".repeat(64)
+    assertEquals(false, guard.begin("../profile", expected))
+    assertEquals(false, guard.begin("profile", "short"))
+    assertEquals(true, guard.begin("profile", expected))
+    assertEquals(false, guard.consume("other", expected))
+    assertEquals(false, guard.consume("profile", expected))
+    assertEquals(true, guard.begin("profile", expected))
+    assertEquals(true, guard.consume("profile", expected))
+    assertEquals(false, guard.consume("profile", expected))
+  }
 }

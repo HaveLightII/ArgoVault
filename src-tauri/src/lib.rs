@@ -3,7 +3,7 @@ mod sync;
 mod vault;
 #[cfg(desktop)]
 mod instance;
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(desktop)]
 mod browser;
 
 // 桌面生物辨識解鎖：macOS 為 Touch ID 加 Secure Enclave（macos/bio.swift），Windows 為 Windows Hello。
@@ -287,7 +287,7 @@ mod bio {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    #[cfg(desktop)]
     if browser::handle_native_launch() { return; }
     #[cfg(desktop)]
     let instance = match instance::primary() {
@@ -306,12 +306,7 @@ pub fn run() {
     #[cfg(desktop)]
     let builder = builder.setup(move |app| {
         if let Some(instance) = instance {
-            #[cfg(any(target_os = "macos", target_os = "windows"))]
             browser::listen(app.handle().clone(), instance);
-            #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-            if let Some((server, instance)) = instance.bindOrHold(app.handle()) {
-                server.serve(app.handle(), instance, |_| false);
-            }
         }
         Ok(())
     });
@@ -319,26 +314,47 @@ pub fn run() {
     let builder = builder.invoke_handler(tauri::generate_handler![
         browser::browser_claim,
         browser::browser_finish,
+        browser::browser_fill_complete,
+        browser::install::browser_status,
         browser::install::browser_connect,
+        browser::install::browser_disconnect,
         sync::sync_share_start,
         sync::sync_share_state,
         sync::sync_share_stop,
         sync::sync_pull,
         vault::vault_write,
         vault::vault_delete,
+        vault::vault_damaged_delete,
         bio::bio_init,
         bio::bio_remove,
         bio::bio_enroll,
         bio::bio_unlock
     ]);
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[cfg(all(desktop, not(any(target_os = "macos", target_os = "windows"))))]
+    let builder = builder.invoke_handler(tauri::generate_handler![
+        browser::browser_claim,
+        browser::browser_finish,
+        browser::browser_fill_complete,
+        browser::install::browser_status,
+        browser::install::browser_connect,
+        browser::install::browser_disconnect,
+        sync::sync_share_start,
+        sync::sync_share_state,
+        sync::sync_share_stop,
+        sync::sync_pull,
+        vault::vault_write,
+        vault::vault_delete,
+        vault::vault_damaged_delete
+    ]);
+    #[cfg(mobile)]
     let builder = builder.invoke_handler(tauri::generate_handler![
         sync::sync_share_start,
         sync::sync_share_state,
         sync::sync_share_stop,
         sync::sync_pull,
         vault::vault_write,
-        vault::vault_delete
+        vault::vault_delete,
+        vault::vault_damaged_delete
     ]);
     builder
         .run(tauri::generate_context!())

@@ -59,7 +59,7 @@ const fakeTauri = () => {
   }
   const dirs = new Set(["/data"]);
   const clip = [];
-  const log = { dialogSave: [], writes: [] };
+  const log = { dialogSave: [], writes: [], browser: [], listeners: {} }; let browserConnected=false,browserRequest=null;
   const norm = p => String(p).replace(/\/+/g, "/");
   const toHex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
   const sha = async bytes => toHex(await crypto.subtle.digest("SHA-256", bytes));
@@ -87,6 +87,16 @@ const fakeTauri = () => {
     return usable(main) ? sha(main) : main && usable(bak) ? sha(bak) : "";
   };
   const invoke = async (cmd, args = {}) => {
+    if (cmd === "browser_status") return { available:true, connected:browserConnected, path:"/data/browser/extension" };
+    if (cmd === "browser_connect") { browserConnected=true; log.browser.push(cmd); return { available:true, connected:true, path:"/data/browser/extension" }; }
+    if (cmd === "browser_disconnect") { browserConnected=false; log.browser.push(cmd); return { available:true, connected:false, path:"/data/browser/extension" }; }
+    if (cmd === "browser_claim") { const req=browserRequest; browserRequest=null; return req; }
+    if (cmd === "browser_fill_complete" || cmd === "browser_finish") { log.browser.push([cmd,args]); return null; }
+    if (cmd === "vault_damaged_delete") {
+      const bin=`/data/vault/${args.name}.bin.damaged`, bytes=files.get(bin);
+      if (!bytes || await sha(bytes) !== String(args.expected).toLowerCase()) throw "changed";
+      files.delete(bin); return null;
+    }
     if (cmd === "vault_delete") {
       const { name, expected } = args;
       if (typeof name !== "string" || name === "" || name.includes("/") || name.includes("\0")) throw "badname";
@@ -99,7 +109,7 @@ const fakeTauri = () => {
     }
     if (cmd !== "vault_write") throw "unsupported:" + cmd;
     const { name, bytes, expected } = args;
-    if (typeof name !== "string" || !/^[A-Za-z0-9_-]+$/.test(name)) throw "badname";
+    if (typeof name !== "string" || !/^[\w\-\u4e00-\u9fff]+$/.test(name)) throw "badname";
     if (!usable(Uint8Array.from(bytes))) throw "badinput";
     const bin = `/data/vault/${name}.bin`;
     if ((await current(bin)) !== String(expected).toLowerCase()) throw "changed";
@@ -109,14 +119,14 @@ const fakeTauri = () => {
     files.set(bin, Uint8Array.from(bytes));
     return null;
   };
-  window.__fake = { files, clip, log, sha };
+  window.__fake = { files, clip, log, sha, setBrowserRequest:req=>{browserRequest=req} };
   window.__TAURI__ = {
     core: { invoke },
     path: { appDataDir: async () => "/data", join: async (...p) => norm(p.join("/")) },
     fs,
     dialog: { save: async o => { log.dialogSave.push(o); return "/export/" + String(o.defaultPath).split("/").pop(); } },
     clipboardManager: { writeText: async t => { clip.push(t); } },
-    event: { listen: async () => () => {} },
+    event: { listen: async (name,fn) => { log.listeners[name]=fn; return () => {}; } },
   };
 };
 
@@ -206,7 +216,11 @@ const reboot = async () => {
 const ids = () => page.$$eval("#ul .it", els => els.map(e => e.dataset.id));
 const select = id => page.click(`#ul .it[data-id="${id}"]`);
 const fillRec = async (r) => {
-  for (const [k, v] of Object.entries(r)) await page.fill("#e_" + k, v);
+  for (const [k, v] of Object.entries(r)) {
+    if (k === "notes") await page.fill(".e_note", v);
+    else if (k === "url") await page.fill(".e_url", v);
+    else await page.fill("#e_" + k, v);
+  }
 };
 const addRecord = async (r, okRe = /已加密儲存|Saved|encrypted/i) => {
   await clearToast();
@@ -346,6 +360,9 @@ await step("CSV 匯入多筆，ID 互不重複", async () => {
   await clearToast();
   await page.setInputFiles("#fCsv", { name: "x.csv", mimeType: "text/csv", buffer: Buffer.from(rows.join("\n"), "utf8") });
   await answerAuth();
+  await page.locator("#dlgCsv[open]").waitFor();
+  assert((await page.locator("#csvInfo").innerText()).includes("將新增 40 筆"), "CSV 預覽");
+  await page.click("#csvOk");
   await waitToast(/已匯入 40 筆/);
   const list = await ids();
   assert(list.length === 43, "筆數 " + list.length);
@@ -373,6 +390,99 @@ await step("匯出備份（dialog.save + fs.writeFile）", async () => {
   assert(r.saves.length === 2 && /^argovault-uitest-\d{8}\.bin$/.test(r.saves[0]), "defaultPath " + JSON.stringify(r.saves));
   assert(r.same, "匯出內容與磁碟不同");
   assert(r.hash === r.want, "SHA-256 檔不符");
+});
+
+
+await step("紀錄模型：username、多網址、逐筆備註與搜尋 name", async () => {
+  await addRecord({ accountType: "Model", accountName: "model-title", username: "model-login", name: "Model Person", password: "Model-Pw-1!" });
+  const item = page.locator("#ul .it", { hasText: "model-title" });
+  await item.click();
+  await page.click('#dt [data-a="edit"]');
+  await answerAuth();
+  await page.fill(".e_url", "https://one.example");
+  await page.click('#dt [data-a="addurl"]');
+  await page.locator(".e_url").nth(1).fill("https://two.example");
+  await page.fill(".e_note", "first note");
+  await page.click('#dt [data-a="addnote"]');
+  await page.locator(".e_note").nth(1).fill("second note");
+  await clearToast();
+  await page.click('#dt [data-a="save"]');
+  await waitToast(/已加密儲存/);
+  await page.fill("#q", "Model Person");
+  assert((await ids()).length === 1, "以 name 搜尋");
+  await page.fill("#q", "model-login");
+  assert((await ids()).length === 1, "以 username 搜尋");
+  await page.fill("#q", "");
+  await page.locator("#ul .it", { hasText: "model-title" }).click();
+  await page.click('#dt [data-a="rev"]');
+  await answerAuth();
+  await page.waitForFunction(() => document.querySelector("#dt").innerText.includes("https://two.example"));
+  const detail = await page.locator("#dt").innerText();
+  for (const want of ["model-login", "https://one.example", "https://two.example", "first note", "second note"])
+    assert(detail.includes(want), "詳情缺少 " + want + "：" + detail.replace(/\n/g, " | "));
+});
+
+await step("備份提醒：匯出後消失，清除時間後出現且可延後", async () => {
+  assert(await page.locator("#backupBar").isHidden(), "剛匯出不應提醒");
+  await page.evaluate(() => {
+    const bytes = window.__fake.files.get("/data/settings.json");
+    const cfg = bytes ? JSON.parse(new TextDecoder().decode(bytes)) : {};
+    cfg.backups = {}; cfg.backupSnooze = {}; cfg.backupDays = 30;
+    window.__fake.files.set("/data/settings.json", new TextEncoder().encode(JSON.stringify(cfg)));
+  });
+  await reboot();
+  await unlock();
+  await page.locator("#backupBar:not([hidden])").waitFor();
+  await page.click("#bBackupLater");
+  await page.locator("#backupBar").waitFor({ state: "hidden" });
+});
+
+await step("CSV 預覽：Chrome 格式、重複略過與 TOTP 不保存", async () => {
+  const before = (await ids()).length;
+  const csv = "folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n" +
+    ",,login,model-title,,,,https://two.example,model-login,Model-Pw-1!,TOTPSECRET\n" +
+    ",,login,bitwarden-new,,,,https://bw.example,bw-user,Bw-Pw-1!,\n";
+  await page.setInputFiles("#fCsv", { name: "bw.csv", mimeType: "text/csv", buffer: Buffer.from(csv, "utf8") });
+  await answerAuth();
+  await page.locator("#dlgCsv[open]").waitFor();
+  const info = await page.locator("#csvInfo").innerText();
+  assert(info.includes("Bitwarden") && info.includes("將新增 1 筆") && info.includes("不支援欄位"), info);
+  await clearToast();
+  await page.click("#csvOk");
+  await waitToast(/已匯入 1 筆/);
+  assert((await ids()).length === before + 1, "重複未略過");
+});
+
+await step("桌面瀏覽器填入：只列符合紀錄並一次性回傳", async () => {
+  await page.evaluate(() => {
+    window.__fake.setBrowserRequest({ id: "fill-1", kind: "fill", url: "https://two.example" });
+    window.__fake.log.listeners["browser-pending"]();
+  });
+  await page.locator("#dlgBrowserFill[open]").waitFor();
+  assert((await page.locator("#browserFillSource").innerText()).includes("https://two.example"), "來源");
+  await page.fill("#browserFillMaster", PW);
+  await page.click("#browserFillUnlock");
+  await page.locator("[data-browser-fill]").waitFor();
+  assert((await page.locator("[data-browser-fill]").count()) === 1, "只列符合紀錄");
+  await page.click("[data-browser-fill]");
+  await page.locator("#dlgBrowserFill[open]").waitFor({ state: "detached" });
+  const calls = await page.evaluate(() => window.__fake.log.browser);
+  const complete = calls.find(c => Array.isArray(c) && c[0] === "browser_fill_complete");
+  assert(complete && complete[1].user === "model-login" && complete[1].password === "Model-Pw-1!", JSON.stringify(calls));
+});
+
+await step("設定頁顯示瀏覽器連接狀態並可中斷連接", async () => {
+  await page.click("#bSet");
+  await page.locator("#dlgSet[open]").waitFor();
+  assert((await page.locator("#dlgSet").innerText()).includes("目前狀態：未連接"), "未連接狀態");
+  await page.click("#bBrowserConnect");
+  await page.locator("#bBrowserDisconnect").waitFor();
+  await page.click("#bBrowserDisconnect");
+  await page.locator("#dlgAsk[open]").waitFor();
+  await page.click("#askOk");
+  await page.locator("#bBrowserConnect").waitFor();
+  assert((await page.locator("#dlgSet").innerText()).includes("目前狀態：未連接"), "中斷後狀態");
+  await page.click("#sClose");
 });
 
 await step("磁碟檔被外部改動後儲存：顯示衝突訊息且不覆寫", async () => {
@@ -581,7 +691,7 @@ const afCtx = await browser.newContext({ locale: "zh-TW", userAgent, viewport: {
 await afCtx.route(appHost, serveRoute);
 const fakeAf = ({ vault, req, trusted }) => {
   document.addEventListener("securitypolicyviolation", e => console.error(`CSP 違規：${e.violatedDirective} ${e.blockedURI}`));
-  const st = window.__af = { trusted, trustCalls: 0, filled: null, cancelled: 0, opaque: 0 };
+  const st = window.__af = { trusted, trustCalls: 0, filled: null, cancelled: 0, opaque: 0, writes: [], notices: [], vault }; let writeGrant=null;
   window.PwAF = {
     request: () => JSON.stringify(req),
     profiles: () => JSON.stringify(["uitest"]),
@@ -589,6 +699,13 @@ const fakeAf = ({ vault, req, trusted }) => {
     settings: () => "{}",
     trusted: () => st.trusted,
     trust: () => { st.trustCalls++; st.trusted = true; return true; },
+    beginWrite: (name, expected) => { writeGrant=[name,expected]; return true; },
+    replace: (name, expected, ciphertext, meta) => {
+      st.writes.push([name,expected,ciphertext,meta]);
+      if (!writeGrant || writeGrant[0]!==name || writeGrant[1]!==expected) return "expired";
+      writeGrant=null; st.vault=ciphertext; return window.__afReplaceResult || "ok";
+    },
+    notice: msg => { st.notices.push(msg); },
     fill: (u, p) => { st.filled = [u, p]; },
     cancel: () => { st.cancelled++; },
     opaque: () => { st.opaque++; },
@@ -720,6 +837,100 @@ await step("設定頁列出信任的瀏覽器，可全部清除", async () => {
   await s.locator("#afTrustList", { hasText: "目前沒有信任的瀏覽器" }).waitFor();
   assert((await s.evaluate(() => window.__trust.cleared)) === 1, "清除次數");
   assert((await s.locator("#bAfTrustClr").count()) === 0, "清除後不應有按鈕");
+  await s.close();
+});
+
+
+await step("自動填入連結：信任 https 手動選未符合紀錄可連結並填入", async () => {
+  const p = await afOpen({ domain: "new.example", scheme: "https", ...chrome }, true);
+  await p.locator("#gate:not([hidden])").waitFor();
+  await p.fill("#uPw", PW);
+  await p.click("#bUnlock");
+  await p.locator("#afp:not([hidden])").waitFor();
+  await p.click("#afAll");
+  await p.locator("#afUl .afit", { hasText: "af-user" }).click();
+  await p.locator("#afLink:not([hidden])").waitFor();
+  assert((await p.locator("#afLinkText").innerText()).includes("new.example"), "連結來源");
+  await p.click("#afLinkYes");
+  await p.waitForFunction(() => window.__af.filled !== null);
+  const st = await afState(p);
+  assert(st.writes.length === 1 && JSON.stringify(st.filled) === JSON.stringify(["af-user", afPw]), JSON.stringify(st));
+  await p.close();
+});
+
+await step("自動填入連結：未信任或 http 不提供連結，只填入不寫入", async () => {
+  for (const [req, trusted] of [
+    [{ domain: "new.example", scheme: "https", ...chrome }, false],
+    [{ domain: "new.example", scheme: "http", ...chrome }, true]
+  ]) {
+    const p = await afOpen(req, trusted);
+    if (!trusted) {
+      await p.locator("#afAsk:not([hidden])").waitFor();
+      await p.click("#afOnce");
+    }
+    await p.locator("#gate:not([hidden])").waitFor();
+    await p.fill("#uPw", PW);
+    await p.click("#bUnlock");
+    await p.locator("#afp:not([hidden])").waitFor();
+    await p.click("#afAll");
+    await p.locator("#afUl .afit", { hasText: "af-user" }).click();
+    await p.locator("#afLink:not([hidden])").waitFor();
+    assert(await p.locator("#afLinkYes").isHidden(), "不應提供連結");
+    await p.click("#afLinkOnly");
+    await p.waitForFunction(() => window.__af.filled !== null);
+    assert((await afState(p)).writes.length === 0, "只填入不應寫入");
+    await p.close();
+  }
+});
+
+await step("自動填入連結：App 連結、寫入失敗仍填入", async () => {
+  const p = await afOpen({ domain: "", scheme: "", pkg: "com.example.app", cert: "cd34", label: "Example" });
+  await p.locator("#gate:not([hidden])").waitFor();
+  await p.fill("#uPw", PW);
+  await p.click("#bUnlock");
+  await p.locator("#afp:not([hidden])").waitFor();
+  await p.click("#afAll");
+  await p.locator("#afUl .afit", { hasText: "af-user" }).click();
+  await p.locator("#afLink:not([hidden])").waitFor();
+  await p.evaluate(() => { window.__afReplaceResult = "changed"; });
+  await p.click("#afLinkYes");
+  await p.waitForFunction(() => window.__af.filled !== null);
+  const st = await afState(p);
+  assert(st.writes.length === 1 && st.notices.length === 1, JSON.stringify(st));
+  await p.close();
+});
+
+await step("損毀檔救援：顯示、匯出、救援為新名與刪除保留檔", async () => {
+  const s = await context.newPage();
+  s.setDefaultTimeout(SLOW);
+  s.on("pageerror", e => errors.push("damaged pageerror: " + e.message));
+  s.on("console", m => { if (m.type() === "error") errors.push("damaged console.error: " + m.text()); });
+  await s.addInitScript(fakeTauri);
+  await s.route(appHost, serveRoute);
+  const vaultBytes = await page.evaluate(() => [...window.__fake.files.get("/data/vault/uitest.bin")]);
+  const seed = JSON.stringify([
+    ["/data/vault/uitest.bin", vaultBytes],
+    ["/data/vault/uitest.bin.damaged", vaultBytes],
+    ["/data/vault/broken.bin.damaged", [1, 2, 3]]
+  ]);
+  const booted = s.waitForEvent("console", { predicate: m => m.text().startsWith("[PW] storeInit"), timeout: SLOW });
+  await s.goto(indexUrl + "?seed=" + encodeURIComponent(seed));
+  await booted;
+  await s.locator("#damagedBox:not([hidden])").waitFor();
+  assert((await s.locator("#damagedList").innerText()).includes("broken.bin.damaged"), "損毀清單");
+  await s.locator('[data-dmg="export"][data-name="broken"]').click();
+  await s.waitForFunction(() => [...window.__fake.files.keys()].some(k => k.includes("broken.bin.damaged") && k.startsWith("/export/")));
+  await s.locator('[data-dmg="rescue"][data-name="uitest"]').click();
+  await s.locator("#dlgImp[open]").waitFor();
+  assert((await s.inputValue("#iName")).includes("救援"), "救援名稱");
+  await s.click("#iOk");
+  await s.waitForFunction(() => window.__fake.files.has("/data/vault/uitest-救援.bin"));
+  assert(await s.evaluate(() => window.__fake.files.has("/data/vault/uitest.bin.damaged")), "原損毀檔保留");
+  await s.locator('[data-dmg="delete"][data-name="broken"]').click();
+  await s.locator("#dlgAsk[open]").waitFor();
+  await s.fill("#askIn", "broken");
+  await s.click("#askOk");
+  await s.waitForFunction(() => !window.__fake.files.has("/data/vault/broken.bin.damaged"));
   await s.close();
 });
 

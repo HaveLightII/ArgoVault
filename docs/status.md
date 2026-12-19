@@ -225,6 +225,13 @@ B3（複製標記為敏感）：
 - 介面測試的假 IPC 現在會判斷檔案是否可用並回傳 `badinput`，新寫的契約步驟要用可用的密文位元組（例如 PWV2 檔頭加 60 位元組）。  
 - `cfg(desktop)` 與 `cfg(mobile)` 由 tauri-build 提供，本 crate 可以直接使用。  
 
+## 0.6.0 狀態（尚未發行）
+
+- 已實作桌面 Chrome／Edge 儲存與填入、Linux Native Messaging、連接狀態與中斷連接；擴充功能不列舉密碼庫，填入請求短效、一次性並綁定 HTTPS 來源與原分頁。  
+- 已實作 Android 手動選取未符合紀錄後連結網站或 App；未信任瀏覽器、非 https 或無法確認加密時不提供網站連結，App 簽章不符時警告。受控寫入走版本核對與 `VaultFiles.change`，失敗仍完成填入。  
+- 已實作 `username`、`urls`、多 App 連結管理、備註逐筆編輯、搜尋 `name`、CSV 預覽與重複偵測、`.bin.damaged` 救援與備份提醒。  
+- 版號與 Fastlane 6000 已更新；F-Droid commit 雜湊待 0.6.0 標籤建立後填寫。Windows、macOS、Linux 桌面瀏覽器與 Android 連結流程列為待實機驗證。  
+
 ## 參考資料
 
 以下六筆於 2026-12-11 開啟查證。  

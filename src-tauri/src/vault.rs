@@ -220,6 +220,24 @@ pub fn deleteVault(dir: &Path, name: &str, expected: &str) -> Result<(), WriteEr
     Ok(())
 }
 
+// 只刪除 .bin.damaged 本身；以其 SHA-256 核對版本，避免刪到剛被新寫入取代的保留檔。
+pub fn deleteDamaged(dir: &Path, name: &str, expected: &str) -> Result<(), WriteError> {
+    if !deletableName(name) {
+        return Err(WriteError::BadName);
+    }
+    let _lock = lock();
+    let damaged = dir.join(format!("{name}.bin.damaged"));
+    let bytes = fs::read(&damaged).map_err(|e| {
+        if e.kind() == io::ErrorKind::NotFound { WriteError::Changed } else { WriteError::Io(e) }
+    })?;
+    if digestHex(&bytes) != expected.to_ascii_lowercase() {
+        return Err(WriteError::Changed);
+    }
+    removeIfExists(&damaged)?;
+    syncDir(dir);
+    Ok(())
+}
+
 fn vaultDir(app: &AppHandle) -> Option<PathBuf> {
     app.path().app_data_dir().ok().map(|d| d.join("vault"))
 }
@@ -245,6 +263,12 @@ pub fn vault_write(app: AppHandle, name: String, bytes: Vec<u8>, expected: Strin
 pub fn vault_delete(app: AppHandle, name: String, expected: String) -> Result<(), String> {
     let dir = vaultDir(&app).ok_or_else(|| "io:no app data dir".to_string())?;
     deleteVault(&dir, &name, &expected).map_err(errText)
+}
+
+#[tauri::command(async)]
+pub fn vault_damaged_delete(app: AppHandle, name: String, expected: String) -> Result<(), String> {
+    let dir = vaultDir(&app).ok_or_else(|| "io:no app data dir".to_string())?;
+    deleteDamaged(&dir, &name, &expected).map_err(errText)
 }
 
 #[cfg(test)]
@@ -665,5 +689,17 @@ mod tests {
         assert!(matches!(writeVault(&d.0, "nul", &vault(1), ""), Err(WriteError::BadName)));
         assert!(matches!(deleteVault(&d.0, "CON.x", ""), Err(WriteError::BadName)));
         assert!(names(&d.0).is_empty());
+    }
+
+    #[test]
+    fn deleteDamagedChecksDigest() {
+        let d = TestDir::new();
+        fs::write(d.0.join("a.bin"), vault(1)).unwrap();
+        fs::write(d.0.join("a.bin.damaged"), b"broken").unwrap();
+        assert!(matches!(deleteDamaged(&d.0, "a", &digestHex(b"other")), Err(WriteError::Changed)));
+        assert!(d.0.join("a.bin.damaged").exists());
+        deleteDamaged(&d.0, "a", &digestHex(b"broken")).unwrap();
+        assert_eq!(names(&d.0), ["a.bin"]);
+        assert!(matches!(deleteDamaged(&d.0, "a", &digestHex(b"broken")), Err(WriteError::Changed)));
     }
 }

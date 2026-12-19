@@ -15,7 +15,7 @@ An offline, multi-profile password manager: a single-file HTML frontend packaged
 
 ### 簡介
 
-0.5.0 提供 Android arm64-v8a APK。網站自動填入會先確認回報網址的瀏覽器，未信任時一律先顯示清單，信任清單可在設定頁清除；不是 https 的網站一律顯示清單並提示；複製的密碼標記為敏感內容。可從 0.4.0 覆蓋升級並保留既有設定檔。[下載與發行說明](https://github.com/HaveLightII/ArgoVault/releases/tag/0.5.0)
+0.6.0（尚未發行）新增桌面 Chrome／Edge 自動填入與中斷連接、Android 手動選取後連結網站或 App、專屬登入帳號、多個網站網址、備註逐筆編輯、CSV 預覽與重複偵測、損毀檔救援與備份提醒。最新已發行版仍為 [0.5.0](https://github.com/HaveLightII/ArgoVault/releases/tag/0.5.0)。
 
 0.5.0 的桌面安裝檔於發行後補上：Apple Silicon Mac 的 `.dmg` 與 Debian／Ubuntu amd64 的 `.deb`。桌面版只在一台 Apple Silicon Mac 確認過畫面與解鎖，Linux 沒有實測。本版沒有 Windows 安裝檔，Windows x64 請繼續使用 [0.3.6 發行頁](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.6)的安裝檔。
 
@@ -28,15 +28,15 @@ ArgoVault（原名 PyPasswords）是原 Python 命令列程式 `PyPasswords.py` 
 ### 功能
 
 - 多設定檔：建立、解鎖、匯入、刪除；每個設定檔各自擁有一組主碼。  
-- 紀錄管理：新增、編輯、單筆刪除、多選刪除、依帳號名稱或帳戶類型搜尋；欄位為帳戶類型、帳號名稱、密碼、連結帳戶、姓名、備註（多筆），另有選填的網站網址（自動填入比對用）；編輯頁的密碼欄有複製鈕。  
+- 紀錄管理：新增、編輯、單筆刪除、多選刪除、依帳號名稱、帳戶類型、姓名或登入帳號搜尋；欄位含選填的專屬登入帳號、多個網站網址與逐筆編輯的備註；同一紀錄可連結多個網站與多個 App。  
 - 生成密碼：長度 12 至 64，必須同時含小寫、大寫、數字與符號；可選擇是否顯示強度評估。  
-- 備份：匯出加密檔 `.bin` 與雜湊檔 `.sha256`；匯入前顯示檔名、大小、檔頭、偵測到的格式與完整 SHA-256。  
-- 匯入 CSV：欄位為 `帳戶類型,帳號名稱,密碼,連結帳戶,姓名,備註`，備註欄可用 `;` 或 `；` 分隔多筆；可另加選填的 `網址` 欄。  
+- 備份：匯出加密檔 `.bin` 與雜湊檔 `.sha256`；可設定備份提醒；發現 `.bin.damaged` 保留檔時可匯出、嘗試救援為新設定檔或刪除。  
+- 匯入 CSV：支援中文格式、Chrome CSV、Bitwarden CSV 與常見英文欄位；匯入前預覽新增、重複、衝突與略過筆數，預設略過重複與衝突，TOTP 等不支援欄位不會保存。  
 - 管理資料：轉換加密格式、變更主碼、刪除資料庫。  
 - 生物辨識解鎖（選用）：支援 Android、macOS（Touch ID）與 Windows（Windows Hello）。每個設定檔可在「更多」啟用，之後解鎖頁出現生物辨識按鈕；主碼永遠可用；查看、新增、編輯、刪除等需再輸入主碼的對話框也可用生物辨識驗證。Android 上已啟用的設定檔以生物辨識為預設：開啟 App 或回到前景時，解鎖頁直接跳出驗證，上述對話框亦同，不必先點按鈕；按「改用主碼」即可改輸入主碼。  
-- 自動填入（僅 Android，選用）：在系統設定選 ArgoVault 為自動填入服務後，於 Chrome 登入頁或支援自動填入的 App 點欄位即出現建議，解鎖（主碼或生物辨識）後只列出網址符合或已連結該 App 的紀錄（每筆顯示帳號名稱與帳戶類型），點選即填入；每次填入都要解鎖，填入操作只讀取資料庫。上次使用的設定檔若已啟用生物辨識解鎖，點選建議後不切換到 ArgoVault 畫面，直接在原畫面驗證：恰有一筆符合的紀錄時直接填入，多筆或沒有符合時在原畫面顯示選單，按「改用主碼」才顯示完整的解鎖畫面。
+- 自動填入（僅 Android，選用）：在系統設定選 ArgoVault 為自動填入服務後，於 Chrome 登入頁或支援自動填入的 App 點欄位即出現建議，解鎖（主碼或生物辨識）後只列出網址符合或已連結該 App 的紀錄（每筆顯示帳號名稱與帳戶類型），點選即填入；每次填入都要解鎖；手動展開全部紀錄並選取未符合者時，可選擇連結該網站或 App，或只填入。上次使用的設定檔若已啟用生物辨識解鎖，點選建議後不切換到 ArgoVault 畫面，直接在原畫面驗證：恰有一筆符合的紀錄時直接填入，多筆或沒有符合時在原畫面顯示選單，按「改用主碼」才顯示完整的解鎖畫面。
 - Android 8 以上支援儲存網站與原生 App 的登入資料，也可將 App 連結至既有紀錄。操作步驟見[在 Android 登入後儲存密碼](#在-android-登入後儲存密碼)。
-- macOS 與 Windows 可透過 Chrome 或 Edge 擴充功能儲存網站密碼。操作步驟見[從桌面 Chrome 或 Edge 儲存網站密碼](#從桌面-chrome-或-edge-儲存網站密碼)。
+- macOS、Windows 與 Linux 可透過 Chrome 或 Edge 擴充功能儲存與填入網站密碼，並可在設定中斷連接。操作步驟見[從桌面 Chrome 或 Edge 儲存與填入網站密碼](#從桌面-chrome-或-edge-儲存與填入網站密碼)。
 - 裝置同步（App 版）：在同一區域網路的兩台裝置之間，以 6 位數配對碼傳送整個設定檔的加密檔。不做逐筆合併；接收端可改設定檔名稱，覆蓋同名設定檔前會先確認。
 - 介面語言：繁體中文、English、跟隨系統。  
 - 設定集中於「設定」對話框，見下方「設定項目」。  
@@ -82,14 +82,14 @@ ArgoVault（原名 PyPasswords）是原 Python 命令列程式 `PyPasswords.py` 
 
 儲存完成或在帳號與主碼畫面點「取消」後，彈窗會關閉。若在儲存前切到背景或請求逾時（90 秒），請重新送出登入表單。
 
-### 從桌面 Chrome 或 Edge 儲存網站密碼
+### 從桌面 Chrome 或 Edge 儲存與填入網站密碼
 
 1. 將 macOS 的 ArgoVault.app 放入「應用程式」，或在 Windows 執行安裝程式（EXE 或 MSI）。Windows 版需要 WebView2 Runtime。開啟 ArgoVault，先建立一個設定檔。
 2. 在 App 的「設定」按「連接 Chrome／Edge」，複製顯示的資料夾路徑。開啟 Chrome 的 `chrome://extensions` 或 Edge 的 `edge://extensions`，啟用開發人員模式，選「載入未封裝項目」並選取該資料夾。兩個瀏覽器都要使用時，各載入一次。
-3. 在要使用的 HTTPS 登入頁開啟 ArgoVault 擴充功能，按「在此網站啟用儲存提示」，並接受瀏覽器的網站權限。可從同一處逐站停用。
+3. 在要使用的 HTTPS 登入頁開啟 ArgoVault 擴充功能，按「在此網站啟用儲存與填入」，並接受瀏覽器的網站權限。可從同一處逐站停用。填入時按「從 ArgoVault 填入」，在 App 解鎖並選擇符合該網站的紀錄；擴充功能不會取得紀錄清單，填入後不會自動送出表單。
 4. 輸入並提交密碼後，在擴充功能視窗核對網站與帳號，再按「開啟 ArgoVault」。App 可從關閉狀態啟動。選擇設定檔，核對或補上帳號，以主碼或該設定檔已啟用的生物辨識完成儲存。同一來源與帳號的相同密碼會略過，密碼有變更會另行詢問是否更新。
 
-擴充功能支援最上層頁面的標準登入表單。網站授權按 HTTPS 來源區分，包含連接埠。嵌入式登入、同時有多個密碼欄的表單，以及沒有觸發表單提交事件的登入流程不會觸發提示。分頁式登入若只提供密碼，請在 App 補上帳號。擴充功能只保存已啟用的網站清單，待確認的帳密存於記憶體，逾時即失效。更新 App 後，可在瀏覽器擴充功能頁重新載入 ArgoVault 以套用新版。
+擴充功能支援最上層頁面恰有一個密碼欄的標準登入表單；多密碼欄、嵌入頁框、一次性驗證碼欄與新密碼欄會安全拒絕。網站授權按 HTTPS 來源區分，包含連接埠。嵌入式登入、同時有多個密碼欄的表單，以及沒有觸發表單提交事件的登入流程不會觸發提示。分頁式登入若只提供密碼，請在 App 補上帳號。擴充功能只保存已啟用的網站清單，待確認的帳密存於記憶體，逾時即失效。更新 App 後，可在瀏覽器擴充功能頁重新載入 ArgoVault 以套用新版。
 
 ### 在瀏覽器執行
 
@@ -103,7 +103,7 @@ open src/index.html
 
 ### 建置
 
-需求：Node.js、Rust（含 `aarch64-linux-android` 目標）、JDK 17、Android SDK 與 NDK（目前使用 NDK `27.2.12479018`）。  
+需求：Node.js 24 以上、Rust（含 `aarch64-linux-android` 目標）、JDK 17、Android SDK 與 NDK（目前使用 NDK `27.2.12479018`）。  
 
 ```
 export ANDROID_HOME="$HOME/Android/Sdk"
@@ -135,7 +135,7 @@ Linux（amd64）`.deb`：
 npm run tauri build -- --bundles deb
 ```
 
-輸出為 `src-tauri/target/release/bundle/deb/ArgoVault_<版本>_amd64.deb`，以 `sudo apt install ./ArgoVault_<版本>_amd64.deb` 安裝。Linux 版沒有生物辨識解鎖與自動填入。  
+輸出為 `src-tauri/target/release/bundle/deb/ArgoVault_<版本>_amd64.deb`，以 `sudo apt install ./ArgoVault_<版本>_amd64.deb` 安裝。Linux 版沒有生物辨識解鎖，桌面填入以主碼解鎖。  
 
 Android 版已在三星 arm64 實機測試；macOS 與 Windows 版已實機測試基本功能與生物辨識解鎖；Linux `.deb` 只確認程式可啟動。  
 
@@ -156,13 +156,12 @@ Android 版已在三星 arm64 實機測試；macOS 與 Windows 版已實機測�
 - JavaScript 無法保證覆寫字串記憶體，只能縮短存留時間。  
 - 刪除用 PIN 只防誤刪與旁人操作，不是存取控制；設定檔不加密。  
 - 解除安裝 App 會清空資料；更換簽章前務必先匯出備份。Android 的雲端備份與裝置對裝置移轉不包含 ArgoVault 的資料，換手機時請用匯出備份或裝置同步。  
-- 備註尚未支援逐筆編輯。  
-- 自動填入：Chrome 須在「設定 › 自動填入和密碼 › 自動填入設定」選「使用其他自動填入服務」，否則不會呼叫 ArgoVault。第三方 App 的相容性取決於登入欄位是否支援 Android 自動填入；只有帳號欄的頁面不會出現建議，先填帳號、下一頁才填密碼的登入只能在密碼頁填入密碼；不使用公共尾碼清單，網址不要填 `co.uk` 這類；填入的帳號取自「帳號名稱」或「連結帳戶」（設定可選）。
+- 舊版 App 可開啟含新欄位的資料庫，但忽略專屬登入帳號與第二個以後網址；在舊版編輯紀錄後，新欄位可能遺失或過期。  
+- 自動填入：Chrome 須在「設定 › 自動填入和密碼 › 自動填入設定」選「使用其他自動填入服務」，否則不會呼叫 ArgoVault。第三方 App 的相容性取決於登入欄位是否支援 Android 自動填入；只有帳號欄的頁面不會出現建議，先填帳號、下一頁才填密碼的登入只能在密碼頁填入密碼；不使用公共尾碼清單，網址不要填 `co.uk` 這類；填入的帳號優先取專屬「登入帳號」，舊紀錄才依設定取「帳號名稱」或「連結帳戶」。
 
 ### 路線圖
 
 - 以 WebAssembly 版 Argon2 取代 JavaScript 實作以縮短運算時間。  
-- 備註逐筆編輯。  
 
 ### 作者
 
@@ -180,7 +179,7 @@ GPL-3.0 license
 
 ### Overview
 
-Release 0.5.0 includes an Android arm64-v8a APK. Website autofill first checks the browser that reports the address: for an untrusted browser the list is always shown first, and trusted browsers can be cleared in Settings. Sites without https always show the list with a notice, and copied passwords are marked as sensitive. You can install the APK over 0.4.0 and keep your existing profiles. [Download and release notes](https://github.com/HaveLightII/ArgoVault/releases/tag/0.5.0)
+Version 0.6.0 (not yet released) adds desktop Chrome / Edge autofill and disconnect, linking a manually chosen Android autofill record to a website or app, a dedicated login username, multiple website URLs, per-item note editing, CSV preview with duplicate detection, damaged-file rescue and backup reminders. The latest published release is still [0.5.0](https://github.com/HaveLightII/ArgoVault/releases/tag/0.5.0).
 
 Desktop installers for 0.5.0 were added after the release: a `.dmg` for Apple Silicon Macs and a `.deb` for Debian/Ubuntu amd64. The desktop build was only checked for display and unlocking on one Apple Silicon Mac, and the Linux build has not been tested. This release has no Windows installer; on Windows x64, keep using the installers on the [0.3.6 release page](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.6).
 
@@ -193,15 +192,15 @@ Opened directly in a browser, data is kept in `localStorage`; inside Tauri it is
 ### Features
 
 - Multiple profiles: create, unlock, import and delete; each profile has its own master password.  
-- Record management: add, edit, delete, multi-select delete, and search by account name or account type. Fields are account type, account name, password, linked account, name and notes (multiple), plus an optional website URL used for autofill matching; the edit page has a copy button for the password.  
+- Record management: add, edit, delete, multi-select delete, and search by account name, account type, name or login username. Fields include an optional dedicated login username, multiple website URLs and per-item notes; one record can link to multiple websites and apps.  
 - Password generator: length 12 to 64, always containing lowercase, uppercase, digits and symbols; strength rating can be turned off.  
-- Backup: export the encrypted `.bin` plus a `.sha256` file; before importing, the file name, size, header bytes, detected format and full SHA-256 are shown.  
-- CSV import: columns `帳戶類型,帳號名稱,密碼,連結帳戶,姓名,備註` (the Chinese headers are required); the notes column may hold several notes separated by `;` or `；`; an optional `網址` column may be added.  
+- Backup: export the encrypted `.bin` plus a `.sha256` file, with an optional backup reminder. A retained `.bin.damaged` file can be exported, rescued as a new profile, or deleted.  
+- CSV import: Chinese, Chrome, Bitwarden and common English headers are supported. A preview shows additions, duplicates, conflicts and skipped rows; duplicates and conflicts are skipped by default, and unsupported fields such as TOTP are not saved.  
 - Data management: convert encryption format, change the master password, delete a database.  
 - Biometric unlock (optional): available on Android, macOS (Touch ID) and Windows (Windows Hello). Enable it per profile under More; the unlock screen then shows a biometric button. The master password always works; the re-authentication dialogs (viewing, adding, editing, deleting and so on) also accept biometric verification. On Android an enrolled profile uses biometrics by default: the unlock screen shows the prompt as soon as the app opens or returns to the foreground, and so do those dialogs, with no extra tap; choose **Use master password** to type it instead.  
-- Autofill (Android only, optional): after choosing ArgoVault as the autofill service in system settings, tapping a field on a Chrome login page or in an app that supports autofill shows a suggestion; after unlocking (master password or biometrics) only records whose URL matches or that are linked to the app are listed (each shows the account name and account type), and one tap fills the fields. Every fill requires unlocking. If the last used profile has biometric unlock enabled, tapping the suggestion does not switch to the ArgoVault screen; the prompt appears right over the current screen. A single matching record is filled in directly, several or no matches show a picker in place, and **Use master password** opens the full unlock screen.
+- Autofill (Android only, optional): after choosing ArgoVault as the autofill service in system settings, tapping a field on a Chrome login page or in an app that supports autofill shows a suggestion; after unlocking (master password or biometrics) only records whose URL matches or that are linked to the app are listed (each shows the account name and account type), and one tap fills the fields. Every fill requires unlocking. When you reveal all records and choose a non-matching one, you may link it to that website or app, or fill only. If the last used profile has biometric unlock enabled, tapping the suggestion does not switch to the ArgoVault screen; the prompt appears right over the current screen. A single matching record is filled in directly, several or no matches show a picker in place, and **Use master password** opens the full unlock screen.
 - Android 8 and later can save website and app logins and link an app to an existing record. [Save a password on Android](#save-a-password-on-android)
-- On macOS and Windows, a Chrome or Edge extension can save website passwords. [Save website passwords from desktop Chrome or Edge](#save-website-passwords-from-desktop-chrome-or-edge)
+- On macOS, Windows and Linux, a Chrome or Edge extension can save and fill website passwords, and the browser can be disconnected in Settings. [Save and fill website passwords from desktop Chrome or Edge](#save-and-fill-website-passwords-from-desktop-chrome-or-edge)
 - Device sync (app builds): transfer a profile’s encrypted file between two devices on the same local network using a 6-digit pairing code. Records are not merged. The receiving device can rename the profile and asks before overwriting one with the same name.
 - UI language: Traditional Chinese, English, or follow the system.  
 - Preferences are collected in one Settings dialog (see "Settings" below).  
@@ -247,14 +246,14 @@ For the same source and username, ArgoVault skips an identical password and asks
 
 The popup closes when you finish or tap **Cancel** on the screen with the username and master password. If you leave it before saving or the request expires after 90 seconds, submit the login form again.
 
-### Save website passwords from desktop Chrome or Edge
+### Save and fill website passwords from desktop Chrome or Edge
 
 1. Move ArgoVault.app to Applications on macOS, or run the Windows installer (EXE or MSI). Windows requires the WebView2 Runtime. Open the app and create a profile.
 2. In Settings, choose **Connect Chrome / Edge** and copy the folder path. Visit `chrome://extensions` in Chrome or `edge://extensions` in Edge, enable developer mode, and choose **Load unpacked**. Select the folder shown by the app. Repeat in each browser you use.
-3. On an HTTPS login page, open the ArgoVault extension, choose **Enable save prompts for this site**, and grant the browser permission. Open the same menu to disable prompts for that site.
+3. On an HTTPS login page, open the ArgoVault extension, choose **Enable save and fill for this site**, and grant the browser permission. Open the same menu to disable it for that site. To fill, choose **Fill from ArgoVault**, unlock in the app and choose a matching record. The extension never receives the record list, and the form is not submitted automatically.
 4. Enter and submit the password. Check the website and username in the extension window, then choose **Open ArgoVault**. This also starts the app if it is closed. Choose a profile, review or enter the username, and authenticate with the master password or enrolled biometrics. The app skips identical credentials and asks before updating a changed password for the same origin and username.
 
-The extension handles standard login forms in the top-level page. Site settings apply to the exact HTTPS origin, including its port. Embedded logins, forms with multiple password fields, and flows without a form submission event do not trigger prompts. For password-only steps you can enter the username in the app. The extension stores the enabled sites. Pending credentials stay in memory and expire. After updating the app, reload ArgoVault on the browser’s extensions page to apply extension changes.
+The extension handles standard top-level login forms with exactly one password field; multiple password fields, embedded frames, one-time-code fields and new-password fields are refused. Site settings apply to the exact HTTPS origin, including its port. Embedded logins, forms with multiple password fields, and flows without a form submission event do not trigger prompts. For password-only steps you can enter the username in the app. The extension stores the enabled sites. Pending credentials stay in memory and expire. After updating the app, reload ArgoVault on the browser’s extensions page to apply extension changes.
 
 ### Run in a browser
 
@@ -268,7 +267,7 @@ Browser data is tied to that browser and origin; switching browsers or clearing 
 
 ### Build
 
-Requirements: Node.js, Rust, JDK 17, Android SDK and NDK (currently NDK `27.2.12479018`); the Rust target `aarch64-linux-android` is also needed.  
+Requirements: Node.js 24 or later, Rust, JDK 17, Android SDK and NDK (currently NDK `27.2.12479018`); the Rust target `aarch64-linux-android` is also needed.  
 
 ```
 export ANDROID_HOME="$HOME/Android/Sdk"
@@ -300,7 +299,7 @@ Linux (amd64) `.deb`:
 npm run tauri build -- --bundles deb
 ```
 
-The output is `src-tauri/target/release/bundle/deb/ArgoVault_<version>_amd64.deb`; install it with `sudo apt install ./ArgoVault_<version>_amd64.deb`. The Linux build has no biometric unlock and no autofill.  
+The output is `src-tauri/target/release/bundle/deb/ArgoVault_<version>_amd64.deb`; install it with `sudo apt install ./ArgoVault_<version>_amd64.deb`. The Linux build has no biometric unlock; desktop fill uses the master password.  
 
 The Android build has been tested on Samsung arm64 devices. The macOS and Windows builds have been tested on real machines for basic functions and biometric unlock. The Linux `.deb` has only been checked to start.  
 
@@ -321,13 +320,12 @@ The Android build has been tested on Samsung arm64 devices. The macOS and Window
 - JavaScript cannot guarantee that string memory is overwritten; it can only shorten how long secrets stay around.  
 - The deletion PIN only guards against accidental or casual deletion; it is not access control, and the settings file is unencrypted.  
 - Uninstalling the app wipes its data; always export a backup before changing the signing key. Android cloud backup and device-to-device transfer do not include ArgoVault data, so use an exported backup or device sync when you move to a new phone.  
-- Notes cannot yet be edited one by one.  
-- Autofill: in Chrome, choose "Autofill using another service" under Settings › Autofill and passwords › Autofill settings, otherwise ArgoVault is never called. Compatibility with other apps depends on their login fields supporting Android autofill. A page with only a username field gets no suggestion, so in a login that asks for the username first and the password on the next page, only the password page is filled; no public-suffix list is used, so do not enter URLs such as `co.uk`; the username filled comes from the account name or the linked account (selectable in Settings).
+- Older app versions can open a database containing the new fields but ignore the dedicated login username and URLs after the first. Editing a record in an older version may lose or stale the new fields.  
+- Autofill: in Chrome, choose "Autofill using another service" under Settings › Autofill and passwords › Autofill settings, otherwise ArgoVault is never called. Compatibility with other apps depends on their login fields supporting Android autofill. A page with only a username field gets no suggestion, so in a login that asks for the username first and the password on the next page, only the password page is filled; no public-suffix list is used, so do not enter URLs such as `co.uk`; the dedicated login username is filled first; older records fall back to the account name or linked account selected in Settings.
 
 ### Roadmap
 
 - Replace the JavaScript Argon2id with a WebAssembly build to shorten computation time.  
-- Per-note editing.  
 
 ### Author
 

@@ -22,7 +22,7 @@
       if (!(await chrome.storage.local.get(url))[url] ||
           !await chrome.permissions.contains({origins:["https://"+new URL(url).hostname+"/*"]})) return expired();
       if (!login || Date.now() >= deadline) return expired();
-      const result = await chrome.runtime.sendNativeMessage("com.havelight.argovault", {url,user,password});
+      const result = await chrome.runtime.sendNativeMessage("com.havelight.argovault", {kind:"save",url,user,password});
       if (!result?.ok) throw new Error();
       clear(); window.close();
     } catch {

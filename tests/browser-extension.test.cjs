@@ -70,3 +70,44 @@ test('only the matching confirmation page can claim a submitted password, once',
   assert.equal(received.password, form.password);
   assert.equal(await instance.send(claim, { url: url.href }), null);
 });
+
+test('fill page helper accepts one standard password field and rejects ambiguous forms', () => {
+  class FakeInput {
+    constructor(type, autocomplete = '') {
+      this.type = type; this.autocomplete = autocomplete; this.value = '';
+      this.disabled = false; this.readOnly = false; this.form = null; this.events = [];
+    }
+    getClientRects() { return [{}]; }
+    dispatchEvent(event) { this.events.push(event.type); }
+    focus() { this.focused = true; }
+  }
+  const run = inputs => {
+    const form = { elements: inputs };
+    inputs.forEach(input => { input.form = form; });
+    const context = {
+      HTMLInputElement: FakeInput,
+      Event: class { constructor(type) { this.type = type; } },
+      document: { querySelectorAll: () => inputs },
+      location: { origin }
+    };
+    context.window = context;
+    context.top = context;
+    vm.runInNewContext(source('browser-extension/fill.js'), context);
+    return context.ArgoVaultFill.page;
+  };
+  const user = new FakeInput('email', 'username');
+  const pass = new FakeInput('password', 'current-password');
+  const pageFn = run([user, pass]);
+  const inspected = pageFn('inspect', origin); assert.equal(inspected.ok, true); assert.equal(inspected.hasUser, true);
+  assert.equal(pageFn('fill', origin, 'alice', 'secret').ok, true);
+  assert.equal(user.value, 'alice');
+  assert.equal(pass.value, 'secret');
+  assert.equal(pageFn('fill', 'https://other.example.test', 'mallory', 'x').ok, false);
+
+  const twoPasswords = run([new FakeInput('password'), new FakeInput('password')]);
+  assert.equal(twoPasswords('inspect', origin).ok, false);
+  const otp = run([new FakeInput('password', 'one-time-code')]);
+  assert.equal(otp('inspect', origin).ok, false);
+  const newPassword = run([new FakeInput('password', 'new-password')]);
+  assert.equal(newPassword('inspect', origin).ok, false);
+});

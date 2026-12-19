@@ -16,6 +16,9 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
+import android.util.Base64
+import java.io.File
 import android.service.autofill.Dataset
 import android.widget.FrameLayout
 import android.widget.RemoteViews
@@ -114,7 +117,9 @@ class AutofillAuthActivity : AutofillWindow() {
     val trust = BrowserTrust(BrowserTrust.prefs(this), domain, pkg, cert)
     loadWindow { it.addJavascriptInterface(PwAF(this, req.toString(), trust), "PwAF") }
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-      override fun handleOnBackPressed() { cancelFlow() }
+      override fun handleOnBackPressed() {
+        web.evaluateJavascript("window.__pwBack && window.__pwBack()") { if (it != "true") cancelFlow() }
+      }
     })
   }
 
@@ -162,9 +167,34 @@ class BrowserTrust(private val prefs: SharedPreferences, domain: String, private
   fun add(): Boolean = usable && prefs.edit().putString(pkg, cert).commit()
 }
 
+// One controlled write for linking the selected record after the user unlocks a
+// profile in the autofill window. The grant binds the profile and the exact
+// ciphertext digest that was opened, and is consumed by any replace attempt.
+internal class AutofillWriteGuard {
+  private var name: String? = null
+  private var expected: String? = null
+
+  @Synchronized
+  fun begin(name: String, expected: String): Boolean {
+    if (!VaultFiles.safeName(name) || expected.length != 64) return false
+    this.name = name
+    this.expected = expected
+    return true
+  }
+
+  @Synchronized
+  fun consume(name: String, expected: String): Boolean {
+    val ok = this.name == name && this.expected == expected
+    this.name = null
+    this.expected = null
+    return ok
+  }
+}
+
 @RequiresApi(Build.VERSION_CODES.O)
 class PwAF(private val act: AutofillAuthActivity, private val reqJson: String, private val browsers: BrowserTrust) :
   AutofillVault(act.dataDir, 64L * 1024 * 1024) {
+  private val writeGuard = AutofillWriteGuard()
   @JavascriptInterface
   fun request(): String = reqJson
 
@@ -173,6 +203,30 @@ class PwAF(private val act: AutofillAuthActivity, private val reqJson: String, p
 
   @JavascriptInterface
   fun trust(): Boolean = browsers.add()
+
+  @JavascriptInterface
+  fun beginWrite(name: String, expected: String): Boolean = writeGuard.begin(name, expected)
+
+  @JavascriptInterface
+  fun replace(name: String, expected: String, ciphertext: String, meta: String): String {
+    if (!writeGuard.consume(name, expected)) return "expired"
+    return runCatching {
+      val bytes = Base64.decode(ciphertext, Base64.NO_WRAP)
+      val tmp = File.createTempFile("save-", ".tmp", vault)
+      try {
+        tmp.writeBytes(bytes)
+        check(tmp.readBytes().contentEquals(bytes))
+        VaultFiles.change(vault, name, expected, tmp).also {
+          if (it == "ok") act.runOnUiThread { WebsiteSave.onSaved?.invoke(name, ciphertext, meta) }
+        }
+      } finally { tmp.delete() }
+    }.getOrDefault("error")
+  }
+
+  @JavascriptInterface
+  fun notice(message: String) {
+    act.runOnUiThread { Toast.makeText(act.applicationContext, message, Toast.LENGTH_LONG).show() }
+  }
 
   @JavascriptInterface
   fun fill(user: String, pass: String) {

@@ -106,6 +106,16 @@ internal object VaultFiles {
   }
 
   @Synchronized
+  fun deleteDamaged(dir: File, name: String, expected: String): String {
+    require(safeName(name))
+    val damaged = File(dir, "$name.bin.damaged")
+    if (!damaged.isFile || digest(damaged) != expected) return "changed"
+    if (!damaged.delete()) throw IOException()
+    syncDir(dir)
+    return "ok"
+  }
+
+  @Synchronized
   fun change(dir: File, name: String, expected: String, staged: File?): String {
     require(safeName(name))
     removeLeftovers(dir, staged)

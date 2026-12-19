@@ -47,12 +47,12 @@ class MainActivity : TauriActivity() {
         val dir = File(dataDir, "vault")
         vaultWorker.execute {
           val result = runCatching {
-            val staged = when (req.getString("op")) {
-              "put" -> File(dir, "$name.$id.bin.tmp")
-              "delete" -> null
+            when (req.getString("op")) {
+              "put" -> VaultFiles.change(dir, name, req.getString("expected"), File(dir, "$name.$id.bin.tmp"))
+              "delete" -> VaultFiles.change(dir, name, req.getString("expected"), null)
+              "damaged-delete" -> VaultFiles.deleteDamaged(dir, name, req.getString("expected"))
               else -> error("unknown operation")
             }
-            VaultFiles.change(dir, name, req.getString("expected"), staged)
           }.getOrDefault("error")
           runOnUiThread {
             if (!isDestroyed) reply.postMessage(JSONObject().put("id", id).put("result", result).toString())
