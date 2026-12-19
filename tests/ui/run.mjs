@@ -383,6 +383,38 @@ await step("鎖定後重新解鎖，資料仍在", async () => {
   assert(JSON.stringify(after) === JSON.stringify(before), "清單不同");
 });
 
+await step("背景與閒置鎖定以時間戳記判定（計時器被暫停也不失效）", async () => {
+  await page.evaluate(() => {
+    const realNow = Date.now.bind(Date);
+    window.__nowOff = 0; window.__hid = false; window.__realNow = realNow;
+    Date.now = () => realNow() + window.__nowOff;
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => window.__hid });
+  });
+  const setHidden = (hid, advanceMs) => page.evaluate(([h, ms]) => {
+    window.__hid = h; window.__nowOff += ms;
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, [hid, advanceMs]);
+  const locked = () => page.evaluate(() => !document.querySelector("#gate").hidden && document.querySelector("#vault").hidden);
+  await setHidden(true, 0);
+  await setHidden(false, 30000);
+  assert(!(await locked()), "背景 30 秒（設定 60 秒）不應鎖定");
+  await setHidden(true, 0);
+  await setHidden(false, 61000);
+  assert(await locked(), "背景 61 秒（設定 60 秒）回前景應鎖定");
+  await unlock();
+  await page.evaluate(() => { window.__nowOff += 301000; dispatchEvent(new Event("focus")); });
+  assert(await locked(), "閒置超過 5 分鐘應鎖定");
+  await unlock();
+  await select(id1);
+  await page.click('#dt [data-a="rev"]');
+  await answerAuth();
+  await page.locator("#cd").waitFor();
+  await page.evaluate(() => { window.__nowOff += 31000; dispatchEvent(new Event("focus")); });
+  await page.waitForFunction(() => !document.querySelector("#cd"));
+  assert(!(await locked()), "密碼逾時只應隱藏，不應鎖定");
+  await page.evaluate(() => { Date.now = window.__realNow; delete document.hidden; });
+});
+
 await step("CSV 匯入多筆，ID 互不重複", async () => {
   const rows = ["帳戶類型,帳號名稱,密碼,連結帳戶,姓名,備註"];
   for (let i = 0; i < 40; i++) rows.push(`T${i},csv-user-${i},Csv-Pw-${i}!,,Name${i},note${i}`);

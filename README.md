@@ -15,7 +15,7 @@ An offline, multi-profile password manager: a single-file HTML frontend packaged
 
 ### 簡介
 
-0.6.0 新增桌面 Chrome／Edge 自動填入與中斷連接、Android 手動選取後連結網站或 App、專屬登入帳號、多個網站網址、備註逐筆編輯、CSV 預覽與重複偵測、損毀檔救援與備份提醒。0.6.1 修正桌面自動填入失效等四項 Linux 實機測試缺陷，擴充功能更新至 1.1.1。[下載與發行說明](https://github.com/HaveLightII/ArgoVault/releases/tag/0.6.1)
+0.6.0 新增桌面 Chrome／Edge 自動填入與中斷連接、Android 手動選取後連結網站或 App、專屬登入帳號、多個網站網址、備註逐筆編輯、CSV 預覽與重複偵測、損毀檔救援與備份提醒。0.6.1 修正桌面自動填入失效等四項 Linux 實機測試缺陷，擴充功能更新至 1.1.1。0.6.2 修正 Android 切到背景後未依設定鎖定的問題（尚未發行）。[下載與發行說明](https://github.com/HaveLightII/ArgoVault/releases/tag/0.6.1)
 
 0.6.1 提供 Android arm64-v8a APK（版本碼 6001）、Windows x64 安裝程式與 MSI、Apple Silicon Mac `.dmg`、Debian／Ubuntu amd64 `.deb`。Linux（Ubuntu 26.04、GNOME Wayland）已實機驗證啟動與單一實例、解鎖、紀錄編輯與搜尋、Chrome 連接與中斷／重新連接、逐站啟停、擴充功能儲存、非標準表單拒絕、備份匯出與匯入、CSV 預覽、損毀檔救援與紀錄刪除；0.6.0 桌面自動填入因擴充功能函數序列化問題失效，0.6.1 已修正（擴充功能 1.1.1），一併修正 Linux 深色模式下拉選單白底白字、損毀保留檔刪除提示與密碼遮罩溢出；0.6.1 未實機安裝驗證。Windows、macOS 瀏覽器實際連接與填入、Android 實機多連結流程與覆蓋升級尚未實機驗證；桌面安裝檔未經程式碼簽署或 Apple 公證，SmartScreen 與 Gatekeeper 可能顯示警告。
 
@@ -179,7 +179,7 @@ GPL-3.0 license
 
 ### Overview
 
-Version 0.6.0 adds desktop Chrome / Edge autofill and disconnect, linking a manually chosen Android autofill record to a website or app, a dedicated login username, multiple website URLs, per-item note editing, CSV preview with duplicate detection, damaged-file rescue and backup reminders. Version 0.6.1 fixes desktop autofill and three other defects found in Linux device testing, with extension 1.1.1. [Download and release notes](https://github.com/HaveLightII/ArgoVault/releases/tag/0.6.1)
+Version 0.6.0 adds desktop Chrome / Edge autofill and disconnect, linking a manually chosen Android autofill record to a website or app, a dedicated login username, multiple website URLs, per-item note editing, CSV preview with duplicate detection, damaged-file rescue and backup reminders. Version 0.6.1 fixes desktop autofill and three other defects found in Linux device testing, with extension 1.1.1. Version 0.6.2 fixes Android not locking after going to background as configured (not yet released). [Download and release notes](https://github.com/HaveLightII/ArgoVault/releases/tag/0.6.1)
 
 Release 0.6.1 includes an Android arm64-v8a APK (version code 6001), Windows x64 setup EXE and MSI, an Apple Silicon Mac `.dmg`, and a Debian/Ubuntu amd64 `.deb`. Linux (Ubuntu 26.04, GNOME Wayland) has been verified on a physical device for startup and single-instance behaviour, unlocking, record editing and search, Chrome connect and disconnect/reconnect, per-site enable and disable, extension saving, non-standard form rejection, backup export and import, CSV preview, damaged-file rescue and record deletion. Desktop autofill in 0.6.0 was broken by an extension function-serialization issue; 0.6.1 fixes it (extension 1.1.1), together with white-on-white Linux dark-mode dropdowns, the damaged-file deletion prompt and password mask overflow. Version 0.6.1 has not been verified installed on a physical device. Browser connection and filling on Windows and macOS, and the Android multi-link flow and in-place upgrade, have not yet been verified on physical devices. The desktop installers are not code-signed or notarized by Apple, so SmartScreen and Gatekeeper may warn.
 

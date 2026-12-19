@@ -1,0 +1,1 @@
+Fix Android not locking after going to background as configured; idle auto-lock and password auto-hide now use timestamps so background time counts.

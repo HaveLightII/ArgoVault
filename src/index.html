@@ -552,7 +552,7 @@ function csvClassify(items,existing){
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const SYM="!@#$%^&*()-_=+[]{}",PRE="pwv:",NAME_RE=/^[\w\-\u4e00-\u9fff]+$/,SETKEY="pwv-settings";
 const WEAK=new Set(["password","123456","12345678","qwerty","111111","123456789","abc123","password1","iloveyou","admin","letmein","welcome","monkey","dragon","master","000000","1234567","sunshine","princess","football"]);
-let S=null,idle,revT,edT,hidT,clipTimer=null,pend=null;
+let S=null,idle,revT,edT,hidT,clipTimer=null,pend=null,hiddenAt=0,lastAct=Date.now(),revUntil=0,edUntil=0;
 
 /* ---------- 設定 ---------- */
 const DEF={lang:"",fmt:"PWV3",auto:false,weak:true,secure:true,pin:null,idle:5,bg:60,rev:30,len:20,clip:true,reauth:true,afUser:"accountName",last:"",backupDays:30,backups:{},backupSnooze:{}};
@@ -1242,17 +1242,32 @@ function enter(){
  $("#prof").hidden=false;$("#prof").textContent=S.profile;$("#q").value="";render();renderBackupBar();armIdle();refreshBio();
 }
 function lock(){
- syncClose();stopRev();clearTimeout(edT);clearTimeout(idle);clearTimeout(hidT);clipClear();S=null;pend=null;
+ syncClose();stopRev();clearTimeout(edT);clearTimeout(idle);clearTimeout(hidT);hiddenAt=0;clipClear();S=null;pend=null;
  closeBrowserFill();clearCsvPending();
  ["#dlgAuth","#dlg","#dlgImp","#dlgAsk","#dlgConv","#dlgPw","#dlgSet","#dlgCsv","#dlgBrowserFill"].forEach(s=>{const d=$(s);if(d?.open)d.close()});
  ["#aPw","#uPw","#cPw","#cPw2","#cvPw","#askIn","#pwOld","#pwNew","#pwNew2"].forEach(s=>$(s).value="");$("#gOut").textContent="";
  $("#vault").hidden=true;$("#gate").hidden=false;$("#bLock").hidden=true;$("#prof").hidden=true;
  $("#dt").innerHTML="";$("#ul").innerHTML="";$("#mbar").hidden=true;refreshGate();
 }
-function armIdle(){clearTimeout(idle);if(S)idle=setTimeout(()=>{if(S&&S.ed)return;lock();toast("閒置過久，已自動鎖定")},cfg.idle*6e4)}
-function stopRev(){clearInterval(revT);if(S)S.rev=null}
+function armIdle(){lastAct=Date.now();clearTimeout(idle);if(S)idle=setTimeout(checkTimeouts,cfg.idle*6e4)}
+function checkTimeouts(){
+ if(!S)return false;
+ const now=Date.now();
+ if(S.rev&&now>=revUntil)hideRev();
+ if(S.ed){
+  if(edUntil&&now>=edUntil){cancelEdit();toast("編輯閒置過久，已取消並清除");armIdle();if(hiddenAt){hiddenAt=Date.now();armBg()}}
+  return false;
+ }
+ if(hiddenAt&&now-hiddenAt>=cfg.bg*1e3){lock();return true}
+ if(now-lastAct>=cfg.idle*6e4){lock();toast("閒置過久，已自動鎖定");return true}
+ clearTimeout(idle);idle=setTimeout(checkTimeouts,Math.max(1e3,cfg.idle*6e4-(now-lastAct)));
+ return false;
+}
+function armBg(){clearTimeout(hidT);if(S&&hiddenAt)hidT=setTimeout(checkTimeouts,Math.max(0,cfg.bg*1e3-(Date.now()-hiddenAt)))}
+function noteAct(){if(!checkTimeouts())armIdle()}
+function stopRev(){clearInterval(revT);revUntil=0;if(S)S.rev=null}
 function hideRev(){stopRev();if(S)renderDetail()}
-function armEd(ms){clearTimeout(edT);edT=setTimeout(()=>{if(S&&S.ed){cancelEdit();toast("編輯閒置過久，已取消並清除");armIdle();if(document.hidden){clearTimeout(hidT);hidT=setTimeout(()=>{if(S)lock()},cfg.bg*1e3)}}},ms||12e4)}
+function armEd(ms){clearTimeout(edT);edUntil=Date.now()+(ms||12e4);edT=setTimeout(checkTimeouts,ms||12e4)}
 function endEdit(){clearTimeout(edT);if(S){S.ed=null;S.mode="view"}}
 function cancelEdit(){const n=S.mode==="new";endEdit();if(n)S.sel=null;render()}
 function select(id){endEdit();stopRev();S.sel=id;render();armIdle()}
@@ -1306,7 +1321,7 @@ function renderEdit(){
 }
 
 /* ---------- 事件 ---------- */
-document.addEventListener("pointerdown",armIdle);document.addEventListener("keydown",armIdle);
+document.addEventListener("pointerdown",noteAct);document.addEventListener("keydown",noteAct);
 document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>tab(b.dataset.t));
 document.addEventListener("selectstart",e=>{const n=e.target.nodeType===3?e.target.parentElement:e.target;if(!n||!n.closest("input,textarea,.hash"))e.preventDefault()});
 document.addEventListener("contextmenu",e=>{if(!e.target.closest("input,textarea,.hash"))e.preventDefault()});
@@ -1842,8 +1857,8 @@ $("#dt").onclick=async e=>{
  else if(a==="rev"){
   const m=S.meta.find(x=>x.id===S.sel),o=await authOpen(t("查看「{n}」的密碼需要驗證主碼",{n:m.accountName}),true);if(!o)return;
   const rec=o.recs.find(x=>x.id===m.id);drop(o);if(!rec)return toast("找不到該紀錄",1);
-  stopRev();S.rev={id:m.id,rec,t:cfg.rev};
-  revT=setInterval(()=>{if(!S||!S.rev)return stopRev();if(--S.rev.t<=0)hideRev();else{const c=$("#cd");if(c)c.textContent=S.rev.t}},1000);
+  stopRev();S.rev={id:m.id,rec,t:cfg.rev};revUntil=Date.now()+cfg.rev*1e3;
+  revT=setInterval(()=>{if(!S||!S.rev)return stopRev();S.rev.t=Math.ceil((revUntil-Date.now())/1e3);if(S.rev.t<=0)hideRev();else{const c=$("#cd");if(c)c.textContent=S.rev.t}},250);
   renderDetail();
  }
  else if(a==="edit"){
@@ -1930,12 +1945,19 @@ addEventListener("pagehide",()=>{if(S&&!S.ed)lock()});
 document.addEventListener("visibilitychange",()=>{
  if(!S)return;
  if(document.hidden){
-  stopRev();
+  hiddenAt=Date.now();stopRev();
   if(S.ed){const i=$("#e_password");if(i&&i.type!=="password"){i.type="password";const b=$("#dt [data-a=eye]");if(b)b.textContent=t("顯示")}armEd(3e5)}
-  else{renderDetail();hidT=setTimeout(()=>{if(S){lock()}},cfg.bg*1e3)}
+  else{renderDetail();armBg()}
  }
- else{clearTimeout(hidT);if(S.ed)armEd()}
+ else{
+  const hid=hiddenAt,wasEd=!!S.ed;hiddenAt=0;clearTimeout(hidT);
+  if(checkTimeouts())return;
+  if(wasEd){if(S.ed)armEd()}
+  else if(hid&&Date.now()-hid>=cfg.bg*1e3)lock();
+ }
 });
+addEventListener("focus",()=>{if(!document.hidden)checkTimeouts()});
+addEventListener("pageshow",()=>{if(!document.hidden)checkTimeouts()});
 
 /* ---------- 裝置對裝置同步（整檔；Rust 端 sync.rs，僅 Tauri；取得的檔案走匯入備份流程） ---------- */
 const syncMsg=e=>{const[c,...d]=String(e).split(":"),m=SYNC_ERR[c];return m?t(m)+(d.length?"（"+d.join(":").trim()+"）":""):String(e)};
