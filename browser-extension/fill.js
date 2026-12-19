@@ -1,7 +1,9 @@
-// Shared by the popup and tests. page() is serialized into the top frame by
-// chrome.scripting.executeScript, so it must not close over popup state.
+// Shared by the popup and tests. page is serialized into the top frame by
+// chrome.scripting.executeScript, so it must not close over popup state and
+// must stay a function expression: object method shorthand does not survive
+// Function.prototype.toString serialization as a callable expression.
 globalThis.ArgoVaultFill = {
-  page(mode, origin, user, password) {
+  page: function (mode, origin, user, password) {
     if (window.top !== window || location.origin !== origin) return { ok: false, reason: "origin" };
     const visible = field => !field.disabled && !field.readOnly && field.getClientRects().length;
     const fields = [...document.querySelectorAll("input")].filter(field =>

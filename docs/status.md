@@ -1,6 +1,6 @@
 # ArgoVault 專案現況
 
-更新於 2026-12-19（0.6.0 發行後）。B 批表格的行號以 A 批提交為準，動工前以內容重新定位。  
+更新於 2026-12-20（0.6.1 修正準備中，尚未發布）。B 批表格的行號以 A 批提交為準，動工前以內容重新定位。  
 
 ## 現況
 
@@ -230,7 +230,13 @@ B3（複製標記為敏感）：
 - 已實作桌面 Chrome／Edge 儲存與填入、Linux Native Messaging、連接狀態與中斷連接；擴充功能不列舉密碼庫，填入請求短效、一次性並綁定 HTTPS 來源與原分頁。  
 - 已實作 Android 手動選取未符合紀錄後連結網站或 App；未信任瀏覽器、非 https 或無法確認加密時不提供網站連結，App 簽章不符時警告。受控寫入走版本核對與 `VaultFiles.change`，失敗仍完成填入。  
 - 已實作 `username`、`urls`、多 App 連結管理、備註逐筆編輯、搜尋 `name`、CSV 預覽與重複偵測、`.bin.damaged` 救援與備份提醒。  
-- 標籤 `0.6.0` 指向 `f1d35a8ea23a5dce03f398fcb906c8680c038d87`；`release.yml` run 50501142274 成功，五個資產已核對大小與 SHA-256。F-Droid metadata 已更新為 0.6.0（6000）與標籤 commit。Windows、macOS、Linux 桌面瀏覽器與 Android 連結流程仍待實機驗證。  
+- 標籤 `0.6.0` 指向 `f1d35a8ea23a5dce03f398fcb906c8680c038d87`；`release.yml` run 50501142274 成功，五個資產已核對大小與 SHA-256。F-Droid metadata 已更新為 0.6.0（6000）與標籤 commit。  
+
+## 0.6.1 狀態（2026-12-20 準備中，尚未發布）
+
+- Linux 實機測試（Ubuntu 26.04、GNOME Wayland、Release `.deb` 0.6.0、隔離設定檔 `LinuxTest060`）通過：啟動與單一實例、解鎖與重新解鎖、紀錄建立／編輯／搜尋／複製／刪除、多網址與備註逐筆編輯、Chrome 連接與中斷／重新連接（manifest 與擴充功能資料夾清除及重建經後端核對）、逐站啟停、擴充功能儲存、非標準表單拒絕、備份匯出（`.sha256` 一致）與匯入、CSV 預覽（新增 1、重複 1、衝突 1）、`.bin.damaged` 救援為新設定檔與保留檔刪除。  
+- 發現並修正四項缺陷：`browser-extension/fill.js` 物件方法簡寫無法被 Chrome `scripting.executeScript` 序列化注入，桌面自動填入回傳 `null` 而失效（改為函數表示式，擴充功能 1.1.1，測試改走 `toString` 序列化路徑；Windows、macOS 理論上同受影響，未實機驗證）；Linux 深色模式未宣告 `color-scheme` 導致下拉選單白底白字；刪除損毀保留檔提示顯示完整檔名卻只接受設定檔名稱（改為明寫名稱並同時接受完整檔名）；紀錄詳情密碼圓點溢出密碼框。  
+- 版號已更新至 0.6.1（Android 版本碼 6001，Fastlane 兩語系 `6001.txt`），尚未建立標籤、尚未發布 Release，`0.6.0` 標籤未移動。Windows、macOS 瀏覽器連接與填入、Android 多連結流程與覆蓋升級仍未實機驗證。測試設定檔 `LinuxTest060`、`RescuedTest060`、`ImportedTest060` 保留未清理。  
 
 ## 參考資料
 

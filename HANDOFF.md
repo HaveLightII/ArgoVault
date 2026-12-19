@@ -1,6 +1,6 @@
 # ArgoVault 交接文件
 
-更新於 2026-12-19。最新發行版為 0.6.0（Android 版本碼 6000，標籤提交 `f1d35a8`）；Release 附 Android APK、Windows x64 EXE 與 MSI、Apple Silicon `.dmg`、Linux amd64 `.deb`。各版內容見第 13 節。0.6.0 含桌面瀏覽器自動填入、Android 多連結、損毀檔救援、備份提醒與 CSV 預覽；桌面瀏覽器與 Android 多連結尚未實機驗證。原名 PyPasswords（2026-11-11 改名）。本文件不內嵌程式碼，程式以快照檔（第 12 節）一併提供。
+更新於 2026-12-20。最新發行版為 0.6.0（Android 版本碼 6000，標籤提交 `f1d35a8`）；Release 附 Android APK、Windows x64 EXE 與 MSI、Apple Silicon `.dmg`、Linux amd64 `.deb`。各版內容見第 13 節。0.6.0 含桌面瀏覽器自動填入、Android 多連結、損毀檔救援、備份提醒與 CSV 預覽。Linux 已實機驗證（見 0.6.1 節）；0.6.0 桌面自動填入因擴充功能函數序列化問題失效，修正已準備於未發布的 0.6.1。Windows、macOS 瀏覽器與 Android 多連結尚未實機驗證。原名 PyPasswords（2026-11-11 改名）。本文件不內嵌程式碼，程式以快照檔（第 12 節）一併提供。
 
 ## 1. 專案與目前狀態
 
@@ -34,7 +34,7 @@ GitHub 的錯誤回報與功能建議表單存放在 `.github/ISSUE_TEMPLATE/`�
 | 桌面 Chrome／Edge 儲存網站密碼（擴充功能，見 6.9） | macOS Chrome 與 Edge 實測 OK；Windows 僅在 Wine 驗證原生通訊，實機待驗證 |
 | 主 WebView 的 CSP 與導覽攔截、複製密碼標記為敏感（批次 2，見 6.12） | 0.5.0。介面測試在相同的 CSP 下通過；SM-A076B 冷啟動指紋解鎖正常、複製的剪貼簿帶敏感旗標（Samsung 鍵盤的剪貼簿建議仍顯示明文）；外部導覽的攔截沒有在實機觸發過；macOS（Apple Silicon，本機建置的 `.dmg`）畫面與解鎖正常，Windows 與 Linux 未實測（見 8.3） |
 | 自動填入的瀏覽器信任（B1，見 6.5） | 0.5.0。介面測試以假的 `PwAF` 涵蓋詢問、信任、只顯示清單與 http 警告；SM-A1760（Android 17）實機五個步驟全部通過（2026-12-11，見 8.2）；設定頁列出與清除信任的瀏覽器在 SM-A1760 以 0.5.0 確認（見 8.1） |
-| Linux `.deb`（見第 7 節） | 0.6.0 起支援 Chrome／Edge 擴充功能儲存與填入，沒有生物辨識；Native Messaging 實際註冊與填入尚未實機驗證 |
+| Linux `.deb`（見第 7 節） | 0.6.0 起支援 Chrome／Edge 擴充功能儲存與填入，沒有生物辨識；2026-12-19 至 12-20 已在 Ubuntu 26.04 GNOME Wayland 實機驗證，0.6.0 自動填入失效的修正準備於未發布的 0.6.1（見 0.6.1 節） |
 
 ## 2. 使用者偏好（需遵守）
 
@@ -415,11 +415,11 @@ npm run tauri build
 - 每次驗證都重跑 KDF；Argon2id 單 lane 的 JS 版不會更快，真正加速需 WebAssembly（未試）。  
 - 瀏覽器版資料綁定瀏覽器與網址來源；Tauri 版解除安裝即清空，更換簽章前必須先匯出備份。  
 - 設定檔不加密，PIN 與設定可被能讀取 App 資料的人修改，與「裝置本身需可信」一致。  
-- 備註逐筆編輯尚未實作；搜尋只比對 `accountName` 與 `accountType`。  
+- 備註逐筆編輯已於 0.6.0 實作；搜尋比對 `accountName`、`accountType`、`name` 與 `username`，不比對網址。  
 - 編輯中切到背景（2026-11-13 起）：不取消編輯、不啟動背景鎖定計時，密碼欄改回遮罩，編輯逾時延長為 5 分鐘；逾時才取消編輯並重啟閒置與背景鎖定計時。閒置鎖定在編輯中不觸發；`pagehide` 在編輯中不鎖定。編輯頁密碼旁有「複製」鈕，複製欄位目前的值。  
 - Android 備份已決定關閉並已實作（2026-12-11，避免 vault 與生物辨識密文被備份）：`<application>` 設 `allowBackup="false"`、`fullBackupContent="false"`、`dataExtractionRules="@xml/data_extraction_rules"`，`res/xml/data_extraction_rules.xml` 的雲端備份與裝置對裝置移轉兩段都排除全部 9 個 domain。2026-12-11 已確認 release 合併 manifest 含這三個屬性；2026-12-11 已在 SM-A1760 實機確認系統備份被拒（`bmgr backupnow` 回應 `Backup is not allowed`，見 8.1）；裝置對裝置移轉是否排除尚未測。Android 16 QPR2 的 `<cross-platform-transfer>` 沒有加。  
 - 提醒訊息改為需確認的對話框：建議但未決定。  
-- 桌面寫入鎖只在單一程序內有效；單一實例鎖已涵蓋三個桌面平台（見 6.11），僅在取鎖出錯而不帶鎖啟動時，兩個視窗同時存同一個設定檔的競態仍在。主檔存在但不可用、`.bak` 也不可用時，同名新建會先把舊主檔改名為 `.bin.damaged` 保留（見 6.10）；App 沒有還原它的介面。  
+- 桌面寫入鎖只在單一程序內有效；單一實例鎖已涵蓋三個桌面平台（見 6.11），僅在取鎖出錯而不帶鎖啟動時，兩個視窗同時存同一個設定檔的競態仍在。主檔存在但不可用、`.bak` 也不可用時，同名新建會先把舊主檔改名為 `.bin.damaged` 保留（見 6.10）；0.6.0 起 App 提供匯出、救援為新設定檔與刪除保留檔的介面，救援不自動刪除保留檔。  
 - Samsung 鍵盤（SM-A076B，2026-12-11）的剪貼簿建議不理會 `EXTRA_IS_SENSITIVE`，複製的密碼仍以明文顯示在鍵盤上方；旗標本身已確認設上（見 8.1）。Android 文件只保證旗標影響 Android 13 以上的系統複製預覽。  
 - 自動填入詢問畫面的連點（2026-12-11 複審）：0.8 秒的忽略期只涵蓋指紋視窗出現前的空檔。第二下若落在已出現的指紋視窗外側，系統回報使用者取消（`ERROR_USER_CANCELED`＝10），流程照樣結束；這與「點外側即取消」的設計無法區分，未改，是否發生取決於機型的視窗動畫，沒有在實機重現。介面測試的連點那一步依賴 800 毫秒的時間差，CI 負載極高時可能誤判失敗，不會誤判通過。`copySecret` 在寫入已開始後等待沒有上限，只在主執行緒卡住（App 已無回應）時才會發生。  
 - 自動填入後續：視實測決定資料集層級或回應層級驗證、是否新增專屬登入帳號欄位、是否支援多步驟登入與其他瀏覽器。  
@@ -527,6 +527,15 @@ tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.h
 - Android 自動填入手動展開全部紀錄並選取未符合者時才詢問連結。網站僅在瀏覽器已信任且為 https 時提供連結；未信任、http 或無法確認加密時只允許本次填入。App 以 pkg 加 cert 連結，簽章不符時警告並保留舊簽章連結。寫入經 `PwAF.beginWrite` 一次性授權綁定設定檔與密文 SHA-256，再走 `VaultFiles.change`；失敗仍填入並以原生 toast 提示。  
 - `.bin.damaged` 在主畫面偵測並提供匯出、救援為新設定檔與刪除；救援不得覆蓋現有設定檔，刪除經名稱確認、PIN 與損毀檔 SHA-256 核對。備份提醒設定為關閉、7、30、90 天，只記錄成功匯出時間。CSV 支援中文、Chrome、Bitwarden 與英文通用欄位，先預覽並預設略過重複與衝突，TOTP 等不支援欄位不保存。  
 - Node 測試需求為 Node.js 24 以上，因測試使用 `crypto.argon2Sync`。Windows、macOS 與 Linux 桌面瀏覽器填入、Android 連結流程仍須實機驗證，見規劃文件未驗證清單。  
+
+## 0.6.1 修正（2026-12-20 準備中，尚未發布）
+
+- Linux 實機測試（Ubuntu 26.04、GNOME Wayland、Release `.deb` 0.6.0、隔離設定檔 `LinuxTest060`，既有設定檔未動）通過：啟動與單一實例（第二實例喚起既有視窗）、解鎖與重新解鎖、紀錄建立／編輯／搜尋／複製／刪除、多網址與備註逐筆編輯、Chrome 連接與中斷／重新連接（Chrome、Edge、Chromium 三處 Native Messaging manifest 與擴充功能資料夾的清除及重建經後端核對）、逐站啟停、擴充功能儲存、非標準表單拒絕、備份匯出（`.sha256` 一致）與匯入、CSV 預覽（新增 1、重複 1、衝突 1）、`.bin.damaged` 救援為新設定檔與保留檔刪除。損毀檔清單只在 App 啟動或重新整理設定檔時載入，執行中放入的保留檔須重開 App 才顯示。  
+- 缺陷一（嚴重）：`browser-extension/fill.js` 以物件方法簡寫定義 `page`，Chrome `scripting.executeScript` 序列化注入時回傳 `null`，桌面自動填入失效；只改已安裝副本為函數表示式後填入與送出登入成功。0.6.1 改為函數表示式，擴充功能版本 1.1.1，擴充功能測試改走 `toString` 序列化路徑。`popup.js` 另一個 `executeScript` 是注入 `content.js` 檔案，無同類問題。Windows、macOS Chrome／Edge 理論上同受影響，未實機驗證。  
+- 缺陷二：Linux 深色模式未宣告 `color-scheme`，WebKitGTK 原生下拉選單白底白字；0.6.1 依 `prefers-color-scheme` 宣告 `color-scheme: light`／`dark`，並明定 `select`、`option` 背景與文字色。擴充功能 `ui.css` 原已宣告 `color-scheme: light dark`，無同類問題。  
+- 缺陷三：刪除損毀保留檔的提示顯示完整檔名卻只接受設定檔名稱；0.6.1 明寫設定檔名稱，並同時接受完整檔名，中英同步，介面測試改以完整檔名刪除。  
+- 缺陷四：紀錄詳情密碼圓點溢出密碼框；0.6.1 以 `overflow: hidden`、縮小遮罩字距與 `dd` 的 `min-width: 0` 修正，介面測試新增深色模式與遮罩溢出檢查。  
+- 版號更新至 0.6.1（Android 版本碼 6001，Fastlane 兩語系 `6001.txt`）；尚未建立標籤、尚未發布 Release，`0.6.0` 標籤未移動。Windows、macOS 瀏覽器連接與填入、Android 多連結流程與覆蓋升級仍未實機驗證。測試設定檔 `LinuxTest060`、`RescuedTest060`、`ImportedTest060` 保留未清理。  
 
 ## 參考資料
 

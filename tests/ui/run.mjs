@@ -255,6 +255,35 @@ await step("CSP 生效：行內 style 屬性被擋，違規會記為錯誤", asy
   errors.splice(n);
 });
 
+await step("深色模式：color-scheme 與 select 可讀，密碼遮罩不溢出", async () => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  const dark = await page.evaluate(() => {
+    const sel = document.querySelector("#uSel");
+    const cs = getComputedStyle(sel);
+    const box = document.createElement("div");
+    box.className = "keys mask";
+    box.style.width = "210px";
+    box.style.wordBreak = "normal";
+    box.style.overflowWrap = "normal";
+    box.textContent = "••••••••••••";
+    document.body.append(box);
+    const scrollWidth = box.scrollWidth, clientWidth = box.clientWidth;
+    const overflowX = getComputedStyle(box).overflowX;
+    box.remove();
+    return { scheme: getComputedStyle(document.documentElement).colorScheme,
+      bg: cs.backgroundColor, fg: cs.color, scrollWidth, clientWidth, overflowX };
+  });
+  assert(dark.scheme === "dark", `color-scheme=${dark.scheme}`);
+  assert(dark.bg !== "rgb(255, 255, 255)", `select 深色背景仍為白底：${dark.bg}`);
+  assert(dark.bg !== dark.fg, `select 文字與背景同色：${dark.fg}`);
+  assert(dark.overflowX === "hidden", `密碼框 overflow-x=${dark.overflowX}`);
+  assert(dark.scrollWidth <= dark.clientWidth + 1, `密碼遮罩溢出：${dark.scrollWidth} > ${dark.clientWidth}`);
+  await page.emulateMedia({ colorScheme: "light" });
+  const light = await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
+  assert(light === "light", `color-scheme=${light}`);
+  await page.emulateMedia({ colorScheme: null });
+});
+
 await step("新安裝：禁止截圖預設為開", async () => {
   await page.click("#bSet");
   await page.locator("#dlgSet[open]").waitFor();
@@ -928,7 +957,8 @@ await step("損毀檔救援：顯示、匯出、救援為新名與刪除保留�
   assert(await s.evaluate(() => window.__fake.files.has("/data/vault/uitest.bin.damaged")), "原損毀檔保留");
   await s.locator('[data-dmg="delete"][data-name="broken"]').click();
   await s.locator("#dlgAsk[open]").waitFor();
-  await s.fill("#askIn", "broken");
+  assert((await s.locator("#askMsg").innerText()).includes("「broken」"), "刪除提示應明寫設定檔名稱");
+  await s.fill("#askIn", "broken.bin.damaged");
   await s.click("#askOk");
   await s.waitForFunction(() => !window.__fake.files.has("/data/vault/broken.bin.damaged"));
   await s.close();

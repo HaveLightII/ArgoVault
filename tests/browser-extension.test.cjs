@@ -33,6 +33,7 @@ function worker({ granted = true, enabled = true } = {}) {
 
 test('native host trusts the bundled extension ID', () => {
   assert.ok(source('src-tauri/src/browser/mod.rs').includes('"' + extension + '"'));
+  assert.equal(manifest.version, '1.1.1');
   assert.deepEqual(manifest.optional_host_permissions, ['https://*/*']);
   assert.equal(manifest.host_permissions, undefined);
 });
@@ -93,7 +94,10 @@ test('fill page helper accepts one standard password field and rejects ambiguous
     context.window = context;
     context.top = context;
     vm.runInNewContext(source('browser-extension/fill.js'), context);
-    return context.ArgoVaultFill.page;
+    // chrome.scripting.executeScript serializes func via toString and calls
+    // the result as an expression; reproduce that here so method shorthand
+    // (which is not a callable expression) fails this test.
+    return vm.runInNewContext(`(${context.ArgoVaultFill.page.toString()})`, context);
   };
   const user = new FakeInput('email', 'username');
   const pass = new FakeInput('password', 'current-password');

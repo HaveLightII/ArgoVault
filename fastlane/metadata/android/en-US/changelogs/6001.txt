@@ -1,0 +1,1 @@
+Fix desktop browser autofill (extension 1.1.1), white-on-white dropdowns in Linux dark mode, the damaged-file deletion confirmation prompt, and password mask overflow in record details.
