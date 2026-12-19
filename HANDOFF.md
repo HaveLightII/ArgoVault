@@ -1,6 +1,6 @@
 # ArgoVault 交接文件
 
-更新於 2026-12-20。最新發行版為 0.6.0（Android 版本碼 6000，標籤提交 `f1d35a8`）；Release 附 Android APK、Windows x64 EXE 與 MSI、Apple Silicon `.dmg`、Linux amd64 `.deb`。各版內容見第 13 節。0.6.0 含桌面瀏覽器自動填入、Android 多連結、損毀檔救援、備份提醒與 CSV 預覽。Linux 已實機驗證（見 0.6.1 節）；0.6.0 桌面自動填入因擴充功能函數序列化問題失效，修正已準備於未發布的 0.6.1。Windows、macOS 瀏覽器與 Android 多連結尚未實機驗證。原名 PyPasswords（2026-11-11 改名）。本文件不內嵌程式碼，程式以快照檔（第 12 節）一併提供。
+更新於 2026-12-20。最新發行版為 0.6.1（Android 版本碼 6001，標籤提交 `64670be`）；Release 附 Android APK、Windows x64 EXE 與 MSI、Apple Silicon `.dmg`、Linux amd64 `.deb`。各版內容見第 13 節。0.6.0 含桌面瀏覽器自動填入、Android 多連結、損毀檔救援、備份提醒與 CSV 預覽。Linux 已實機驗證（見 0.6.1 節）；0.6.0 桌面自動填入因擴充功能函數序列化問題失效，0.6.1 已修正，惟 0.6.1 未實機安裝驗證。Windows、macOS 瀏覽器與 Android 多連結尚未實機驗證。原名 PyPasswords（2026-11-11 改名）。本文件不內嵌程式碼，程式以快照檔（第 12 節）一併提供。
 
 ## 1. 專案與目前狀態
 
@@ -14,7 +14,7 @@ GitHub 的錯誤回報與功能建議表單存放在 `.github/ISSUE_TEMPLATE/`�
 
 | 項目 | 狀態 |
 | --- | --- |
-| F-Droid 收錄申請（2026-12-09） | 維護者已關閉 0.3.6 的申請，指出來源倉庫缺少 Fastlane 資料，且公開開發時間尚短。官方 CI 未執行。建置設定與送審說明已於 2026-12-19 更新為 0.6.0（6000），尚未再送件；2027-02-11 滿三個月後再申請。[送審紀錄與再申請條件](#f-droid-送審與更新) |
+| F-Droid 收錄申請（2026-12-09） | 維護者已關閉 0.3.6 的申請，指出來源倉庫缺少 Fastlane 資料，且公開開發時間尚短。官方 CI 未執行。建置設定與送審說明已於 2026-12-20 更新為 0.6.1（6001），尚未再送件；2027-02-11 滿三個月後再申請。[送審紀錄與再申請條件](#f-droid-送審與更新) |
 | 基本功能、設定、備份、多選刪除、PIN、返回鍵、圖示 | 實機 OK |
 | 查看密碼前是否再輸入主碼（`reauth`） | 實機 OK |
 | 生物辨識解鎖 | 實機 OK |
@@ -34,7 +34,7 @@ GitHub 的錯誤回報與功能建議表單存放在 `.github/ISSUE_TEMPLATE/`�
 | 桌面 Chrome／Edge 儲存網站密碼（擴充功能，見 6.9） | macOS Chrome 與 Edge 實測 OK；Windows 僅在 Wine 驗證原生通訊，實機待驗證 |
 | 主 WebView 的 CSP 與導覽攔截、複製密碼標記為敏感（批次 2，見 6.12） | 0.5.0。介面測試在相同的 CSP 下通過；SM-A076B 冷啟動指紋解鎖正常、複製的剪貼簿帶敏感旗標（Samsung 鍵盤的剪貼簿建議仍顯示明文）；外部導覽的攔截沒有在實機觸發過；macOS（Apple Silicon，本機建置的 `.dmg`）畫面與解鎖正常，Windows 與 Linux 未實測（見 8.3） |
 | 自動填入的瀏覽器信任（B1，見 6.5） | 0.5.0。介面測試以假的 `PwAF` 涵蓋詢問、信任、只顯示清單與 http 警告；SM-A1760（Android 17）實機五個步驟全部通過（2026-12-11，見 8.2）；設定頁列出與清除信任的瀏覽器在 SM-A1760 以 0.5.0 確認（見 8.1） |
-| Linux `.deb`（見第 7 節） | 0.6.0 起支援 Chrome／Edge 擴充功能儲存與填入，沒有生物辨識；2026-12-19 至 12-20 已在 Ubuntu 26.04 GNOME Wayland 實機驗證，0.6.0 自動填入失效的修正準備於未發布的 0.6.1（見 0.6.1 節） |
+| Linux `.deb`（見第 7 節） | 0.6.0 起支援 Chrome／Edge 擴充功能儲存與填入，沒有生物辨識；2026-12-19 至 12-20 已在 Ubuntu 26.04 GNOME Wayland 實機驗證，0.6.0 自動填入失效已於 0.6.1 修正，0.6.1 未實機安裝驗證（見 0.6.1 節） |
 
 ## 2. 使用者偏好（需遵守）
 
@@ -518,6 +518,7 @@ tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.h
 | 0.4.0 | 2026-12-11 | `cdbf699` | APK | 關閉 Android 備份與裝置移轉；寫入確認落盤並同步目錄；主檔與備份都損毀時改名保留；新安裝預設禁止截圖；同步分享端 5 秒期限；收斂外掛與權限 |
 | 0.5.0 | 2026-12-11 | `fb3113e` | APK；發行後補上 `.dmg`、`.deb` | 網站自動填入先確認瀏覽器，設定頁可清除信任；非 https 網站一律顯示清單；複製的密碼標記為敏感；主 WebView 加 CSP 與導覽攔截 |
 | 0.6.0 | 2026-12-19 | `f1d35a8` | APK、`.dmg`、`.deb`、`.exe`、`.msi` | 桌面 Chrome／Edge 自動填入與中斷連接；Android 多連結；損毀檔救援；備份提醒；CSV 預覽；專屬登入帳號與多網址 |
+| 0.6.1 | 2026-12-20 | `64670be` | APK、`.dmg`、`.deb`、`.exe`、`.msi` | 修正桌面自動填入序列化失效、Linux 深色下拉選單白底白字、損毀保留檔刪除提示與密碼遮罩溢出 |
 
 ## 0.6.0 桌面完整化（2026-12-19 發行）
 
@@ -528,14 +529,14 @@ tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.h
 - `.bin.damaged` 在主畫面偵測並提供匯出、救援為新設定檔與刪除；救援不得覆蓋現有設定檔，刪除經名稱確認、PIN 與損毀檔 SHA-256 核對。備份提醒設定為關閉、7、30、90 天，只記錄成功匯出時間。CSV 支援中文、Chrome、Bitwarden 與英文通用欄位，先預覽並預設略過重複與衝突，TOTP 等不支援欄位不保存。  
 - Node 測試需求為 Node.js 24 以上，因測試使用 `crypto.argon2Sync`。Windows、macOS 與 Linux 桌面瀏覽器填入、Android 連結流程仍須實機驗證，見規劃文件未驗證清單。  
 
-## 0.6.1 修正（2026-12-20 準備中，尚未發布）
+## 0.6.1 修正（2026-12-20 發行）
 
 - Linux 實機測試（Ubuntu 26.04、GNOME Wayland、Release `.deb` 0.6.0、隔離設定檔 `LinuxTest060`，既有設定檔未動）通過：啟動與單一實例（第二實例喚起既有視窗）、解鎖與重新解鎖、紀錄建立／編輯／搜尋／複製／刪除、多網址與備註逐筆編輯、Chrome 連接與中斷／重新連接（Chrome、Edge、Chromium 三處 Native Messaging manifest 與擴充功能資料夾的清除及重建經後端核對）、逐站啟停、擴充功能儲存、非標準表單拒絕、備份匯出（`.sha256` 一致）與匯入、CSV 預覽（新增 1、重複 1、衝突 1）、`.bin.damaged` 救援為新設定檔與保留檔刪除。損毀檔清單只在 App 啟動或重新整理設定檔時載入，執行中放入的保留檔須重開 App 才顯示。  
 - 缺陷一（嚴重）：`browser-extension/fill.js` 以物件方法簡寫定義 `page`，Chrome `scripting.executeScript` 序列化注入時回傳 `null`，桌面自動填入失效；只改已安裝副本為函數表示式後填入與送出登入成功。0.6.1 改為函數表示式，擴充功能版本 1.1.1，擴充功能測試改走 `toString` 序列化路徑。`popup.js` 另一個 `executeScript` 是注入 `content.js` 檔案，無同類問題。Windows、macOS Chrome／Edge 理論上同受影響，未實機驗證。  
 - 缺陷二：Linux 深色模式未宣告 `color-scheme`，WebKitGTK 原生下拉選單白底白字；0.6.1 依 `prefers-color-scheme` 宣告 `color-scheme: light`／`dark`，並明定 `select`、`option` 背景與文字色。擴充功能 `ui.css` 原已宣告 `color-scheme: light dark`，無同類問題。  
 - 缺陷三：刪除損毀保留檔的提示顯示完整檔名卻只接受設定檔名稱；0.6.1 明寫設定檔名稱，並同時接受完整檔名，中英同步，介面測試改以完整檔名刪除。  
 - 缺陷四：紀錄詳情密碼圓點溢出密碼框；0.6.1 以 `overflow: hidden`、縮小遮罩字距與 `dd` 的 `min-width: 0` 修正，介面測試新增深色模式與遮罩溢出檢查。  
-- 版號更新至 0.6.1（Android 版本碼 6001，Fastlane 兩語系 `6001.txt`）；尚未建立標籤、尚未發布 Release，`0.6.0` 標籤未移動。Windows、macOS 瀏覽器連接與填入、Android 多連結流程與覆蓋升級仍未實機驗證。測試設定檔 `LinuxTest060`、`RescuedTest060`、`ImportedTest060` 保留未清理。  
+- 版號更新至 0.6.1（Android 版本碼 6001，Fastlane 兩語系 `6001.txt`，擴充功能 1.1.1）。標籤 `0.6.1` 指向 `64670be9b5357b13879855f77eaa7e8e60442297`，GitHub Release 已發布且為 Latest；`release.yml` run 50549597579 成功。APK 由標籤提交重建，arm64-v8a、版本碼 6001，zipalign 與 apksigner v2／v3 通過，簽署憑證 SHA-256 `1e08a903aef9c3a721510b64ec764d01d3d094eb954161b62544ea8f187b5953` 與前版相同，APK SHA-256 `84442c4af108d9d43a56817bbd9b14a24cc1281b0b98f12fa49e282333899c74`；五個資產已下載核對大小與 SHA-256 與 GitHub digest 一致，各資產雜湊見 Release 說明。F-Droid metadata 已更新為 0.6.1（6001）與標籤 commit。`0.6.0` 標籤未移動。0.6.1 未實機安裝驗證；Windows、macOS 瀏覽器連接與填入、Android 多連結流程與覆蓋升級仍未實機驗證。測試設定檔 `LinuxTest060`、`RescuedTest060`、`ImportedTest060` 保留未清理。  
 
 ## 參考資料
 

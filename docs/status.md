@@ -1,10 +1,10 @@
 # ArgoVault 專案現況
 
-更新於 2026-12-20（0.6.1 修正準備中，尚未發布）。B 批表格的行號以 A 批提交為準，動工前以內容重新定位。  
+更新於 2026-12-20（0.6.1 已發行）。B 批表格的行號以 A 批提交為準，動工前以內容重新定位。  
 
 ## 現況
 
-- 最新發行版 0.6.0（Android 版本碼 6000，標籤提交 `f1d35a8`），Release 附 APK、Windows x64 EXE 與 MSI、Apple Silicon `.dmg`、Linux amd64 `.deb`，且為 Latest。分支 `main`，遠端 `git@github.com:HaveLightII/ArgoVault.git`。  
+- 最新發行版 0.6.1（Android 版本碼 6001，標籤提交 `64670be`），Release 附 APK、Windows x64 EXE 與 MSI、Apple Silicon `.dmg`、Linux amd64 `.deb`，且為 Latest。分支 `main`，遠端 `git@github.com:HaveLightII/ArgoVault.git`。  
 - 0.5.0 包含批次 2（B2 CSP、B3 複製標記為敏感、B5 導覽攔截）、批次 3（B1 自動填入的瀏覽器信任）、審查修正與設定頁的信任清單。設計與驗證狀態在 `HANDOFF.md` 6.5、6.12、8.1、8.3。  
 - 設計、平台整合、建置與實機驗證紀錄都在 `HANDOFF.md`。該檔仍用於對話介面交接，其中的容器說明、快照指令與 `present_files` 規則不可刪。  
 - 2026-12-11 全專案檢視的風險報告 `docs/review-2026-12-11.md` 不納入版控，只存在 Ubuntu 主機。  
@@ -232,11 +232,11 @@ B3（複製標記為敏感）：
 - 已實作 `username`、`urls`、多 App 連結管理、備註逐筆編輯、搜尋 `name`、CSV 預覽與重複偵測、`.bin.damaged` 救援與備份提醒。  
 - 標籤 `0.6.0` 指向 `f1d35a8ea23a5dce03f398fcb906c8680c038d87`；`release.yml` run 50501142274 成功，五個資產已核對大小與 SHA-256。F-Droid metadata 已更新為 0.6.0（6000）與標籤 commit。  
 
-## 0.6.1 狀態（2026-12-20 準備中，尚未發布）
+## 0.6.1 狀態（2026-12-20 發行）
 
 - Linux 實機測試（Ubuntu 26.04、GNOME Wayland、Release `.deb` 0.6.0、隔離設定檔 `LinuxTest060`）通過：啟動與單一實例、解鎖與重新解鎖、紀錄建立／編輯／搜尋／複製／刪除、多網址與備註逐筆編輯、Chrome 連接與中斷／重新連接（manifest 與擴充功能資料夾清除及重建經後端核對）、逐站啟停、擴充功能儲存、非標準表單拒絕、備份匯出（`.sha256` 一致）與匯入、CSV 預覽（新增 1、重複 1、衝突 1）、`.bin.damaged` 救援為新設定檔與保留檔刪除。  
 - 發現並修正四項缺陷：`browser-extension/fill.js` 物件方法簡寫無法被 Chrome `scripting.executeScript` 序列化注入，桌面自動填入回傳 `null` 而失效（改為函數表示式，擴充功能 1.1.1，測試改走 `toString` 序列化路徑；Windows、macOS 理論上同受影響，未實機驗證）；Linux 深色模式未宣告 `color-scheme` 導致下拉選單白底白字；刪除損毀保留檔提示顯示完整檔名卻只接受設定檔名稱（改為明寫名稱並同時接受完整檔名）；紀錄詳情密碼圓點溢出密碼框。  
-- 版號已更新至 0.6.1（Android 版本碼 6001，Fastlane 兩語系 `6001.txt`），尚未建立標籤、尚未發布 Release，`0.6.0` 標籤未移動。Windows、macOS 瀏覽器連接與填入、Android 多連結流程與覆蓋升級仍未實機驗證。測試設定檔 `LinuxTest060`、`RescuedTest060`、`ImportedTest060` 保留未清理。  
+- 版號已更新至 0.6.1（Android 版本碼 6001，Fastlane 兩語系 `6001.txt`，擴充功能 1.1.1）。標籤 `0.6.1` 指向 `64670be9b5357b13879855f77eaa7e8e60442297`，GitHub Release 已發布且為 Latest；`release.yml` run 50549597579 成功，五個資產已下載核對大小與 SHA-256 與 GitHub digest 一致，APK 簽署憑證與前版相同。F-Droid metadata 已更新為 0.6.1（6001）與標籤 commit。`0.6.0` 標籤未移動。0.6.1 未實機安裝驗證；Windows、macOS 瀏覽器連接與填入、Android 多連結流程與覆蓋升級仍未實機驗證。測試設定檔 `LinuxTest060`、`RescuedTest060`、`ImportedTest060` 保留未清理。  
 
 ## 參考資料
 
