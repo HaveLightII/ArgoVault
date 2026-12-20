@@ -239,6 +239,11 @@ B3（複製標記為敏感）：
 - 發現並修正四項缺陷：`browser-extension/fill.js` 物件方法簡寫無法被 Chrome `scripting.executeScript` 序列化注入，桌面自動填入回傳 `null` 而失效（改為函數表示式，擴充功能 1.1.1，測試改走 `toString` 序列化路徑；Windows、macOS 理論上同受影響，未實機驗證）；Linux 深色模式未宣告 `color-scheme` 導致下拉選單白底白字；刪除損毀保留檔提示顯示完整檔名卻只接受設定檔名稱（改為明寫名稱並同時接受完整檔名）；紀錄詳情密碼圓點溢出密碼框。  
 - 版號已更新至 0.6.1（Android 版本碼 6001，Fastlane 兩語系 `6001.txt`，擴充功能 1.1.1）。標籤 `0.6.1` 指向 `64670be9b5357b13879855f77eaa7e8e60442297`，GitHub Release 已發布且為 Latest；`release.yml` run 50549597579 成功，五個資產已下載核對大小與 SHA-256 與 GitHub digest 一致，APK 簽署憑證與前版相同。F-Droid metadata 已更新為 0.6.1（6001）與標籤 commit。`0.6.0` 標籤未移動。0.6.1 未實機安裝驗證；Windows、macOS 瀏覽器連接與填入、Android 多連結流程與覆蓋升級仍未實機驗證。測試設定檔 `LinuxTest060`、`RescuedTest060`、`ImportedTest060` 保留未清理。  
 
+## 0.6.2 狀態（2026-12-20 發行）
+
+- 修正 Android 背景鎖定失效：改以時間戳記判定（`hiddenAt`、`lastAct`、`revUntil`、`edUntil`），背景、閒置與密碼顯示時間照算；SM-T500 複測背景 70 秒鎖定、短暫背景不鎖、閒置 1 分鐘鎖定、密碼 30 秒隱藏通過。標籤 `0.6.2` 指向 `fd59c577ac3765284ac9bd7b4593c9fbec8c5a22`，GitHub Release 已發布且為 Latest，五個資產已核對大小與 SHA-256，F-Droid metadata 已更新為 0.6.2（6002）與標籤 commit。  
+- Android 手動實測（2026-12-20，使用者操作 SM-T500，Android 12，隔離測試設定檔 `AndroidTestManual` 假資料，既有設定檔未開啟）：系統設定啟用 ArgoVault 自動填入服務成功；ArgoVault 鎖定狀態下於 Chrome 開啟 github.com/login，點帳號欄位出現提示，解鎖測試設定檔選「GitHub測試」紀錄，帳號與密碼填入成功，未送出登入；於 Chrome 開啟 gitlab.com/users/sign_in（未符合網站），手動展開全部紀錄選同一筆，出現連結詢問，確認連結後填入成功，未送出；重新整理 GitLab 登入頁，該紀錄直接出現在符合清單，連結保存確認。先前未驗證的 Android 自動填入實際填入與多連結流程至此驗證通過。生物辨識仍未驗證（SM-T500 無強生物辨識）；Windows、macOS 瀏覽器實際連接與填入仍未驗證。  
+
 ## 參考資料
 
 以下六筆於 2026-12-11 開啟查證。  
