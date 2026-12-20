@@ -1,6 +1,6 @@
 # ArgoVault 交接文件
 
-更新於 2026-12-20。最新發行版為 0.6.1（Android 版本碼 6001，標籤提交 `64670be`）；Release 附 Android APK、Windows x64 EXE 與 MSI、Apple Silicon `.dmg`、Linux amd64 `.deb`。0.6.2 已修正 Android 背景鎖定缺陷並實機複測，尚未發行。各版內容見第 13 節。0.6.0 含桌面瀏覽器自動填入、Android 多連結、損毀檔救援、備份提醒與 CSV 預覽。Linux 已實機驗證（見 0.6.1 節）；0.6.0 桌面自動填入因擴充功能函數序列化問題失效，0.6.1 已修正，惟 0.6.1 未實機安裝驗證。Windows、macOS 瀏覽器與 Android 多連結尚未實機驗證。原名 PyPasswords（2026-11-11 改名）。本文件不內嵌程式碼，程式以快照檔（第 12 節）一併提供。
+更新於 2026-12-20。最新發行版為 0.6.2（Android 版本碼 6002，標籤提交 `fd59c57`）；Release 附 Android APK、Windows x64 EXE 與 MSI、Apple Silicon `.dmg`、Linux amd64 `.deb`。0.6.2 已修正 Android 背景鎖定缺陷並實機複測。各版內容見第 13 節。0.6.0 含桌面瀏覽器自動填入、Android 多連結、損毀檔救援、備份提醒與 CSV 預覽。Linux 已實機驗證（見 0.6.1 節）；0.6.0 桌面自動填入因擴充功能函數序列化問題失效，0.6.1 已修正，惟 0.6.1 未實機安裝驗證（0.6.2 已於 SM-T500 實機複測，見 0.6.2 節）。Windows、macOS 瀏覽器與 Android 多連結尚未實機驗證。原名 PyPasswords（2026-11-11 改名）。本文件不內嵌程式碼，程式以快照檔（第 12 節）一併提供。
 
 ## 1. 專案與目前狀態
 
@@ -14,7 +14,7 @@ GitHub 的錯誤回報與功能建議表單存放在 `.github/ISSUE_TEMPLATE/`�
 
 | 項目 | 狀態 |
 | --- | --- |
-| F-Droid 收錄申請（2026-12-09） | 維護者已關閉 0.3.6 的申請，指出來源倉庫缺少 Fastlane 資料，且公開開發時間尚短。官方 CI 未執行。建置設定與送審說明已於 2026-12-20 更新為 0.6.1（6001），尚未再送件；2027-02-11 滿三個月後再申請。[送審紀錄與再申請條件](#f-droid-送審與更新) |
+| F-Droid 收錄申請（2026-12-09） | 維護者已關閉 0.3.6 的申請，指出來源倉庫缺少 Fastlane 資料，且公開開發時間尚短。官方 CI 未執行。建置設定與送審說明已於 2026-12-20 更新為 0.6.2（6002），尚未再送件；2027-02-11 滿三個月後再申請。[送審紀錄與再申請條件](#f-droid-送審與更新) |
 | 基本功能、設定、備份、多選刪除、PIN、返回鍵、圖示 | 實機 OK |
 | 查看密碼前是否再輸入主碼（`reauth`） | 實機 OK |
 | 生物辨識解鎖 | 實機 OK |
@@ -519,6 +519,7 @@ tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.h
 | 0.5.0 | 2026-12-11 | `fb3113e` | APK；發行後補上 `.dmg`、`.deb` | 網站自動填入先確認瀏覽器，設定頁可清除信任；非 https 網站一律顯示清單；複製的密碼標記為敏感；主 WebView 加 CSP 與導覽攔截 |
 | 0.6.0 | 2026-12-19 | `f1d35a8` | APK、`.dmg`、`.deb`、`.exe`、`.msi` | 桌面 Chrome／Edge 自動填入與中斷連接；Android 多連結；損毀檔救援；備份提醒；CSV 預覽；專屬登入帳號與多網址 |
 | 0.6.1 | 2026-12-20 | `64670be` | APK、`.dmg`、`.deb`、`.exe`、`.msi` | 修正桌面自動填入序列化失效、Linux 深色下拉選單白底白字、損毀保留檔刪除提示與密碼遮罩溢出 |
+| 0.6.2 | 2026-12-20 | `fd59c57` | APK、`.dmg`、`.deb`、`.exe`、`.msi` | 修正 Android 背景鎖定失效（時間戳記判定，背景時間照算） |
 
 ## 0.6.0 桌面完整化（2026-12-19 發行）
 
@@ -538,11 +539,11 @@ tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.h
 - 缺陷四：紀錄詳情密碼圓點溢出密碼框；0.6.1 以 `overflow: hidden`、縮小遮罩字距與 `dd` 的 `min-width: 0` 修正，介面測試新增深色模式與遮罩溢出檢查。  
 - 版號更新至 0.6.1（Android 版本碼 6001，Fastlane 兩語系 `6001.txt`，擴充功能 1.1.1）。標籤 `0.6.1` 指向 `64670be9b5357b13879855f77eaa7e8e60442297`，GitHub Release 已發布且為 Latest；`release.yml` run 50549597579 成功。APK 由標籤提交重建，arm64-v8a、版本碼 6001，zipalign 與 apksigner v2／v3 通過，簽署憑證 SHA-256 `1e08a903aef9c3a721510b64ec764d01d3d094eb954161b62544ea8f187b5953` 與前版相同，APK SHA-256 `84442c4af108d9d43a56817bbd9b14a24cc1281b0b98f12fa49e282333899c74`；五個資產已下載核對大小與 SHA-256 與 GitHub digest 一致，各資產雜湊見 Release 說明。F-Droid metadata 已更新為 0.6.1（6001）與標籤 commit。`0.6.0` 標籤未移動。0.6.1 未實機安裝驗證；Windows、macOS 瀏覽器連接與填入、Android 多連結流程與覆蓋升級仍未實機驗證。測試設定檔 `LinuxTest060`、`RescuedTest060`、`ImportedTest060` 保留未清理。  
 
-## 0.6.2 背景鎖定修正（2026-12-20，未發行）
+## 0.6.2 背景鎖定修正（2026-12-20 發行）
 
 - 缺陷：SM-T500（Android 12）實測 0.6.1，設定「切到背景後鎖定」1 分鐘，解鎖狀態按 Home 等待 70 秒與 77 秒各一次，回到 App 仍為解鎖狀態，兩次重現。根因是前端只以 `visibilitychange` 隱藏時的 `setTimeout` 計時、回前景即 `clearTimeout`；Android WebView 在背景暫停計時器，鎖定永不觸發。閒置自動鎖定與密碼顯示倒數同樣只靠計時器。
 - 修正：隱藏時記錄 `hiddenAt`、最後活動記錄 `lastAct`、密碼顯示記錄 `revUntil`、編輯記錄 `edUntil`，回前景（`visibilitychange`、`focus`、`pageshow`）與活動事件以時間戳記比對，逾時即鎖定或隱藏；計時器保留為前景輔助。編輯中離開不鎖庫的既有行為不變，編輯逾時取消後才開始計算背景鎖定。介面測試新增時間戳記判定一項（背景 30 秒不鎖、61 秒鎖定、閒置逾時鎖定、密碼逾時只隱藏），共 39 項通過；`npm test` 19 項通過（Node 24）。
-- 版號更新至 0.6.2（Android 版本碼 6002，Fastlane 兩語系 `6002.txt`）。APK 由本機建置，arm64-v8a，7,442,899 bytes，SHA-256 `8d3519ad4ff79485502a9d7ab31919135a21863b5f82f006ba5cde9297de6bc0`，zipalign 與 apksigner v2／v3 通過，簽署憑證與前版相同。F-Droid metadata 維持 0.6.1，待發行時再更新為標籤提交。
+- 版號更新至 0.6.2（Android 版本碼 6002，Fastlane 兩語系 `6002.txt`）。APK 由本機建置，arm64-v8a，7,442,899 bytes，SHA-256 `8d3519ad4ff79485502a9d7ab31919135a21863b5f82f006ba5cde9297de6bc0`，zipalign 與 apksigner v2／v3 通過，簽署憑證與前版相同。標籤 `0.6.2` 指向 `fd59c577ac3765284ac9bd7b4593c9fbec8c5a22`，GitHub Release 已發布且為 Latest；`release.yml` run 50557954754 三個桌面建置成功，publish 於 Release 建立後重跑成功。五個資產已下載核對大小與 SHA-256 與 GitHub digest 一致，各資產雜湊見 Release 說明。F-Droid metadata 已更新為 0.6.2（6002）與標籤 commit。`0.6.1` 標籤未移動。
 - SM-T500 複測（覆蓋安裝 0.6.2，隔離測試設定檔 `AndroidTest062`，既有設定檔未開啟）：短暫背景 10 秒不鎖定；背景 70 秒回前景已鎖定；閒置設定 1 分鐘、前景等待約 68 秒已鎖定（測後還原 5 分鐘）；密碼顯示 30 秒後自動隱藏；解鎖與清單正常。結束時裝置停在鎖定畫面，測試設定檔保留。自動填入實際填入、多連結與生物辨識仍未驗證。
 
 ## 參考資料

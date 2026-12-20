@@ -1,11 +1,11 @@
 # ArgoVault 專案現況
 
-更新於 2026-12-20（0.6.1 已發行；0.6.2 背景鎖定修正已實機複測，未發行）。B 批表格的行號以 A 批提交為準，動工前以內容重新定位。  
+更新於 2026-12-20（0.6.2 已發行）。B 批表格的行號以 A 批提交為準，動工前以內容重新定位。  
 
 ## 現況
 
-- 最新發行版 0.6.1（Android 版本碼 6001，標籤提交 `64670be`），Release 附 APK、Windows x64 EXE 與 MSI、Apple Silicon `.dmg`、Linux amd64 `.deb`，且為 Latest。分支 `main`，遠端 `git@github.com:HaveLightII/ArgoVault.git`。
-- 0.6.2 修正 Android 背景鎖定缺陷（時間戳記判定），SM-T500 複測通過，尚未發行；詳見 `HANDOFF.md` 0.6.2 節。  
+- 最新發行版 0.6.2（Android 版本碼 6002，標籤提交 `fd59c57`），Release 附 APK、Windows x64 EXE 與 MSI、Apple Silicon `.dmg`、Linux amd64 `.deb`，且為 Latest。分支 `main`，遠端 `git@github.com:HaveLightII/ArgoVault.git`。
+- 0.6.2 修正 Android 背景鎖定缺陷（時間戳記判定），SM-T500 複測通過；標籤 `0.6.2` 指向 `fd59c577ac3765284ac9bd7b4593c9fbec8c5a22`，GitHub Release 已發布且為 Latest，`release.yml` run 50557954754 成功，五個資產已下載核對大小與 SHA-256 與 GitHub digest 一致。F-Droid metadata 已更新為 0.6.2（6002）與標籤 commit。詳見 `HANDOFF.md` 0.6.2 節。  
 - 0.5.0 包含批次 2（B2 CSP、B3 複製標記為敏感、B5 導覽攔截）、批次 3（B1 自動填入的瀏覽器信任）、審查修正與設定頁的信任清單。設計與驗證狀態在 `HANDOFF.md` 6.5、6.12、8.1、8.3。  
 - 設計、平台整合、建置與實機驗證紀錄都在 `HANDOFF.md`。該檔仍用於對話介面交接，其中的容器說明、快照指令與 `present_files` 規則不可刪。  
 - 2026-12-11 全專案檢視的風險報告 `docs/review-2026-12-11.md` 不納入版控，只存在 Ubuntu 主機。  
