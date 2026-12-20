@@ -1,9 +1,10 @@
 # ArgoVault 專案現況
 
-更新於 2026-12-20（0.6.2 已發行）。B 批表格的行號以 A 批提交為準，動工前以內容重新定位。  
+更新於 2026-12-21（0.6.3 已準備、未發行；最新發行版 0.6.2）。B 批表格的行號以 A 批提交為準，動工前以內容重新定位。  
 
 ## 現況
 
+- 0.6.3（未發行）：自動填入浮動視窗可切換密碼庫（切換時清除前一設定檔解鎖狀態與紀錄，回解鎖頁以新設定檔主碼或生物辨識解鎖）；清單分「符合此來源／其他紀錄（未綁定此來源）」兩區並加搜尋框即時過濾，移除「顯示所有紀錄」展開，選取未綁定紀錄維持連結詢問。`npm test` 22 項、介面測試 40 項通過（Node 24）；APK arm64-v8a 版本碼 6003，7,442,899 bytes，SHA-256 `064c4b9f…d4704`，簽章與前版相同。未建標籤、未發布 Release，F-Droid metadata 維持 0.6.2。建置時 adb 無裝置，實機未驗證。詳見 `HANDOFF.md` 0.6.3 節。
 - 最新發行版 0.6.2（Android 版本碼 6002，標籤提交 `fd59c57`），Release 附 APK、Windows x64 EXE 與 MSI、Apple Silicon `.dmg`、Linux amd64 `.deb`，且為 Latest。分支 `main`，遠端 `git@github.com:HaveLightII/ArgoVault.git`。
 - 0.6.2 修正 Android 背景鎖定缺陷（時間戳記判定），SM-T500 複測通過；標籤 `0.6.2` 指向 `fd59c577ac3765284ac9bd7b4593c9fbec8c5a22`，GitHub Release 已發布且為 Latest，`release.yml` run 50557954754 成功，五個資產已下載核對大小與 SHA-256 與 GitHub digest 一致。F-Droid metadata 已更新為 0.6.2（6002）與標籤 commit。詳見 `HANDOFF.md` 0.6.2 節。  
 - 0.5.0 包含批次 2（B2 CSP、B3 複製標記為敏感、B5 導覽攔截）、批次 3（B1 自動填入的瀏覽器信任）、審查修正與設定頁的信任清單。設計與驗證狀態在 `HANDOFF.md` 6.5、6.12、8.1、8.3。  

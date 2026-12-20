@@ -1,6 +1,6 @@
 # ArgoVault 交接文件
 
-更新於 2026-12-20。最新發行版為 0.6.2（Android 版本碼 6002，標籤提交 `fd59c57`）；Release 附 Android APK、Windows x64 EXE 與 MSI、Apple Silicon `.dmg`、Linux amd64 `.deb`。0.6.2 已修正 Android 背景鎖定缺陷並實機複測。各版內容見第 13 節。0.6.0 含桌面瀏覽器自動填入、Android 多連結、損毀檔救援、備份提醒與 CSV 預覽。Linux 已實機驗證（見 0.6.1 節）；0.6.0 桌面自動填入因擴充功能函數序列化問題失效，0.6.1 已修正，惟 0.6.1 未實機安裝驗證（0.6.2 已於 SM-T500 實機複測，見 0.6.2 節）。Windows、macOS 瀏覽器與 Android 多連結尚未實機驗證。原名 PyPasswords（2026-11-11 改名）。本文件不內嵌程式碼，程式以快照檔（第 12 節）一併提供。
+更新於 2026-12-21。0.6.3 已準備（Android 版本碼 6003）但尚未發行，最新發行版為 0.6.2（Android 版本碼 6002，標籤提交 `fd59c57`）；Release 附 Android APK、Windows x64 EXE 與 MSI、Apple Silicon `.dmg`、Linux amd64 `.deb`。0.6.2 已修正 Android 背景鎖定缺陷並實機複測。各版內容見第 13 節。0.6.0 含桌面瀏覽器自動填入、Android 多連結、損毀檔救援、備份提醒與 CSV 預覽。Linux 已實機驗證（見 0.6.1 節）；0.6.0 桌面自動填入因擴充功能函數序列化問題失效，0.6.1 已修正，惟 0.6.1 未實機安裝驗證（0.6.2 已於 SM-T500 實機複測，見 0.6.2 節）。Windows、macOS 瀏覽器實際連接與填入尚未實機驗證；0.6.3 的浮動視窗切換密碼庫與搜尋未綁定紀錄未實機驗證（建置時 adb 無裝置連接）。原名 PyPasswords（2026-11-11 改名）。本文件不內嵌程式碼，程式以快照檔（第 12 節）一併提供。
 
 ## 1. 專案與目前狀態
 
@@ -546,6 +546,13 @@ tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.h
 - 版號更新至 0.6.2（Android 版本碼 6002，Fastlane 兩語系 `6002.txt`）。APK 由本機建置，arm64-v8a，7,442,899 bytes，SHA-256 `8d3519ad4ff79485502a9d7ab31919135a21863b5f82f006ba5cde9297de6bc0`，zipalign 與 apksigner v2／v3 通過，簽署憑證與前版相同。標籤 `0.6.2` 指向 `fd59c577ac3765284ac9bd7b4593c9fbec8c5a22`，GitHub Release 已發布且為 Latest；`release.yml` run 50557954754 三個桌面建置成功，publish 於 Release 建立後重跑成功。五個資產已下載核對大小與 SHA-256 與 GitHub digest 一致，各資產雜湊見 Release 說明。F-Droid metadata 已更新為 0.6.2（6002）與標籤 commit。`0.6.1` 標籤未移動。
 - SM-T500 複測（覆蓋安裝 0.6.2，隔離測試設定檔 `AndroidTest062`，既有設定檔未開啟）：短暫背景 10 秒不鎖定；背景 70 秒回前景已鎖定；閒置設定 1 分鐘、前景等待約 68 秒已鎖定（測後還原 5 分鐘）；密碼顯示 30 秒後自動隱藏；解鎖與清單正常。結束時裝置停在鎖定畫面，測試設定檔保留。  
 - Android 手動實測（2026-12-20，使用者操作 SM-T500，Android 12，隔離測試設定檔 `AndroidTestManual` 假資料，既有設定檔未開啟）：系統設定啟用 ArgoVault 自動填入服務成功；ArgoVault 鎖定狀態下於 Chrome 開啟 github.com/login，點帳號欄位出現提示，解鎖測試設定檔選「GitHub測試」紀錄，帳號與密碼填入成功，未送出登入；於 Chrome 開啟 gitlab.com/users/sign_in（未符合網站），手動展開全部紀錄選同一筆，出現連結詢問，確認連結後填入成功，未送出；重新整理 GitLab 登入頁，該紀錄直接出現在符合清單，連結保存確認。先前未驗證的 Android 自動填入實際填入與多連結流程至此驗證通過。生物驗證已於 2026-12-20 由使用者確認驗證通過（裝置與細節未提供）；Windows、macOS 瀏覽器實際連接與填入仍未驗證。  
+
+## 0.6.3 自動填入浮動視窗改善（2026-12-21 準備，未發行）
+
+- 自動填入清單（`#afp`）頂部顯示目前密碼庫（`#afProf`），旁有「切換密碼庫」選單（`#afProfSel`，列出全部設定檔）。切換時先 `afClear()` 清除目前設定檔的解鎖狀態、紀錄清單與搜尋字串，再回解鎖頁並預選新設定檔，以其主碼或生物辨識解鎖；就地模式下解鎖頁以浮動卡片呈現（`body.afGate`），點卡片外空白仍取消。不必先回主 App 切換，也不會跨庫顯示前一設定檔的紀錄。
+- 清單改為分區呈現：頂部搜尋框（`#afQ`）即時過濾，下方分「符合此來源」與「其他紀錄（未綁定此來源）」兩區，未綁定紀錄直接可見，不再需要「顯示所有紀錄」展開（該按鈕已移除）。搜尋依紀錄名稱、帳戶類型、登入帳號、連結帳戶、姓名、網址與已連結 App 套件／名稱比對，空白分詞且每詞都要命中（`recordSearchText`、`afGroups`，在 `/*CORE*/` 區段）；區內依紀錄名稱、登入帳號排序。選取未綁定紀錄維持既有連結詢問流程（信任 https 或 App 才提供連結，否則只填入）。
+- 測試：`npm test` 22 項通過（Node 24，新增 `tests/autofill-list.test.cjs` 涵蓋分區、排序與搜尋）；介面測試 40 項通過（新增分區、搜尋與浮動視窗切換密碼庫一項，假 `PwAF` 提供兩個設定檔）；`node scripts/check-versions.mjs 0.6.3` 通過。
+- 版號更新至 0.6.3（Android 版本碼 6003，Fastlane 兩語系 `6003.txt`）。APK 本機建置 arm64-v8a，7,442,899 bytes，SHA-256 `064c4b9f94e2a6ab89405a020baf87d059fca95d4817ae1e3fee9d5dd9cd4704`，uber-apk-signer zipalign 與 v2／v3 通過，`apksigner verify` 通過，簽署憑證 SHA-256 `1e08a903aef9c3a721510b64ec764d01d3d094eb954161b62544ea8f187b5953` 與前版相同。尚未建立標籤、未發布 Release，F-Droid metadata 維持 0.6.2，待發行時更新。建置時 adb 無裝置連接，浮動視窗切換密碼庫與搜尋未綁定紀錄未實機驗證。
 
 ## 參考資料
 
