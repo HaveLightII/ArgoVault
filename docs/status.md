@@ -242,7 +242,7 @@ B3（複製標記為敏感）：
 ## 0.6.2 狀態（2026-12-20 發行）
 
 - 修正 Android 背景鎖定失效：改以時間戳記判定（`hiddenAt`、`lastAct`、`revUntil`、`edUntil`），背景、閒置與密碼顯示時間照算；SM-T500 複測背景 70 秒鎖定、短暫背景不鎖、閒置 1 分鐘鎖定、密碼 30 秒隱藏通過。標籤 `0.6.2` 指向 `fd59c577ac3765284ac9bd7b4593c9fbec8c5a22`，GitHub Release 已發布且為 Latest，五個資產已核對大小與 SHA-256，F-Droid metadata 已更新為 0.6.2（6002）與標籤 commit。  
-- Android 手動實測（2026-12-20，使用者操作 SM-T500，Android 12，隔離測試設定檔 `AndroidTestManual` 假資料，既有設定檔未開啟）：系統設定啟用 ArgoVault 自動填入服務成功；ArgoVault 鎖定狀態下於 Chrome 開啟 github.com/login，點帳號欄位出現提示，解鎖測試設定檔選「GitHub測試」紀錄，帳號與密碼填入成功，未送出登入；於 Chrome 開啟 gitlab.com/users/sign_in（未符合網站），手動展開全部紀錄選同一筆，出現連結詢問，確認連結後填入成功，未送出；重新整理 GitLab 登入頁，該紀錄直接出現在符合清單，連結保存確認。先前未驗證的 Android 自動填入實際填入與多連結流程至此驗證通過。生物辨識仍未驗證（SM-T500 無強生物辨識）；Windows、macOS 瀏覽器實際連接與填入仍未驗證。  
+- Android 手動實測（2026-12-20，使用者操作 SM-T500，Android 12，隔離測試設定檔 `AndroidTestManual` 假資料，既有設定檔未開啟）：系統設定啟用 ArgoVault 自動填入服務成功；ArgoVault 鎖定狀態下於 Chrome 開啟 github.com/login，點帳號欄位出現提示，解鎖測試設定檔選「GitHub測試」紀錄，帳號與密碼填入成功，未送出登入；於 Chrome 開啟 gitlab.com/users/sign_in（未符合網站），手動展開全部紀錄選同一筆，出現連結詢問，確認連結後填入成功，未送出；重新整理 GitLab 登入頁，該紀錄直接出現在符合清單，連結保存確認。先前未驗證的 Android 自動填入實際填入與多連結流程至此驗證通過。生物驗證已於 2026-12-20 由使用者確認驗證通過（裝置與細節未提供）；Windows、macOS 瀏覽器實際連接與填入仍未驗證。  
 
 ## 參考資料
 

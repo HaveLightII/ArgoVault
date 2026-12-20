@@ -17,7 +17,7 @@ An offline, multi-profile password manager: a single-file HTML frontend packaged
 
 0.6.0 新增桌面 Chrome／Edge 自動填入與中斷連接、Android 手動選取後連結網站或 App、專屬登入帳號、多個網站網址、備註逐筆編輯、CSV 預覽與重複偵測、損毀檔救援與備份提醒。0.6.1 修正桌面自動填入失效等四項 Linux 實機測試缺陷，擴充功能更新至 1.1.1。0.6.2 修正 Android 切到背景後未依設定鎖定的問題。[下載與發行說明](https://github.com/HaveLightII/ArgoVault/releases/tag/0.6.2)
 
-0.6.2 提供 Android arm64-v8a APK（版本碼 6002）、Windows x64 安裝程式與 MSI、Apple Silicon Mac `.dmg`、Debian／Ubuntu amd64 `.deb`。Linux（Ubuntu 26.04、GNOME Wayland）已實機驗證啟動與單一實例、解鎖、紀錄編輯與搜尋、Chrome 連接與中斷／重新連接、逐站啟停、擴充功能儲存、非標準表單拒絕、備份匯出與匯入、CSV 預覽、損毀檔救援與紀錄刪除；0.6.0 桌面自動填入因擴充功能函數序列化問題失效，0.6.1 已修正（擴充功能 1.1.1），一併修正 Linux 深色模式下拉選單白底白字、損毀保留檔刪除提示與密碼遮罩溢出；0.6.1 未實機安裝驗證。Windows、macOS 瀏覽器實際連接與填入尚未實機驗證；Android 自動填入實際填入與多連結流程已於 2026-12-20 在 SM-T500（Android 12）手動實測通過；桌面安裝檔未經程式碼簽署或 Apple 公證，SmartScreen 與 Gatekeeper 可能顯示警告。
+0.6.2 提供 Android arm64-v8a APK（版本碼 6002）、Windows x64 安裝程式與 MSI、Apple Silicon Mac `.dmg`、Debian／Ubuntu amd64 `.deb`。Linux（Ubuntu 26.04、GNOME Wayland）已實機驗證啟動與單一實例、解鎖、紀錄編輯與搜尋、Chrome 連接與中斷／重新連接、逐站啟停、擴充功能儲存、非標準表單拒絕、備份匯出與匯入、CSV 預覽、損毀檔救援與紀錄刪除；0.6.0 桌面自動填入因擴充功能函數序列化問題失效，0.6.1 已修正（擴充功能 1.1.1），一併修正 Linux 深色模式下拉選單白底白字、損毀保留檔刪除提示與密碼遮罩溢出；0.6.1 未實機安裝驗證。Windows、macOS 瀏覽器實際連接與填入尚未實機驗證；Android 自動填入實際填入與多連結流程已於 2026-12-20 在 SM-T500（Android 12）手動實測通過；生物驗證已於 2026-12-20 由使用者確認驗證通過（裝置與細節未提供）；桌面安裝檔未經程式碼簽署或 Apple 公證，SmartScreen 與 Gatekeeper 可能顯示警告。
 
 F-Droid 於 2026-12-09 關閉了 0.3.6 的收錄申請。目前可從上述 GitHub Release 下載 Android 版。[F-Droid 維護者回覆](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/61406#note_4434594936)
 
