@@ -1,0 +1,1 @@
+Switch vaults from the autofill window; the list now separates matching and other records and can search unlinked logins.
