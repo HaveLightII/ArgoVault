@@ -115,6 +115,14 @@ input,textarea,select,.hash{-webkit-user-select:text;user-select:text}
 .it.sel .ck{background:var(--ac);border-color:var(--ac)}
 body.af #bGen,body.af #bSet,body.af #bLock,body.af .tabs,body.af #bImpG,body.af #bDelG{display:none!important}
 .afit{display:block;text-align:left;margin:8px 0;padding:12px 14px}
+.afprof{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 10px}
+.afprof .cur{font-weight:600;color:var(--ac)}
+.afprof label{margin:0;display:flex;gap:6px;align-items:center}
+.afprof select{width:auto;margin:0}
+#afQ{margin:0 0 6px}
+.afsec{font:600 13px var(--sans);color:var(--mu);margin:14px 0 2px}
+.afsec:first-child{margin-top:4px}
+.afempty{color:var(--mu);font-size:13px;margin:6px 0}
 .afit small{display:block;color:var(--mu);font-size:12.5px;margin-top:2px;font-weight:400}
 body.saving,body.afq{background:none}
 body.saving > header,body.saving > main{display:none}
@@ -124,6 +132,7 @@ body.saving #dlgSiteSave .brandName{display:block;color:var(--ac);font-weight:60
 body.saving #siteSource{overflow-wrap:anywhere}
 body.afq .top,body.afq #gate{display:none!important}
 body.afq #busy{background:none}
+body.afq.afGate #gate{display:block!important;align-self:center;margin:0;padding:20px;border-radius:16px;background:var(--bg);box-shadow:0 18px 50px -12px #000a;max-height:calc(100dvh - 80px);overflow:auto}
 body.afq #afp,body.afq #afAsk{align-self:center;margin:0;padding:20px;border-radius:16px;background:var(--bg);box-shadow:0 18px 50px -12px #000a;max-height:calc(100dvh - 80px);overflow:auto}
 body.afq #afp h1,body.afq #afAsk h1{font-size:22px}
 #afSrc,#afWarn{white-space:pre-line}#afAsk .btn.full+.btn.full{margin-top:10px}
@@ -178,9 +187,11 @@ body.afq #afLink{align-self:center;margin:0;padding:20px;border-radius:16px;back
  <h1>自動填入</h1>
  <p class="lead" id="afSrc" data-nt></p>
  <div class="panel">
-  <ul id="afUl" data-nt></ul>
+  <div class="afprof"><span class="cur" id="afProf" data-nt></span><label for="afProfSel">切換密碼庫</label><select id="afProfSel" data-nt></select></div>
+  <input id="afQ" type="search" placeholder="搜尋紀錄名稱、登入帳號或網址" aria-label="搜尋" autocomplete="off">
+  <div id="afUl" data-nt></div>
   <p class="note" id="afWarn" data-nt hidden></p>
-  <div class="alt"><button class="btn gh mini" id="afAll" type="button" data-nt></button><button class="btn mini" id="afNo" type="button">取消</button></div>
+  <div class="alt"><button class="btn mini" id="afNo" type="button">取消</button></div>
  </div>
 </section>
 
@@ -548,6 +559,17 @@ function csvClassify(items,existing){
  }
  return counts;
 }
+const recordSearchText=r=>[r?.accountType,r?.accountName,r?.username,r?.linkedAccount,r?.name,...recordUrls(r),...(Array.isArray(r?.apps)?r.apps.flatMap(a=>[a?.pkg,a?.label]):[])].filter(Boolean).join(" ").toLowerCase();
+/* 自動填入清單分區：符合來源與其他（未綁定）分開，搜尋以空白分詞、每詞都要命中名稱／帳號／網址等欄位；區內依紀錄名稱、登入帳號排序 */
+const afGroups=(recs,isMatch,query="")=>{
+ const toks=String(query||"").trim().toLowerCase().split(/\s+/).filter(Boolean);
+ const hit=r=>toks.every(tok=>recordSearchText(r).includes(tok));
+ const byName=(a,b)=>String(a.accountName||"").localeCompare(String(b.accountName||""),"zh-Hant")||String(a.username||a.linkedAccount||"").localeCompare(String(b.username||b.linkedAccount||""),"zh-Hant");
+ const matched=[],others=[];
+ for(const r of recs||[]){if(!hit(r))continue;(isMatch(r)?matched:others).push(r)}
+ matched.sort(byName);others.sort(byName);
+ return{matched,others};
+};
 /*COREEND*/
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const SYM="!@#$%^&*()-_=+[]{}",PRE="pwv:",NAME_RE=/^[\w\-\u4e00-\u9fff]+$/,SETKEY="pwv-settings";
@@ -654,6 +676,14 @@ const EN={
 "目前顯示所有紀錄，請確認請求來源是你要登入的網站或 App 再選擇。":"Showing all records. Make sure the requester is the site or app you want to sign in to before choosing.",
 "沒有符合此來源的紀錄。請在主程式為該紀錄填寫「網站網址」，或按「顯示所有紀錄」手動選擇。":"No record matches this source. Add a website URL to the record in the main app, or tap Show all records to choose manually.",
 "顯示所有紀錄":"Show all records",
+"切換密碼庫":"Switch vault",
+"目前密碼庫：{n}":"Current vault: {n}",
+"搜尋紀錄名稱、登入帳號或網址":"Search by record name, username or URL",
+"符合此來源":"Matching this source",
+"其他紀錄（未綁定此來源）":"Other records (not linked to this source)",
+"沒有符合此來源的紀錄，可從下方其他紀錄搜尋選取。":"No record matches this source. Search the other records below to choose one.",
+"找不到符合搜尋的紀錄。":"No records match your search.",
+"目前沒有符合此來源的紀錄，請確認請求來源是你要登入的網站或 App 再從其他紀錄選擇。":"No record matches this source. Make sure the requester is the site or app you want to sign in to before choosing from the other records.",
 "只顯示符合的紀錄":"Show matching records only",
 "填入失敗：{m}":"Fill failed: {m}",
 "自動填入":"Autofill",
@@ -1616,7 +1646,7 @@ const afMatch=r=>{
  }
  return urls.some(u=>{const h=afHost(u);return !!h&&(q===h||q.endsWith("."+h))});
 };
-let afRecs=[],afAll=false,afShown=[],afTimer=null,afCtx=null,afPending=null,afLinkBusy=false;
+let afRecs=[],afQuery="",afShown=[],afTimer=null,afCtx=null,afPending=null,afLinkBusy=false;
 /* 就地模式（body.afq，由 <body> 開頭的 script 在 window.PwAF 存在時設定）：視窗與頁面透明，只在原畫面上顯示生物辨識、進度與選單；需要主碼或發生錯誤時以 afShow() 還原完整畫面 */
 const afInline=()=>document.body.classList.contains("afq");
 function afShow(){
@@ -1655,12 +1685,16 @@ function afDraw(){
  const src=afReq.domain||(afReq.label?t("{label}（{pkg}）",afReq):afReq.pkg)||"";
  const forged=afForged();
  $("#afSrc").textContent=(src?t("請求來源：{s}",{s:src}):t("無法取得請求來源"))+(afWeb?t("\n連線：{scheme}",{scheme:afReq.scheme||t("無法確認")}):"")+(afTrust?"":"\n"+t("回報者：{by}",{by:afBy()}));
- afShown=afRecs.filter(r=>afAll||afMatch(r));
- $("#afUl").innerHTML=afShown.map((r,i)=>`<li><button class="btn full afit" data-i="${i}" type="button">${esc(r.accountName||t("（未命名）"))}<small>${esc(afSub(r))}</small></button></li>`).join("");
+ const {matched,others}=afGroups(afRecs,afMatch,afQuery);
+ afShown=[...matched,...others];
+ const item=(r,i)=>`<li><button class="btn full afit" data-i="${i}" type="button">${esc(r.accountName||t("（未命名）"))}<small>${esc(afSub(r))}</small></button></li>`;
+ const section=(title,list,off)=>list.length?`<h2 class="afsec">${esc(t(title))}（${list.length}）</h2><ul>${list.map((r,j)=>item(r,off+j)).join("")}</ul>`:"";
+ $("#afUl").innerHTML=afShown.length
+  ?section("符合此來源",matched,0)+section("其他紀錄（未綁定此來源）",others,matched.length)
+  :`<p class="afempty">${esc(t(afQuery?"找不到符合搜尋的紀錄。":"沒有符合此來源的紀錄，可從下方其他紀錄搜尋選取。"))}</p>`;
  const w=$("#afWarn");
- w.textContent=[afHttp?t("此網站使用未加密的 http 連線，密碼可能被同一網路上的其他人看到。"):afPlain?t("無法確認此網站使用加密連線（https），請核對網址後再選擇。"):"",forged?t("此 App 的簽章與連結時不同，可能不是同一個 App，請勿填入，除非你確定它來自可信來源。"):afAll?t("目前顯示所有紀錄，請確認請求來源是你要登入的網站或 App 再選擇。"):afShown.length?"":t(afReq.domain?"沒有符合此來源的紀錄。可按「顯示所有紀錄」手動選擇，並可選擇把紀錄連結到此網站。":"沒有符合此 App 的紀錄。可按「顯示所有紀錄」手動選擇，並可選擇把紀錄連結到此 App。")].filter(Boolean).join("\n");
+ w.textContent=[afHttp?t("此網站使用未加密的 http 連線，密碼可能被同一網路上的其他人看到。"):afPlain?t("無法確認此網站使用加密連線（https），請核對網址後再選擇。"):"",forged?t("此 App 的簽章與連結時不同，可能不是同一個 App，請勿填入，除非你確定它來自可信來源。"):"",!matched.length&&others.length?t("目前沒有符合此來源的紀錄，請確認請求來源是你要登入的網站或 App 再從其他紀錄選擇。"):""].filter(Boolean).join("\n");
  w.hidden=!w.textContent;
- $("#afAll").textContent=t(afAll?"只顯示符合的紀錄":"顯示所有紀錄");
 }
 function afClear(){
  afRecs=[];afShown=[];afPending=null;
@@ -1673,17 +1707,19 @@ function afArmTimer(){
 }
 function afList(o,name,raw){
  afCtx={profile:name,raw,opened:o};
- afRecs=o.recs;afAll=false;
+ afRecs=o.recs;afQuery="";$("#afQ").value="";
+ $("#afProf").textContent=t("目前密碼庫：{n}",{n:name});
+ $("#afProfSel").innerHTML=profiles().map(n=>`<option${n===name?" selected":""}>${esc(n)}</option>`).join("");
  if(document.hidden){afClear();afApi.cancel();return}
  const hit=afInline()&&afTrust&&!afPlain&&!afForged()?afRecs.filter(afMatch):[];
  if(hit.length===1&&afFill(hit[0]))return;
- $("#gate").hidden=true;$("#afp").hidden=false;afDraw();afArmTimer();
+ $("#gate").hidden=true;document.body.classList.remove("afGate");$("#afp").hidden=false;afDraw();afArmTimer();
 }
 function afLinkCancel(){
  afPending=null;$("#afLink").hidden=true;$("#afp").hidden=false;afDraw();
 }
 function afChoose(r){
- if(afMatch(r)||!afAll){afFill(r);return}
+ if(afMatch(r)){afFill(r);return}
  afPending=r;
  const canWeb=afWeb&&afTrust&&!afPlain&&!!afReq.domain;
  const canApp=!afWeb&&!!afReq.pkg&&!!afReq.cert;
@@ -1738,14 +1774,24 @@ $("#afUl").addEventListener("click",e=>{
  const b=e.target.closest("[data-i]");if(!b)return;
  const r=afShown[+b.dataset.i];if(r)afChoose(r);
 });
-$("#afAll").onclick=()=>{afAll=!afAll;afDraw()};
+$("#afQ").addEventListener("input",e=>{afQuery=e.target.value;afDraw();afArmTimer()});
+/* 浮動視窗內切換密碼庫：先清除目前設定檔的解鎖狀態與紀錄，再回解鎖頁以新設定檔主碼或生物辨識解鎖 */
+$("#afProfSel").addEventListener("change",e=>{
+ const name=e.target.value;
+ if(!name||name===afCtx?.profile)return;
+ afClear();afQuery="";$("#afQ").value="";
+ $("#afp").hidden=true;$("#afLink").hidden=true;$("#gate").hidden=false;
+ refreshGate();$("#uSel").value=name;refreshBio();
+ if(afInline())document.body.classList.add("afGate");
+ $("#uPw").focus();
+});
 $("#afNo").onclick=()=>{afClear();afApi.cancel()};
 $("#afLinkOnly").onclick=()=>{const r=afPending;$("#afLink").hidden=true;if(r)afFill(r)};
 $("#afLinkYes").onclick=()=>{const r=afPending;$("#afLink").hidden=true;if(r)afLinkFill(r)};
 $("#afLinkNo").onclick=afLinkCancel;
 /* 就地模式：等待驗證或顯示選單時，點卡片以外的空白處即取消（透明畫面必須隨時有出口）。
    剛按下詢問畫面的按鈕時，卡片已隱藏而指紋視窗還沒出現，連點的第二下會落在空白處，所以 0.8 秒內不算 */
-document.addEventListener("click",e=>{if(afInline()&&Date.now()-afAskAt>800&&(bioBusy||!$("#afp").hidden||!$("#afAsk").hidden||!$("#afLink").hidden)&&e.target.matches("html,body,main")){afClear();afApi.cancel()}});
+document.addEventListener("click",e=>{if(afInline()&&Date.now()-afAskAt>800&&(bioBusy||document.body.classList.contains("afGate")||!$("#afp").hidden||!$("#afAsk").hidden||!$("#afLink").hidden)&&e.target.matches("html,body,main")){afClear();afApi.cancel()}});
 document.addEventListener("visibilitychange",()=>{if(afApi&&document.hidden&&(!$("#afp").hidden||!$("#afAsk").hidden||!$("#afLink").hidden)){afClear();afApi.cancel()}});
 const afSupported=()=>{try{return !!bioApi&&typeof bioApi.afEnabled!=="undefined"}catch{return false}};
 const afOn=()=>{try{return !!bioApi.afEnabled()}catch{return false}};

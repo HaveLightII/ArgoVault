@@ -755,8 +755,8 @@ const fakeAf = ({ vault, req, trusted }) => {
   const st = window.__af = { trusted, trustCalls: 0, filled: null, cancelled: 0, opaque: 0, writes: [], notices: [], vault }; let writeGrant=null;
   window.PwAF = {
     request: () => JSON.stringify(req),
-    profiles: () => JSON.stringify(["uitest"]),
-    read: (name, ext) => (name === "uitest" && ext === ".bin" ? vault : ""),
+    profiles: () => JSON.stringify(["uitest", "afother"]),
+    read: (name, ext) => ((name === "uitest" || name === "afother") && ext === ".bin" ? vault : ""),
     settings: () => "{}",
     trusted: () => st.trusted,
     trust: () => { st.trustCalls++; st.trusted = true; return true; },
@@ -908,7 +908,6 @@ await step("自動填入連結：信任 https 手動選未符合紀錄可連結�
   await p.fill("#uPw", PW);
   await p.click("#bUnlock");
   await p.locator("#afp:not([hidden])").waitFor();
-  await p.click("#afAll");
   await p.locator("#afUl .afit", { hasText: "af-user" }).click();
   await p.locator("#afLink:not([hidden])").waitFor();
   assert((await p.locator("#afLinkText").innerText()).includes("new.example"), "連結來源");
@@ -933,8 +932,7 @@ await step("自動填入連結：未信任或 http 不提供連結，只填入�
     await p.fill("#uPw", PW);
     await p.click("#bUnlock");
     await p.locator("#afp:not([hidden])").waitFor();
-    await p.click("#afAll");
-    await p.locator("#afUl .afit", { hasText: "af-user" }).click();
+      await p.locator("#afUl .afit", { hasText: "af-user" }).click();
     await p.locator("#afLink:not([hidden])").waitFor();
     assert(await p.locator("#afLinkYes").isHidden(), "不應提供連結");
     await p.click("#afLinkOnly");
@@ -950,7 +948,6 @@ await step("自動填入連結：App 連結、寫入失敗仍填入", async () =
   await p.fill("#uPw", PW);
   await p.click("#bUnlock");
   await p.locator("#afp:not([hidden])").waitFor();
-  await p.click("#afAll");
   await p.locator("#afUl .afit", { hasText: "af-user" }).click();
   await p.locator("#afLink:not([hidden])").waitFor();
   await p.evaluate(() => { window.__afReplaceResult = "changed"; });
@@ -958,6 +955,35 @@ await step("自動填入連結：App 連結、寫入失敗仍填入", async () =
   await p.waitForFunction(() => window.__af.filled !== null);
   const st = await afState(p);
   assert(st.writes.length === 1 && st.notices.length === 1, JSON.stringify(st));
+  await p.close();
+});
+
+await step("自動填入：分區、搜尋未綁定紀錄與浮動視窗切換密碼庫", async () => {
+  const p = await afOpen({ domain: "new.example", scheme: "https", ...chrome }, true);
+  await p.locator("#gate:not([hidden])").waitFor();
+  await p.fill("#uPw", PW);
+  await p.click("#bUnlock");
+  await p.locator("#afp:not([hidden])").waitFor();
+  const list = await p.locator("#afUl").innerText();
+  assert(list.includes("其他紀錄（未綁定此來源）") && list.includes("af-user"), "未綁定分區 " + list);
+  assert((await p.locator("#afProf").innerText()).includes("目前密碼庫"), "目前密碼庫標示");
+  await p.fill("#afQ", "zzz-no-match");
+  assert((await p.locator("#afUl").innerText()).includes("找不到符合搜尋的紀錄"), "搜尋無結果");
+  await p.fill("#afQ", "af-us");
+  await p.locator("#afUl .afit", { hasText: "af-user" }).waitFor();
+  await p.fill("#afQ", "");
+  const cur = await p.locator("#afProfSel").inputValue();
+  const other = cur === "uitest" ? "afother" : "uitest";
+  await p.selectOption("#afProfSel", other);
+  await p.locator("#gate:not([hidden])").waitFor();
+  assert(await p.locator("#afp").isHidden(), "切換後應清除清單回解鎖頁");
+  assert((await p.locator("#uSel").inputValue()) === other, "解鎖頁應選取新密碼庫");
+  await p.fill("#uPw", PW);
+  await p.click("#bUnlock");
+  await p.locator("#afp:not([hidden])").waitFor();
+  assert((await p.locator("#afProf").innerText()).includes(other), "切換後目前密碼庫標示");
+  await p.locator("#afUl .afit", { hasText: "af-user" }).click();
+  await p.locator("#afLink:not([hidden])").waitFor();
   await p.close();
 });
 
