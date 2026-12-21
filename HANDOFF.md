@@ -572,7 +572,8 @@ tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.h
 - 依 Windows 11 實機測試（0.6.1，Edge）結論修改：設定新增「外觀」選項（跟隨系統／淺色／深色，`cfg.theme` 保存於 settings.json，`applyTheme` 以 `data-theme` 覆寫 `prefers-color-scheme`，立即生效）；桌面瀏覽器連接說明補上 Edge 重新連接後重新載入擴充功能顯示未啟用或圖示消失時，重新以「載入解壓縮」選擇所列資料夾（中英同步）。
 - 測試：`npm test` 24 項通過（Node 24）；介面測試本機因缺 playwright-core 未跑，CI run 50738105355 成功（含 ui 工作）；`node scripts/check-versions.mjs 0.6.5` 通過。
 - 版號更新至 0.6.5（Android 版本碼 6005，Fastlane 兩語系 `6005.txt`）。APK 本機建置 arm64-v8a，7,446,995 bytes，SHA-256 `11e6936b0484a03014cf79d8c01bd348d0d0a0dd4f6f19c2e500e20919ffdd10`，zipalign 與 apksigner 通過，簽署憑證 SHA-256 `1e08a903aef9c3a721510b64ec764d01d3d094eb954161b62544ea8f187b5953` 與前版相同。標籤 `0.6.5` 指向 `47eb98a897fd21ce45bcc7b9871a88fb4b2995eb`，GitHub Release 已發布且為 Latest；`release.yml` run 50738661875 成功。五個資產已下載核對大小與 SHA-256 與 GitHub digest 一致。F-Droid metadata 已更新為 0.6.5（6005）與標籤 commit。`0.6.4` 標籤未移動。
-- 未驗證：0.6.5 外觀設定尚未實機驗證；Chrome、單一實例第二次啟動、macOS 瀏覽器連接與填入仍未驗證。
+- Linux 實機驗證（2026-12-21，使用者回報）：0.6.5 外觀設定跟隨系統／淺色／深色均符合預期。
+- 未驗證：Chrome、單一實例第二次啟動、macOS 瀏覽器連接與填入仍未驗證。
 
 ## 參考資料
 
