@@ -4,13 +4,13 @@ ArgoVault stores encrypted password profiles on the device. Each profile has its
 
 ## Source and build
 
-The requested application ID is `com.havelight.pypasswords`. The first build is version 0.6.4 (version code 6004) and targets arm64-v8a, the architecture shipped upstream. The pinned commit is the 0.6.4 release tag, which includes the English and Traditional Chinese Fastlane metadata. [Release notes](https://github.com/HaveLightII/ArgoVault/releases/tag/0.6.4) · [Fastlane metadata at the tag](https://github.com/HaveLightII/ArgoVault/tree/0.6.4/fastlane/metadata/android)
+The requested application ID is `com.havelight.pypasswords`. The first build is version 0.6.5 (version code 6005) and targets arm64-v8a, the architecture shipped upstream. The pinned commit is the 0.6.5 release tag, which includes the English and Traditional Chinese Fastlane metadata. [Release notes](https://github.com/HaveLightII/ArgoVault/releases/tag/0.6.5) · [Fastlane metadata at the tag](https://github.com/HaveLightII/ArgoVault/tree/0.6.5/fastlane/metadata/android)
 
 Please use F-Droid signing. The upstream APK uses the shared debug key bundled with uber-apk-signer. The recipe builds the Tauri CLI and the app from source and produces an unsigned APK.
 
 ## Earlier request
 
-A request for 0.3.6 was closed on December 9, 2026. The maintainer noted that the source repository had no Fastlane metadata and cited Quality Control point 6 of the inclusion policy. The metadata is now on the default branch and in the 0.6.4 release tag. [Earlier request](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/61406)
+A request for 0.3.6 was closed on December 9, 2026. The maintainer noted that the source repository had no Fastlane metadata and cited Quality Control point 6 of the inclusion policy. The metadata is now on the default branch and in the 0.6.5 release tag. [Earlier request](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/61406)
 
 ## Public development history
 
