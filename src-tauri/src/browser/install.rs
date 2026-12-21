@@ -121,15 +121,22 @@ fn statusIn(dir: &Path) -> Value {
 }
 
 fn install() -> io::Result<PathBuf> {
-    let dir = directory()?;
-    let extension = extensionDir(&dir);
+    installIn(&directory()?)
+}
+
+fn installIn(dir: &Path) -> io::Result<PathBuf> {
+    let extension = extensionDir(dir);
     fs::create_dir_all(&extension)?;
     for (name, bytes) in EXTENSION {
-        writePrivate(&extension.join(name), bytes)?;
+        let path = extension.join(name);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        writePrivate(&path, bytes)?;
     }
     let manifest = json!({"name":HOST, "description":"ArgoVault", "path":std::env::current_exe()?,
         "type":"stdio", "allowed_origins":[ORIGIN]});
-    register(&dir, &serde_json::to_vec_pretty(&manifest)?)?;
+    register(dir, &serde_json::to_vec_pretty(&manifest)?)?;
     Ok(extension)
 }
 
@@ -187,6 +194,15 @@ pub fn browser_disconnect(app: tauri::AppHandle) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn installWritesExtensionIcons() {
+        let dir = tempfile::tempdir().unwrap();
+        let extension = installIn(dir.path()).unwrap();
+        for name in ["manifest.json", "icons/icon16.png", "icons/icon128.png"] {
+            assert!(extension.join(name).is_file(), "{name}");
+        }
+    }
 
     #[test]
     fn disconnectRemovesExtensionFolder() {
