@@ -1,0 +1,1 @@
+Autofill now stays in the floating menu instead of opening the app screen, and defaults to the last vault you chose.
