@@ -1,6 +1,6 @@
 # ArgoVault 交接文件
 
-更新於 2026-12-21。最新發行版為 0.6.3（Android 版本碼 6003，標籤提交 `2f253ce`）；Release 附 Android APK、Windows x64 EXE 與 MSI、Apple Silicon `.dmg`、Linux amd64 `.deb`。0.6.2 已修正 Android 背景鎖定缺陷並實機複測。各版內容見第 13 節。0.6.0 含桌面瀏覽器自動填入、Android 多連結、損毀檔救援、備份提醒與 CSV 預覽。Linux 已實機驗證（見 0.6.1 節）；0.6.0 桌面自動填入因擴充功能函數序列化問題失效，0.6.1 已修正，惟 0.6.1 未實機安裝驗證（0.6.2 已於 SM-T500 實機複測，見 0.6.2 節）。Windows、macOS 瀏覽器實際連接與填入尚未實機驗證；0.6.3 的浮動視窗切換密碼庫與搜尋未綁定紀錄已於 2026-12-21 在 SM-A1760（Android 17）以 adb 實機驗證通過。原名 PyPasswords（2026-11-11 改名）。本文件不內嵌程式碼，程式以快照檔（第 12 節）一併提供。
+更新於 2026-12-21。最新發行版為 0.6.3（Android 版本碼 6003，標籤提交 `2f253ce`）；0.6.4 已完成自動填入全程浮動卡片與預設上次選擇的密碼庫，尚未發行（見 0.6.4 節）。Release 附 Android APK、Windows x64 EXE 與 MSI、Apple Silicon `.dmg`、Linux amd64 `.deb`。0.6.2 已修正 Android 背景鎖定缺陷並實機複測。各版內容見第 13 節。0.6.0 含桌面瀏覽器自動填入、Android 多連結、損毀檔救援、備份提醒與 CSV 預覽。Linux 已實機驗證（見 0.6.1 節）；0.6.0 桌面自動填入因擴充功能函數序列化問題失效，0.6.1 已修正，惟 0.6.1 未實機安裝驗證（0.6.2 已於 SM-T500 實機複測，見 0.6.2 節）。Windows、macOS 瀏覽器實際連接與填入尚未實機驗證；0.6.3 的浮動視窗切換密碼庫與搜尋未綁定紀錄已於 2026-12-21 在 SM-A1760（Android 17）以 adb 實機驗證通過，0.6.4 全程浮動選單與預設上次選擇的密碼庫同日同機驗證通過。原名 PyPasswords（2026-11-11 改名）。本文件不內嵌程式碼，程式以快照檔（第 12 節）一併提供。
 
 ## 1. 專案與目前狀態
 
@@ -95,7 +95,7 @@ GitHub 的錯誤回報與功能建議表單存放在 `.github/ISSUE_TEMPLATE/`�
 | 複製密碼後提醒清除剪貼簿（`clip`） | 開 | App 不自動清除（使用者決定） |
 | 刪除用 PIN（`pin`） | 未設定 | 4 至 8 位數字，PBKDF2-SHA256 100000 次雜湊；只防誤刪，不保護資料 |
 
-「還原預設值」保留語言與 `last`，有 PIN 時須先輸入。`cfg.last` 沒有介面：記錄上次解鎖或建立的設定檔名稱（`cfgLast`），`refreshGate` 優先選取它；自動填入畫面只讀取、不寫入。刻意不做主題手動切換：狀態列底色來自 Android 資源 `values`、`values-night`，跟隨系統。  
+「還原預設值」保留語言與 `last`，有 PIN 時須先輸入。`cfg.last` 沒有介面：記錄上次選擇的設定檔名稱（`cfgLast`；主程式解鎖或建立時寫入，自動填入浮動選單切換、選取或解鎖時經 `PwAF.remember` 由原生端只改 `settings.json` 的 `last`），`refreshGate` 以 `pickProfile` 優先選取它，該庫已刪除或尚無紀錄時退回目前選取或排序第一個。刻意不做主題手動切換：狀態列底色來自 Android 資源 `values`、`values-night`，跟隨系統。  
 
 ### 4.3 安全設計（使用者明確要求）
 
@@ -118,7 +118,7 @@ GitHub 的錯誤回報與功能建議表單存放在 `.github/ISSUE_TEMPLATE/`�
 - `ask(reason, bio)`：`bio` 為真且該設定檔已註冊生物辨識時，`#dlgAuth` 顯示「生物辨識驗證」鈕，成功即以主碼位元組走原流程；只有 `authOpen` 傳 `true`（查看、新增、編輯、刪除、匯入 CSV 皆可用，啟用生物辨識與變更主碼不用）。失敗訊息顯示在對話框內 `#aErr`（對話框在 top layer，`toast` 會被蓋住）；驗證後主碼無法開庫則停用註冊。  
 - 解鎖流程為 `doUnlock(name, pw, fromBio)`（主碼與生物辨識共用）；生物辨識解鎖後無法開庫（主碼已變）會自動停用該設定檔的註冊。  
 - Android 生物辨識預設（`bioFirst()`：有 `PwBio`、非桌面 shim、狀態 `ok`）：`bioAuto()` 在解鎖頁選定的設定檔已註冊時直接呼叫 `bioUnlock()`（與「生物辨識解鎖」鈕共用）。觸發點只有三處：主程式啟動、主程式回到前景（`visibilitychange`）、自動填入畫面啟動；手動鎖定與切換設定檔都不觸發。防護：`bioBusy`（進行中）、`bioAt`（驗證視窗關閉後 1.5 秒內不重跳）、`bioHold`（由本頁開啟檔案選擇器或儲存對話框，回來時略過一次）、有對話框或 `#busy` 時不跳。`ask()` 在 `#aBio` 可用時同樣自動點按，取消後才聚焦主碼欄。`presentSiteSave()` 在 `#dlgSiteSave` 出現時，若預選設定檔已註冊、帳號欄非空且沒有進行中的驗證（`bioBusy`），直接呼叫 `saveSiteLogin(true)`（與「使用生物辨識儲存」鈕共用）；只在對話框出現時跳一次，切換設定檔不跳，以生物辨識嘗試而未完成儲存時聚焦主碼欄。
-- 就地自動填入（`body.afq`）：`<body>` 開頭的小段 script 在 `window.PwAF` 存在時就設定 `af afq`（避免完整畫面閃現）並掛上 `error` 保險。`afq` 期間頁面透明，`.top` 與 `#gate` 隱藏，`#afp` 以卡片呈現。需要主碼或失敗的每一條路徑都必須呼叫 `afShow()`（移除 `afq`、呼叫 `PwAF.opaque()`），否則使用者會面對看不見卻攔截觸控的畫面；全域 `error`、`unhandledrejection` 也會呼叫。另有一個 `document` 層的 `click` 處理：就地模式下驗證進行中（`bioBusy`）或卡片已顯示時，點到 `html`、`body`、`main`（卡片以外的空白處）即 `PwAF.cancel()`，確保透明畫面隨時有出口；「解鎖中」期間不受理，完整畫面不受影響。  
+- 自動填入浮動卡片（`body.afq`，0.6.4）：`<body>` 開頭的小段 script 在 `window.PwAF` 存在時就設定 `af afq`（避免完整畫面閃現）並掛上 `error` 保險（無卡片顯示時加 `afGate` 顯示解鎖卡片）。`afq` 全程不移除：頁面透明，`.top` 隱藏，解鎖（`#gate` 加 `afGate`）、清單（`#afp`）、瀏覽器詢問（`#afAsk`）與連結詢問（`#afLink`）都以浮動卡片呈現在原畫面上，不跳到主 App 畫面。需要主碼或失敗的每一條路徑都呼叫 `afShow()` 顯示解鎖卡片（已有卡片顯示時不動），全域 `error`、`unhandledrejection` 也會呼叫，確保透明畫面隨時有出口；解鎖卡片另有取消鈕（`#afGateNo`，僅自動填入模式顯示）。`afAutoFill` 只在尚未顯示解鎖卡片的就地生物辨識路徑為真，此時恰有一筆符合才直接填入；顯示過解鎖卡片（主碼、切換密碼庫、錯誤）後解鎖一律顯示清單讓使用者選取。另有一個 `document` 層的 `click` 處理：驗證進行中（`bioBusy`）或卡片已顯示時，點到 `html`、`body`、`main`（卡片以外的空白處）即 `PwAF.cancel()`；「解鎖中」期間不受理。  
 - 橋接物件（不存在時相關按鈕隱藏）：`window.PwBio`（生物辨識與自動填入設定；Android 為原生橋接，macOS 與 Windows Tauri 為前端 shim，見 6.6、6.7）、`window.WebsiteSave`（僅 Android，`AutofillSaveActivity` 以 `WebViewCompat.addWebMessageListener` 掛上，傳遞待儲存的網站或原生 App 登入資料，前端對話框 `#dlgSiteSave`）、`window.PwAF`（僅 Android）（自動填入模式，`body.af`，只讀，解鎖後 `afList` 顯示比對清單，不建立 `S`）。
 - 過去的陷阱：`lock()` 內不可引用不存在的元素 ID；鍵盤 `onkeydown` 對非 Enter 鍵不可 `return false`（會擋住倒退刪字）；`unseal` 最小長度 28。  
 
@@ -138,7 +138,7 @@ GitHub 的錯誤回報與功能建議表單存放在 `.github/ISSUE_TEMPLATE/`�
 | `src/main/res/xml/data_extraction_rules.xml` | 備份規則：`<cloud-backup>` 與 `<device-transfer>` 兩段都排除全部 9 個 domain（見第 9 節） |
 | `src/main/res/layout/autofill_item.xml` | 自動填入建議的 `RemoteViews` 版面（固定深藍底 `#234E70`、白字、App 圖示，不隨系統主題） |
 | `src/main/res/values/themes.xml` | `Theme.pypasswords.Autofill`：驗證畫面的透明視窗（`windowIsTranslucent`、無轉場動畫、背景調暗 0.4） |
-| `src/main/AndroidManifest.xml` | `INTERNET`、`USE_BIOMETRIC`、`ACCESS_LOCAL_NETWORK`、`QUERY_ALL_PACKAGES` 權限、服務、填入驗證與儲存彈窗宣告；`<application>` 設 `allowBackup="false"`、`fullBackupContent="false"`、`dataExtractionRules="@xml/data_extraction_rules"`。兩個 Activity 共用透明主題及 `configChanges`，可在旋轉時保留畫面 |
+| `src/main/AndroidManifest.xml` | `INTERNET`、`USE_BIOMETRIC`、`ACCESS_LOCAL_NETWORK`、`QUERY_ALL_PACKAGES` 權限、服務、填入驗證與儲存彈窗宣告；`<application>` 設 `allowBackup="false"`、`fullBackupContent="false"`、`dataExtractionRules="@xml/data_extraction_rules"`。兩個 Activity 共用透明主題及 `configChanges`，可在旋轉時保留畫面，且都設 `excludeFromRecents` 與 `taskAffinity=""`，不進最近使用清單、不與主 App 共用工作（0.6.4 補上驗證畫面） |
 | `build.gradle.kts` | `androidx.biometric:1.1.0`、`androidx.webkit:1.14.0`、`minSdk = 24`、`compileSdk`／`targetSdk = 37`、任務 `syncAutofillAsset`（把 `src/index.html` 複製成 `assets/argovault-af.html`，掛在 `preBuild`） |
 | `proguard-rules.pro` | 保留 `PwBio`、`PwAF`、`AutofillVault` 與儲存彈窗 `SaveVault` 的 `@JavascriptInterface` 方法 |
 | `src/test/java/com/havelight/pypasswords/BrowserTrustTest.kt` | JUnit 測試 5 項，以記憶體版 `SharedPreferences` 測 `BrowserTrust`：套件名稱與簽章都相符才信任、App 請求（沒有網域）不可信任也不可加入、取不到套件名稱或簽章時不可加入、重新信任新簽章後舊簽章失效、設定頁的列出與全部清除；2026-12-11 在 macOS 主機通過 |
@@ -167,13 +167,14 @@ JS `window.__pwBack()` 回傳 `true` 表示已處理；`MainActivity` 以 `OnBac
 
 ### 6.5 Android 自動填入與儲存（Chrome 與原生 App）
 
-流程：Chrome 登入頁點欄位 → 系統顯示「ArgoVault」建議 → `AutofillAuthActivity` 解鎖（主碼或指紋）→ 顯示網址符合的紀錄 → 點選後回傳 `Dataset`，欄位被填入。上次使用的設定檔已註冊生物辨識時改走就地模式（下列第一項）。  
+流程：Chrome 登入頁點欄位 → 系統顯示「ArgoVault」建議 → `AutofillAuthActivity` 在原畫面上以浮動卡片解鎖（主碼或指紋，預選上次選擇的密碼庫）→ 浮動清單顯示分區紀錄（可切換密碼庫、搜尋）→ 點選後回傳 `Dataset`，欄位被填入、浮動選單關閉回到原畫面。全程不跳到主 App 畫面（0.6.4）。
 
-- 就地模式（2026-12-04）：解鎖頁預選的設定檔（`cfg.last`，沒有時為排序第一個）已註冊生物辨識且狀態可用時，驗證畫面保持透明（只把背景調暗），直接跳出 `BiometricPrompt`；通過後顯示「解鎖中」小卡，恰有一筆符合且沒有簽章不符就直接 `fill`，否則在原畫面以卡片顯示清單（點卡片以外的空白處即取消）。使用者關閉驗證視窗（錯誤碼 `10`）即結束流程；按「改用主碼」、生物辨識鎖定、註冊失效、主碼已變更等都以 `afShow()` 還原成完整畫面，即原本的流程（點選才填入）。解鎖完成時頁面若已在背景則取消。  
-- 透明畫面的實作：theme `Theme.pypasswords.Autofill`、`web.setBackgroundColor(TRANSPARENT)`；完整畫面時 `PwAF.opaque()` 把根視圖塗成頁面底色（`--bg`，依 `uiMode` 取深淺色），因為系統列內縮的區域不在 WebView 內。  
+- 就地生物辨識（2026-12-04，0.6.4 擴及主碼）：解鎖頁預選的設定檔（`cfg.last`，沒有或已刪除時為排序第一個）已註冊生物辨識且狀態可用時，驗證畫面保持透明（只把背景調暗），直接跳出 `BiometricPrompt`；通過後顯示「解鎖中」小卡，恰有一筆符合且沒有簽章不符就直接 `fill`，否則在原畫面以卡片顯示清單（點卡片以外的空白處即取消）。使用者關閉驗證視窗（錯誤碼 `10`）即結束流程；按「改用主碼」、生物辨識鎖定、註冊失效、主碼已變更、沒有註冊生物辨識或主碼錯誤等，都以 `afShow()` 在浮動卡片顯示解鎖頁（0.6.4 前是還原成完整主 App 畫面），解鎖後顯示清單點選才填入。解鎖完成時頁面若已在背景則取消。  
+- 透明畫面的實作：theme `Theme.pypasswords.Autofill`（`windowIsTranslucent`、背景調暗 0.4）、`web.setBackgroundColor(TRANSPARENT)`；`AutofillAuthActivity` 另設 `excludeFromRecents` 與 `taskAffinity=""`（與儲存彈窗相同，0.6.4 補上），不進最近使用清單。原 `PwAF.opaque()` 完整畫面路徑已移除。  
+- 上次選擇的密碼庫（0.6.4）：浮動選單預選 `cfg.last`；在清單切換密碼庫、在解鎖卡片改選設定檔或解鎖成功時，前端呼叫 `PwAF.remember(name)`，原生端驗證該設定檔檔案存在後，只改 `settings.json` 的 `last`（暫存檔寫入、fsync 後改名；設定內容損毀時不寫入，避免覆蓋既有設定）。主程式解鎖或建立設定檔時寫同一欄位，所以主 App 與浮動選單共用同一份記憶，跨 App 重啟仍有效。  
 
 - 鎖定時 `ArgoAutofillService` 不洩漏任何帳號，只回傳一個 `setAuthentication` 的 `Dataset`（欄位值為 `null`）；請求來自本 App 自己的畫面時略過；找不到密碼欄位時不回應。帳號欄須在同一表單與來源內可見、可編輯，優先依帳號或電子郵件的自動填入提示與輸入型別辨識，其次看欄位名稱、ID、提示文字、`placeholder`、`aria-label` 是否含帳號字樣（`userWords`：`user`、`login`、`email`、`account`、`acct`、`member`、「帳號」），最後退回密碼欄前最近的非密碼欄。後兩層會排除 `isOtherField` 認定的搜尋、驗證碼、折扣碼、數字、日期、網址、地址與訊息欄。都不符合時僅填密碼。Chrome 不把 `readonly` 交給服務（`disabled` 與 `type=hidden` 會反映），純唯讀的帳號欄仍會被當成帳號欄，Chrome 是否真的改寫該欄未驗證。
-- `AutofillAuthActivity`：`FLAG_SECURE`、禁止導覽、`WebViewAssetLoader` 載入 `https://appassets.androidplatform.net/assets/argovault-af.html`，同時掛 `PwAF` 與 `PwBio`；`PwAF` 提供 `request()`、`profiles()`、`read(name, ext)`（只讀 `<dataDir>/vault/<name>.bin` 或 `.bin.bak`，拒絕含路徑字元的名稱）、`settings()`、`fill()`、`cancel()`、`opaque()`。  
+- `AutofillAuthActivity`：`FLAG_SECURE`、禁止導覽、`WebViewAssetLoader` 載入 `https://appassets.androidplatform.net/assets/argovault-af.html`，同時掛 `PwAF` 與 `PwBio`；`PwAF` 提供 `request()`、`profiles()`、`read(name, ext)`（只讀 `<dataDir>/vault/<name>.bin` 或 `.bin.bak`，拒絕含路徑字元的名稱）、`settings()`、`remember(name)`（只改 `settings.json` 的 `last`）、`fill()`、`cancel()`。  
 - 清單每筆的標題為 `accountName`，副標（`afSub`）為 `accountType`，其後接 `linkedAccount`、`name`、網址主機三者中第一個有值的，以全形空白分隔，空值略過（2026-12-05 起含帳戶類型；先前只有後者）。  
 - 比對（`afMatch`）：請求網域去掉 `www.` 後等於紀錄網址的主機，或為其子網域；`evil-example.com` 不符合 `example.com`。無網域時依下方的 App 套件名稱、簽章與舊資料相容規則比對。沒有符合項目時須按「顯示所有紀錄」手動選，並顯示警告。不使用公共尾碼清單，網址不要填 `co.uk` 這類。
 - 建議按鈕不可用 `android.R.layout.simple_list_item_1`：文字色來自深色主題而下拉底色為白，呈現空白方塊（實機截圖證實）；現用自訂版面 `autofill_item`，副標依系統語言（`zh` 或英文）。  
@@ -555,6 +556,15 @@ tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.h
 - 測試：`npm test` 22 項通過（Node 24，新增 `tests/autofill-list.test.cjs` 涵蓋分區、排序與搜尋）；介面測試 40 項通過（新增分區、搜尋與浮動視窗切換密碼庫一項，假 `PwAF` 提供兩個設定檔）；`node scripts/check-versions.mjs 0.6.3` 通過。
 - 版號更新至 0.6.3（Android 版本碼 6003，Fastlane 兩語系 `6003.txt`）。APK 本機建置 arm64-v8a，7,442,899 bytes，SHA-256 `064c4b9f94e2a6ab89405a020baf87d059fca95d4817ae1e3fee9d5dd9cd4704`，uber-apk-signer zipalign 與 v2／v3 通過，`apksigner verify` 通過，簽署憑證 SHA-256 `1e08a903aef9c3a721510b64ec764d01d3d094eb954161b62544ea8f187b5953` 與前版相同。標籤 `0.6.3` 指向 `2f253ce8bfea7d7f9e5dd1fd7f2e182bc0bef1c3`，GitHub Release 已發布且為 Latest；`release.yml` run 50697606144 三個桌面建置與 publish 全部成功。五個資產已下載核對大小與 SHA-256 與 GitHub digest 一致，各資產雜湊見 Release 說明。F-Droid metadata 已更新為 0.6.3（6003）與標籤 commit。`0.6.2` 標籤未移動。Windows、macOS 瀏覽器實際連接與填入仍未驗證。
 - Android 實機驗證（2026-12-21，SM-A1760，Android 17，adb 無線連接，隔離測試設定檔 `AdbTest063A`、`AdbTest063B` 假資料，既有設定檔未開啟）：APK 雜湊核對後覆蓋安裝成功（安裝前後皆 0.6.3／版本碼 6003），系統自動填入服務原即為 ArgoVault，未變更。Chrome 開啟 gitlab.com 登入頁（GitHub 已登入故改用 GitLab），鎖定狀態下點帳號欄位叫出浮動視窗，解鎖 B 庫後清單顯示目前密碼庫、切換選單、搜尋框與「其他紀錄（未綁定此來源）」區；切換至 A 庫回解鎖頁預選 A，解鎖後僅顯示 A 庫紀錄，搜尋 B 庫關鍵字找不到紀錄（無跨庫洩漏）；切回 B 庫解鎖後搜尋命中未綁定紀錄，選取出現連結詢問，確認連結並填入帳號與密碼，未送出登入；新增第二筆未綁定紀錄後重開浮動視窗，「符合此來源」與「其他紀錄（未綁定此來源）」兩區同時顯示，先前連結的紀錄已在符合區。測試設定檔保留於裝置，結束時停在鎖定畫面；解鎖頁預選設定檔因此改為 `AdbTest063B`。浮動視窗切換密碼庫與搜尋未綁定紀錄至此實機驗證通過。
+
+## 0.6.4 自動填入全程浮動選單（2026-12-21，未發行）
+
+- 使用者要求：不要跳到 ArgoVault App 畫面，直接在浮動選單上選，且預設用上次選擇的密碼庫。根因有三：一、前端 `afShow()` 在需要主碼或失敗時（沒有註冊生物辨識、按「改用主碼」、主碼錯誤、錯誤）移除 `body.afq` 並呼叫 `PwAF.opaque()`，還原成完整主 App 畫面，只有就地生物辨識路徑留在原畫面；二、`AutofillAuthActivity` 未設 `excludeFromRecents` 與 `taskAffinity=""`（儲存彈窗有），與主 App 共用工作並進最近使用清單；三、自動填入畫面只讀 `cfg.last` 不寫入（解鎖分支在 `cfgLast` 前返回、切換密碼庫未記錄，且 `cfgSave` 在該畫面只會寫到不同來源的 `localStorage`），所以在浮動選單切換的密碼庫下次不預選。
+- 實作（最小改動，不重寫前端）：`afShow()` 改為顯示浮動解鎖卡片（`body.afq.afGate`，已有清單／詢問卡片時不動），`afq` 全程不移除，早期 `error` 保險同步改為顯示卡片，移除 `PwAF.opaque()`；解鎖卡片加取消鈕（`#afGateNo`，僅自動填入模式顯示，點卡片外空白與返回鍵照舊取消）。`afAutoFill` 只在未顯示解鎖卡片的就地生物辨識路徑允許恰有一筆符合時直接填入，顯示過解鎖卡片後一律顯示清單選取。`AutofillAuthActivity` 補 `excludeFromRecents` 與 `taskAffinity=""`。上次選擇的密碼庫共用 `settings.json` 的 `cfg.last`：新增 `PwAF.remember(name)`（驗證設定檔存在、只改 `last`、暫存檔 fsync 後改名、設定損毀不寫入），前端在切換密碼庫、解鎖卡片改選與解鎖成功時呼叫；預選邏輯抽為 `/*CORE*/` 的 `pickProfile`（上次選擇優先，已刪除或無紀錄時退回目前選取或排序第一個）。0.6.3 的切換密碼庫、已綁定／未綁定分區、搜尋與連結詢問不變，切換時照舊 `afClear()` 清除前一庫解鎖狀態。
+- 測試：`npm test` 24 項通過（Node 24，新增 `pickProfile` 預選與退回 2 項）；介面測試 41 項通過（新增全程浮動卡片、預選上次選擇、切換記住與取消一項，假 `PwAF` 提供 `settings` 的 `last` 與 `remember` 記錄，並斷言不曾呼叫 `opaque`）；Android JUnit 20 項通過（`BrowserTrustTest` 5、`VaultFilesTest` 15）；`node scripts/check-versions.mjs 0.6.4` 通過。
+- 版號更新至 0.6.4（Android 版本碼 6004，Fastlane 兩語系 `6004.txt`）。APK 本機建置 arm64-v8a，7,442,899 bytes，SHA-256 `f203931f6274cddd41ac4eb3746e5d10c3c19e3ac5efdfd12ce59a193cc9042d`，uber-apk-signer zipalign 與 v2／v3 通過，`apksigner verify` 通過，簽署憑證 SHA-256 `1e08a903aef9c3a721510b64ec764d01d3d094eb954161b62544ea8f187b5953` 與前版相同。F-Droid metadata 待發行時更新（指向標籤 commit）。尚未建立標籤或 GitHub Release。
+- Android 實機驗證（2026-12-21，SM-A1760，Android 17，adb 無線連接，隔離測試設定檔 `AdbTest064A`、`AdbTest064B` 假資料，既有設定檔未開啟；063 測試主碼未記錄，故新建 064 測試檔）：APK 覆蓋安裝成功（0.6.3／6003 升至 0.6.4／6004），系統自動填入服務原即為 ArgoVault，未變更。主 App 建立 B 庫後，Chrome GitLab 登入頁叫出浮動選單，UI dump 顯示解鎖卡片置中（bounds 約 `[45,569][1035,1787]`，非全螢幕）、無主標題列與分頁、預選上次選擇的 B 庫；主碼錯誤仍停在浮動卡片。解鎖 B 庫後浮動清單顯示目前密碼庫與「符合此來源」紀錄；切換至 A 庫回浮動解鎖卡片預選 A，解鎖後僅顯示 A 庫「其他紀錄（未綁定此來源）」，搜尋 B 庫關鍵字找不到紀錄（無跨庫洩漏）、搜尋 A 庫關鍵字命中；選取未綁定紀錄出現浮動連結詢問，確認連結並填入帳號與密碼後回到 Chrome，未送出登入。再次叫出浮動選單預選 A 庫；取消後 `am force-stop` 重啟 App 再叫出，仍預選 A 庫。最近使用清單中 ArgoVault 工作只有手動啟動的 `MainActivity`，無 `AutofillAuthActivity`。測試設定檔保留於裝置，結束時停在鎖定畫面，主 App 解鎖頁預選因此改為 `AdbTest064A`。
+- 未驗證：生物辨識就地路徑本輪未上實機（064 測試設定檔未註冊生物辨識；介面測試以假橋接模擬，行為與 0.6.3 相同）；Windows、macOS 瀏覽器實際連接與填入仍未驗證。
 
 ## 參考資料
 
