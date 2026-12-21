@@ -1,6 +1,6 @@
 # ArgoVault 交接文件
 
-更新於 2026-12-21。最新發行版為 0.6.3（Android 版本碼 6003，標籤提交 `2f253ce`）；0.6.4 已完成自動填入全程浮動卡片與預設上次選擇的密碼庫，尚未發行（見 0.6.4 節）。Release 附 Android APK、Windows x64 EXE 與 MSI、Apple Silicon `.dmg`、Linux amd64 `.deb`。0.6.2 已修正 Android 背景鎖定缺陷並實機複測。各版內容見第 13 節。0.6.0 含桌面瀏覽器自動填入、Android 多連結、損毀檔救援、備份提醒與 CSV 預覽。Linux 已實機驗證（見 0.6.1 節）；0.6.0 桌面自動填入因擴充功能函數序列化問題失效，0.6.1 已修正，惟 0.6.1 未實機安裝驗證（0.6.2 已於 SM-T500 實機複測，見 0.6.2 節）。Windows、macOS 瀏覽器實際連接與填入尚未實機驗證；0.6.3 的浮動視窗切換密碼庫與搜尋未綁定紀錄已於 2026-12-21 在 SM-A1760（Android 17）以 adb 實機驗證通過，0.6.4 全程浮動選單與預設上次選擇的密碼庫同日同機驗證通過。原名 PyPasswords（2026-11-11 改名）。本文件不內嵌程式碼，程式以快照檔（第 12 節）一併提供。
+更新於 2026-12-21。最新發行版為 0.6.4（Android 版本碼 6004，標籤提交 `cdc030f`）；0.6.4 讓自動填入全程在浮動選單完成並預設上次選擇的密碼庫（見 0.6.4 節）。Release 附 Android APK、Windows x64 EXE 與 MSI、Apple Silicon `.dmg`、Linux amd64 `.deb`。0.6.2 已修正 Android 背景鎖定缺陷並實機複測。各版內容見第 13 節。0.6.0 含桌面瀏覽器自動填入、Android 多連結、損毀檔救援、備份提醒與 CSV 預覽。Linux 已實機驗證（見 0.6.1 節）；0.6.0 桌面自動填入因擴充功能函數序列化問題失效，0.6.1 已修正，惟 0.6.1 未實機安裝驗證（0.6.2 已於 SM-T500 實機複測，見 0.6.2 節）。Windows、macOS 瀏覽器實際連接與填入尚未實機驗證；0.6.3 的浮動視窗切換密碼庫與搜尋未綁定紀錄已於 2026-12-21 在 SM-A1760（Android 17）以 adb 實機驗證通過，0.6.4 全程浮動選單與預設上次選擇的密碼庫同日同機驗證通過。原名 PyPasswords（2026-11-11 改名）。本文件不內嵌程式碼，程式以快照檔（第 12 節）一併提供。
 
 ## 1. 專案與目前狀態
 
@@ -522,6 +522,7 @@ tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.h
 | 0.6.1 | 2026-12-20 | `64670be` | APK、`.dmg`、`.deb`、`.exe`、`.msi` | 修正桌面自動填入序列化失效、Linux 深色下拉選單白底白字、損毀保留檔刪除提示與密碼遮罩溢出 |
 | 0.6.2 | 2026-12-20 | `fd59c57` | APK、`.dmg`、`.deb`、`.exe`、`.msi` | 修正 Android 背景鎖定失效（時間戳記判定，背景時間照算） |
 | 0.6.3 | 2026-12-21 | `2f253ce` | APK、`.dmg`、`.deb`、`.exe`、`.msi` | 自動填入浮動視窗可切換密碼庫；清單分已綁定／未綁定兩區並可搜尋 |
+| 0.6.4 | 2026-12-21 | `cdc030f` | APK、`.dmg`、`.deb`、`.exe`、`.msi` | 自動填入全程浮動選單，不跳主 App 畫面；預設上次選擇的密碼庫 |
 
 ## 0.6.0 桌面完整化（2026-12-19 發行）
 
@@ -557,12 +558,12 @@ tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.h
 - 版號更新至 0.6.3（Android 版本碼 6003，Fastlane 兩語系 `6003.txt`）。APK 本機建置 arm64-v8a，7,442,899 bytes，SHA-256 `064c4b9f94e2a6ab89405a020baf87d059fca95d4817ae1e3fee9d5dd9cd4704`，uber-apk-signer zipalign 與 v2／v3 通過，`apksigner verify` 通過，簽署憑證 SHA-256 `1e08a903aef9c3a721510b64ec764d01d3d094eb954161b62544ea8f187b5953` 與前版相同。標籤 `0.6.3` 指向 `2f253ce8bfea7d7f9e5dd1fd7f2e182bc0bef1c3`，GitHub Release 已發布且為 Latest；`release.yml` run 50697606144 三個桌面建置與 publish 全部成功。五個資產已下載核對大小與 SHA-256 與 GitHub digest 一致，各資產雜湊見 Release 說明。F-Droid metadata 已更新為 0.6.3（6003）與標籤 commit。`0.6.2` 標籤未移動。Windows、macOS 瀏覽器實際連接與填入仍未驗證。
 - Android 實機驗證（2026-12-21，SM-A1760，Android 17，adb 無線連接，隔離測試設定檔 `AdbTest063A`、`AdbTest063B` 假資料，既有設定檔未開啟）：APK 雜湊核對後覆蓋安裝成功（安裝前後皆 0.6.3／版本碼 6003），系統自動填入服務原即為 ArgoVault，未變更。Chrome 開啟 gitlab.com 登入頁（GitHub 已登入故改用 GitLab），鎖定狀態下點帳號欄位叫出浮動視窗，解鎖 B 庫後清單顯示目前密碼庫、切換選單、搜尋框與「其他紀錄（未綁定此來源）」區；切換至 A 庫回解鎖頁預選 A，解鎖後僅顯示 A 庫紀錄，搜尋 B 庫關鍵字找不到紀錄（無跨庫洩漏）；切回 B 庫解鎖後搜尋命中未綁定紀錄，選取出現連結詢問，確認連結並填入帳號與密碼，未送出登入；新增第二筆未綁定紀錄後重開浮動視窗，「符合此來源」與「其他紀錄（未綁定此來源）」兩區同時顯示，先前連結的紀錄已在符合區。測試設定檔保留於裝置，結束時停在鎖定畫面；解鎖頁預選設定檔因此改為 `AdbTest063B`。浮動視窗切換密碼庫與搜尋未綁定紀錄至此實機驗證通過。
 
-## 0.6.4 自動填入全程浮動選單（2026-12-21，未發行）
+## 0.6.4 自動填入全程浮動選單（2026-12-21 發行）
 
 - 使用者要求：不要跳到 ArgoVault App 畫面，直接在浮動選單上選，且預設用上次選擇的密碼庫。根因有三：一、前端 `afShow()` 在需要主碼或失敗時（沒有註冊生物辨識、按「改用主碼」、主碼錯誤、錯誤）移除 `body.afq` 並呼叫 `PwAF.opaque()`，還原成完整主 App 畫面，只有就地生物辨識路徑留在原畫面；二、`AutofillAuthActivity` 未設 `excludeFromRecents` 與 `taskAffinity=""`（儲存彈窗有），與主 App 共用工作並進最近使用清單；三、自動填入畫面只讀 `cfg.last` 不寫入（解鎖分支在 `cfgLast` 前返回、切換密碼庫未記錄，且 `cfgSave` 在該畫面只會寫到不同來源的 `localStorage`），所以在浮動選單切換的密碼庫下次不預選。
 - 實作（最小改動，不重寫前端）：`afShow()` 改為顯示浮動解鎖卡片（`body.afq.afGate`，已有清單／詢問卡片時不動），`afq` 全程不移除，早期 `error` 保險同步改為顯示卡片，移除 `PwAF.opaque()`；解鎖卡片加取消鈕（`#afGateNo`，僅自動填入模式顯示，點卡片外空白與返回鍵照舊取消）。`afAutoFill` 只在未顯示解鎖卡片的就地生物辨識路徑允許恰有一筆符合時直接填入，顯示過解鎖卡片後一律顯示清單選取。`AutofillAuthActivity` 補 `excludeFromRecents` 與 `taskAffinity=""`。上次選擇的密碼庫共用 `settings.json` 的 `cfg.last`：新增 `PwAF.remember(name)`（驗證設定檔存在、只改 `last`、暫存檔 fsync 後改名、設定損毀不寫入），前端在切換密碼庫、解鎖卡片改選與解鎖成功時呼叫；預選邏輯抽為 `/*CORE*/` 的 `pickProfile`（上次選擇優先，已刪除或無紀錄時退回目前選取或排序第一個）。0.6.3 的切換密碼庫、已綁定／未綁定分區、搜尋與連結詢問不變，切換時照舊 `afClear()` 清除前一庫解鎖狀態。
 - 測試：`npm test` 24 項通過（Node 24，新增 `pickProfile` 預選與退回 2 項）；介面測試 41 項通過（新增全程浮動卡片、預選上次選擇、切換記住與取消一項，假 `PwAF` 提供 `settings` 的 `last` 與 `remember` 記錄，並斷言不曾呼叫 `opaque`）；Android JUnit 20 項通過（`BrowserTrustTest` 5、`VaultFilesTest` 15）；`node scripts/check-versions.mjs 0.6.4` 通過。
-- 版號更新至 0.6.4（Android 版本碼 6004，Fastlane 兩語系 `6004.txt`）。APK 本機建置 arm64-v8a，7,442,899 bytes，SHA-256 `f203931f6274cddd41ac4eb3746e5d10c3c19e3ac5efdfd12ce59a193cc9042d`，uber-apk-signer zipalign 與 v2／v3 通過，`apksigner verify` 通過，簽署憑證 SHA-256 `1e08a903aef9c3a721510b64ec764d01d3d094eb954161b62544ea8f187b5953` 與前版相同。F-Droid metadata 待發行時更新（指向標籤 commit）。尚未建立標籤或 GitHub Release。
+- 版號更新至 0.6.4（Android 版本碼 6004，Fastlane 兩語系 `6004.txt`）。APK 本機建置 arm64-v8a，7,442,899 bytes，SHA-256 `f203931f6274cddd41ac4eb3746e5d10c3c19e3ac5efdfd12ce59a193cc9042d`，uber-apk-signer zipalign 與 v2／v3 通過，`apksigner verify` 通過，簽署憑證 SHA-256 `1e08a903aef9c3a721510b64ec764d01d3d094eb954161b62544ea8f187b5953` 與前版相同。標籤 `0.6.4` 指向 `cdc030fbd46c2fef52cdb996a973d830a11bc1fa`，GitHub Release 已發布且為 Latest；`release.yml` run 50709821737 三個桌面建置與 publish 全部成功。五個資產已下載核對大小與 SHA-256 與 GitHub digest 一致，各資產雜湊見 Release 說明。F-Droid metadata 已更新為 0.6.4（6004）與標籤 commit。`0.6.3` 標籤未移動。
 - Android 實機驗證（2026-12-21，SM-A1760，Android 17，adb 無線連接，隔離測試設定檔 `AdbTest064A`、`AdbTest064B` 假資料，既有設定檔未開啟；063 測試主碼未記錄，故新建 064 測試檔）：APK 覆蓋安裝成功（0.6.3／6003 升至 0.6.4／6004），系統自動填入服務原即為 ArgoVault，未變更。主 App 建立 B 庫後，Chrome GitLab 登入頁叫出浮動選單，UI dump 顯示解鎖卡片置中（bounds 約 `[45,569][1035,1787]`，非全螢幕）、無主標題列與分頁、預選上次選擇的 B 庫；主碼錯誤仍停在浮動卡片。解鎖 B 庫後浮動清單顯示目前密碼庫與「符合此來源」紀錄；切換至 A 庫回浮動解鎖卡片預選 A，解鎖後僅顯示 A 庫「其他紀錄（未綁定此來源）」，搜尋 B 庫關鍵字找不到紀錄（無跨庫洩漏）、搜尋 A 庫關鍵字命中；選取未綁定紀錄出現浮動連結詢問，確認連結並填入帳號與密碼後回到 Chrome，未送出登入。再次叫出浮動選單預選 A 庫；取消後 `am force-stop` 重啟 App 再叫出，仍預選 A 庫。最近使用清單中 ArgoVault 工作只有手動啟動的 `MainActivity`，無 `AutofillAuthActivity`。測試設定檔保留於裝置，結束時停在鎖定畫面，主 App 解鎖頁預選因此改為 `AdbTest064A`。
 - 未驗證：生物辨識就地路徑本輪未上實機（064 測試設定檔未註冊生物辨識；介面測試以假橋接模擬，行為與 0.6.3 相同）；Windows、macOS 瀏覽器實際連接與填入仍未驗證。
 
