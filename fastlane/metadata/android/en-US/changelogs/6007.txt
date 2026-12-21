@@ -1,0 +1,1 @@
+Fix desktop browser connection failing because the extension icons folder was not created.
