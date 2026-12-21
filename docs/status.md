@@ -4,7 +4,7 @@
 
 ## 現況
 
-- 0.6.3（2026-12-21 發行，標籤提交 `2f253ce`）：自動填入浮動視窗可切換密碼庫（切換時清除前一設定檔解鎖狀態與紀錄，回解鎖頁以新設定檔主碼或生物辨識解鎖）；清單分「符合此來源／其他紀錄（未綁定此來源）」兩區並加搜尋框即時過濾，移除「顯示所有紀錄」展開，選取未綁定紀錄維持連結詢問。`npm test` 22 項、介面測試 40 項通過（Node 24）；APK arm64-v8a 版本碼 6003，7,442,899 bytes，SHA-256 `064c4b9f…d4704`，簽章與前版相同。GitHub Release 已發布且為 Latest，`release.yml` run 50697606144 成功，五個資產已下載核對大小與 SHA-256 與 GitHub digest 一致；F-Droid metadata 已更新為 0.6.3（6003）與標籤 commit。建置時 adb 無裝置，浮動視窗切換與搜尋實機未驗證；Windows、macOS 瀏覽器實際連接與填入未驗證。詳見 `HANDOFF.md` 0.6.3 節。
+- 0.6.3（2026-12-21 發行，標籤提交 `2f253ce`）：自動填入浮動視窗可切換密碼庫（切換時清除前一設定檔解鎖狀態與紀錄，回解鎖頁以新設定檔主碼或生物辨識解鎖）；清單分「符合此來源／其他紀錄（未綁定此來源）」兩區並加搜尋框即時過濾，移除「顯示所有紀錄」展開，選取未綁定紀錄維持連結詢問。`npm test` 22 項、介面測試 40 項通過（Node 24）；APK arm64-v8a 版本碼 6003，7,442,899 bytes，SHA-256 `064c4b9f…d4704`，簽章與前版相同。GitHub Release 已發布且為 Latest，`release.yml` run 50697606144 成功，五個資產已下載核對大小與 SHA-256 與 GitHub digest 一致；F-Droid metadata 已更新為 0.6.3（6003）與標籤 commit。浮動視窗切換與搜尋已於 2026-12-21 在 SM-A1760（Android 17）以 adb 實機驗證通過（隔離測試設定檔 `AdbTest063A`、`AdbTest063B`，Chrome GitLab 登入頁，連結並填入未送出，兩區同時顯示）；Windows、macOS 瀏覽器實際連接與填入未驗證。詳見 `HANDOFF.md` 0.6.3 節。
 - 最新發行版 0.6.3（Android 版本碼 6003，標籤提交 `2f253ce`），Release 附 APK、Windows x64 EXE 與 MSI、Apple Silicon `.dmg`、Linux amd64 `.deb`，且為 Latest。分支 `main`，遠端 `git@github.com:HaveLightII/ArgoVault.git`。
 - 0.6.2 修正 Android 背景鎖定缺陷（時間戳記判定），SM-T500 複測通過；標籤 `0.6.2` 指向 `fd59c577ac3765284ac9bd7b4593c9fbec8c5a22`，GitHub Release 已發布且為 Latest，`release.yml` run 50557954754 成功，五個資產已下載核對大小與 SHA-256 與 GitHub digest 一致。F-Droid metadata 已更新為 0.6.2（6002）與標籤 commit。詳見 `HANDOFF.md` 0.6.2 節。  
 - 0.5.0 包含批次 2（B2 CSP、B3 複製標記為敏感、B5 導覽攔截）、批次 3（B1 自動填入的瀏覽器信任）、審查修正與設定頁的信任清單。設計與驗證狀態在 `HANDOFF.md` 6.5、6.12、8.1、8.3。  
