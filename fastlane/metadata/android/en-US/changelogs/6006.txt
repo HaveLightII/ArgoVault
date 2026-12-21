@@ -1,0 +1,1 @@
+Rounded app icon. The browser extension now uses the same icon as the app.
