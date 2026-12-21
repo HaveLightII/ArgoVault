@@ -1,0 +1,1 @@
+Appearance setting added (follow system / light / dark). Desktop browser connection help now covers Edge showing the extension as disabled after reloading.
