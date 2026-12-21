@@ -736,8 +736,9 @@ await step("切換為英文介面：流程無漏翻或錯誤", async () => {
   await unlock();
 });
 
-// 自動填入（B1）：另開 context，以假的 PwAF 載入同一頁（CSP 相同）。沒有 PwBio，生物辨識不可用，頁面一律改為完整畫面並以主碼解鎖；
-// 「就地模式下恰有一筆符合」的分支，以解鎖前把 body 加回 afq 模擬指紋解鎖後的狀態。
+// 自動填入（B1）：另開 context，以假的 PwAF 載入同一頁（CSP 相同）。沒有 PwBio，生物辨識不可用，
+// 解鎖頁以浮動卡片（body.afq.afGate）呈現並以主碼解鎖，不跳到主 App 畫面；
+// 「就地模式下恰有一筆符合直接填入」的分支，以解鎖前把 afAutoFill 設回 true 模擬指紋解鎖後的狀態。
 const afUrl = "https://example.com/login", afPw = "Af-Pw-1!";
 await step("自動填入：準備含網址的紀錄", async () => {
   await addRecord({ accountType: "AF", accountName: "af-user", url: afUrl, password: afPw }, /Saved|encrypted/i);
@@ -750,14 +751,15 @@ const afVault = await page.evaluate(() => {
 });
 const afCtx = await browser.newContext({ locale: "zh-TW", userAgent, viewport: { width: 420, height: 800 } });
 await afCtx.route(appHost, serveRoute);
-const fakeAf = ({ vault, req, trusted }) => {
+const fakeAf = ({ vault, req, trusted, last }) => {
   document.addEventListener("securitypolicyviolation", e => console.error(`CSP 違規：${e.violatedDirective} ${e.blockedURI}`));
-  const st = window.__af = { trusted, trustCalls: 0, filled: null, cancelled: 0, opaque: 0, writes: [], notices: [], vault }; let writeGrant=null;
+  const st = window.__af = { trusted, trustCalls: 0, filled: null, cancelled: 0, opaque: 0, writes: [], notices: [], remembered: [], vault }; let writeGrant=null;
   window.PwAF = {
     request: () => JSON.stringify(req),
     profiles: () => JSON.stringify(["uitest", "afother"]),
     read: (name, ext) => ((name === "uitest" || name === "afother") && ext === ".bin" ? vault : ""),
-    settings: () => "{}",
+    settings: () => JSON.stringify(last ? { last } : {}),
+    remember: name => { st.remembered.push(name); return true; },
     trusted: () => st.trusted,
     trust: () => { st.trustCalls++; st.trusted = true; return true; },
     beginWrite: (name, expected) => { writeGrant=[name,expected]; return true; },
@@ -773,12 +775,12 @@ const fakeAf = ({ vault, req, trusted }) => {
   };
 };
 const chrome = { pkg: "com.android.chrome", cert: "ab12", label: "Chrome" };
-const afOpen = async (req, trusted = false) => {
+const afOpen = async (req, trusted = false, last = "") => {
   const p = await afCtx.newPage();
   p.setDefaultTimeout(SLOW);
   p.on("pageerror", e => errors.push("af pageerror: " + e.message));
   p.on("console", m => { if (m.type() === "error") errors.push("af console.error: " + m.text()); });
-  await p.addInitScript(fakeAf, { vault: afVault, req, trusted });
+  await p.addInitScript(fakeAf, { vault: afVault, req, trusted, last });
   const booted = p.waitForEvent("console", { predicate: m => m.text().startsWith("[PW] storeInit"), timeout: SLOW });
   await p.goto(indexUrl);
   await booted;
@@ -788,7 +790,7 @@ const afState = p => p.evaluate(() => ({ ...window.__af }));
 const afUnlockInline = async p => {
   await p.locator("#gate:not([hidden])").waitFor();
   await p.fill("#uPw", PW);
-  await p.evaluate(() => { document.body.classList.add("afq"); document.querySelector("#bUnlock").click(); });
+  await p.evaluate(() => { afAutoFill = true; document.querySelector("#bUnlock").click(); });
 };
 
 await step("自動填入：未信任的瀏覽器先詢問；「這次不信任」後只顯示清單並標示回報者", async () => {
@@ -847,7 +849,7 @@ await step("自動填入：詢問畫面按下後立刻再點空白處，不會�
   const p = await afOpen({ domain: "example.com", scheme: "https", ...chrome });
   await p.locator("#afAsk:not([hidden])").waitFor();
   await p.click("#afOnce");
-  const tap = () => p.evaluate(() => { document.body.classList.add("afq"); bioBusy = true; document.querySelector("main").click(); });
+  const tap = () => p.evaluate(() => { bioBusy = true; document.querySelector("main").click(); });
   await tap();
   assert((await afState(p)).cancelled === 0, "連點的第二下不應取消");
   await p.waitForTimeout(900);
@@ -985,6 +987,43 @@ await step("自動填入：分區、搜尋未綁定紀錄與浮動視窗切換�
   await p.locator("#afUl .afit", { hasText: "af-user" }).click();
   await p.locator("#afLink:not([hidden])").waitFor();
   await p.close();
+});
+
+await step("自動填入：全程浮動卡片不跳主畫面，預設上次選擇的密碼庫並記住切換", async () => {
+  const p = await afOpen({ domain: "new.example", scheme: "https", ...chrome }, true, "uitest");
+  await p.locator("#gate:not([hidden])").waitFor();
+  const cls = await p.evaluate(() => document.body.className);
+  assert(cls.includes("afq") && cls.includes("afGate"), "解鎖應為浮動卡片 " + cls);
+  assert(await p.locator("header.top").isHidden(), "不應顯示主 App 標題列");
+  assert((await p.locator("#uSel").inputValue()) === "uitest", "應預選上次選擇的密碼庫");
+  assert(await p.isVisible("#afGateNo"), "浮動解鎖卡片應有取消鈕");
+  await p.fill("#uPw", "wrong-master");
+  await p.click("#bUnlock");
+  await p.waitForTimeout(600);
+  assert(await p.locator("#gate").isVisible() && await p.locator("header.top").isHidden(), "主碼錯誤仍應停在浮動卡片");
+  await p.fill("#uPw", PW);
+  await p.click("#bUnlock");
+  await p.locator("#afp:not([hidden])").waitFor();
+  assert((await afState(p)).filled === null, "主碼解鎖後應顯示清單讓使用者選取，不直接填入");
+  assert((await p.locator("#afProf").innerText()).includes("uitest"), "目前密碼庫應為預選的 uitest");
+  await p.selectOption("#afProfSel", "afother");
+  await p.locator("#gate:not([hidden])").waitFor();
+  assert((await p.locator("#uSel").inputValue()) === "afother", "切換後解鎖卡片應選取新密碼庫");
+  assert(JSON.stringify((await afState(p)).remembered) === JSON.stringify(["afother"]), "切換應記住上次選擇 " + JSON.stringify((await afState(p)).remembered));
+  await p.fill("#uPw", PW);
+  await p.click("#bUnlock");
+  await p.locator("#afp:not([hidden])").waitFor();
+  assert((await p.locator("#afProf").innerText()).includes("afother"), "切換後目前密碼庫標示");
+  await p.click("#afNo");
+  const st = await afState(p);
+  assert(st.cancelled === 1 && st.opaque === 0, "取消回原畫面且不曾還原完整畫面 " + JSON.stringify(st));
+  await p.close();
+  const q = await afOpen({ domain: "new.example", scheme: "https", ...chrome }, true, "afother");
+  await q.locator("#gate:not([hidden])").waitFor();
+  assert((await q.locator("#uSel").inputValue()) === "afother", "下次叫出應預選切換後的密碼庫");
+  await q.click("#afGateNo");
+  assert((await afState(q)).cancelled === 1, "解鎖卡片取消鈕應結束流程");
+  await q.close();
 });
 
 await step("損毀檔救援：顯示、匯出、救援為新名與刪除保留檔", async () => {

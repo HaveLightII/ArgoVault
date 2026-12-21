@@ -134,7 +134,9 @@ body.afq .top,body.afq #gate{display:none!important}
 body.afq #busy{background:none}
 body.afq.afGate #gate{display:block!important;align-self:center;margin:0;padding:20px;border-radius:16px;background:var(--bg);box-shadow:0 18px 50px -12px #000a;max-height:calc(100dvh - 80px);overflow:auto}
 body.afq #afp,body.afq #afAsk{align-self:center;margin:0;padding:20px;border-radius:16px;background:var(--bg);box-shadow:0 18px 50px -12px #000a;max-height:calc(100dvh - 80px);overflow:auto}
-body.afq #afp h1,body.afq #afAsk h1{font-size:22px}
+body.afq #afp h1,body.afq #afAsk h1,body.afq #gate h1{font-size:22px}
+body.afq #gate p.lead{margin-bottom:12px}
+#afGateNo{display:none}body.af #afGateNo{display:inline-block}
 #afSrc,#afWarn{white-space:pre-line}#afAsk .btn.full+.btn.full{margin-top:10px}
 .dynrow{display:flex;gap:8px;margin:6px 0}.dynrow input,.dynrow textarea{flex:1;min-height:0}.dynrow .btn{flex:none}
 #damagedBox{margin-top:18px}#damagedBox .dmgrow{border-top:1px solid var(--bd);padding:10px 0}
@@ -148,7 +150,7 @@ body.afq #afLink{align-self:center;margin:0;padding:20px;border-radius:16px;back
 </style>
 </head>
 <body>
-<script>if(window.PwSave)document.body.className="saving";else if(window.PwAF){document.body.className="af afq";addEventListener("error",()=>{document.body.classList.remove("afq");try{PwAF.opaque()}catch(e){}})}</script>
+<script>if(window.PwSave)document.body.className="saving";else if(window.PwAF){document.body.className="af afq";addEventListener("error",()=>{if(!document.querySelector("#afp:not([hidden]),#afAsk:not([hidden]),#afLink:not([hidden])"))document.body.classList.add("afGate")})}</script>
 <header class="top">
  <div class="brand"><b>ArgoVault</b><span class="chip" id="prof" data-nt hidden></span></div>
  <div class="acts"><button class="btn" id="bGen">生成密碼</button><button class="btn" id="bSet">設定</button><button class="btn pri" id="bLock" hidden>鎖定</button></div>
@@ -164,7 +166,7 @@ body.afq #afLink{align-self:center;margin:0;padding:20px;border-radius:16px;back
    <label for="uPw">主碼</label><input id="uPw" type="password" autocomplete="off" enterkeyhint="go">
    <button class="btn pri full" id="bUnlock">解鎖</button>
    <button class="btn gh full" id="bBio" type="button" hidden>生物辨識解鎖</button>
-   <div class="alt"><button class="btn gh mini" id="bImpG">從備份匯入</button><button class="btn gh mini" id="bSyncG" hidden>從其他裝置同步</button><button class="btn dg mini" id="bDelG">刪除此設定檔</button></div>
+   <div class="alt"><button class="btn gh mini" id="afGateNo" type="button">取消</button><button class="btn gh mini" id="bImpG">從備份匯入</button><button class="btn gh mini" id="bSyncG" hidden>從其他裝置同步</button><button class="btn dg mini" id="bDelG">刪除此設定檔</button></div>
   </div>
   <div id="pC" hidden>
    <label for="cName">設定檔名稱</label><input id="cName" enterkeyhint="next" placeholder="字母、數字、底線、連字號、中文" autocomplete="off">
@@ -570,6 +572,8 @@ const afGroups=(recs,isMatch,query="")=>{
  matched.sort(byName);others.sort(byName);
  return{matched,others};
 };
+/* 預選上次選擇的密碼庫；該庫已刪除或尚無紀錄時，退回目前選取，再退回排序第一個 */
+const pickProfile=(list,last,cur="")=>{const p=Array.isArray(list)?list:[];return p.includes(last)?last:p.includes(cur)?cur:p[0]||""};
 /*COREEND*/
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const SYM="!@#$%^&*()-_=+[]{}",PRE="pwv:",NAME_RE=/^[\w\-\u4e00-\u9fff]+$/,SETKEY="pwv-settings";
@@ -619,8 +623,14 @@ async function cfgSave(){
   else localStorage.setItem(SETKEY,json);
  }catch(e){toast(t("設定儲存失敗：{m}",{m:e.message||e}),1)}
 }
-/* 記住上次解鎖的設定檔：解鎖頁預先選取它，預設的生物辨識驗證與就地自動填入也以它為對象 */
-const cfgLast=n=>{if(cfg.last!==n){cfg.last=n;cfgSave()}};
+/* 記住上次選擇的設定檔：解鎖頁預先選取它，預設的生物辨識驗證與自動填入浮動選單也以它為對象。
+   主程式寫 settings.json；自動填入畫面經 PwAF.remember 由原生端只改其中的 last，兩邊共用同一份紀錄 */
+const cfgLast=n=>{
+ if(!n||cfg.last===n)return;
+ cfg.last=n;
+ if(afApi){try{if(typeof afApi.remember==="function")afApi.remember(n)}catch{}}
+ else cfgSave();
+};
 
 /* ---------- 多語系 ---------- */
 const autoLang=()=>/^zh/i.test(navigator.language||"")?"zh":"en";
@@ -1261,7 +1271,7 @@ $("#bBackupLater").onclick=async()=>{
 
 /* ---------- 畫面 ---------- */
 function refreshGate(){
- const p=profiles(),cur=[cfg.last,$("#uSel").value].find(n=>p.includes(n));
+ const p=profiles(),cur=pickProfile(p,cfg.last,$("#uSel").value);
  $("#uSel").innerHTML=p.map(n=>`<option>${esc(n)}</option>`).join("");
  if(cur)$("#uSel").value=cur;
  tab(p.length?"U":"C");renderDamaged();
@@ -1646,13 +1656,17 @@ const afMatch=r=>{
  }
  return urls.some(u=>{const h=afHost(u);return !!h&&(q===h||q.endsWith("."+h))});
 };
-let afRecs=[],afQuery="",afShown=[],afTimer=null,afCtx=null,afPending=null,afLinkBusy=false;
-/* 就地模式（body.afq，由 <body> 開頭的 script 在 window.PwAF 存在時設定）：視窗與頁面透明，只在原畫面上顯示生物辨識、進度與選單；需要主碼或發生錯誤時以 afShow() 還原完整畫面 */
+let afRecs=[],afQuery="",afShown=[],afTimer=null,afCtx=null,afPending=null,afLinkBusy=false,afAutoFill=true;
+/* 浮動模式（body.afq，由 <body> 開頭的 script 在 window.PwAF 存在時設定）：視窗與頁面透明，全程只在原畫面上以浮動卡片
+   顯示生物辨識、解鎖、清單與連結詢問，不跳到主 App 畫面。afAutoFill 只在尚未顯示任何解鎖卡片的就地生物辨識路徑為真，
+   此時恰有一筆符合才直接填入；一旦顯示解鎖卡片（主碼、切換密碼庫、錯誤），解鎖後一律顯示清單讓使用者選取 */
 const afInline=()=>document.body.classList.contains("afq");
 function afShow(){
- if(!afInline())return;
- document.body.classList.remove("afq");
- try{afApi.opaque()}catch{}
+ if(!afApi)return;
+ if(!$("#afp").hidden||!$("#afAsk").hidden||!$("#afLink").hidden)return;
+ afAutoFill=false;
+ document.body.classList.add("afq","afGate");
+ $("#gate").hidden=false;
  $("#uPw").focus();
 }
 /* 清單副標：帳戶類型在前，其後為連結帳戶、姓名或網址主機（擇一），空值略過 */
@@ -1711,7 +1725,7 @@ function afList(o,name,raw){
  $("#afProf").textContent=t("目前密碼庫：{n}",{n:name});
  $("#afProfSel").innerHTML=profiles().map(n=>`<option${n===name?" selected":""}>${esc(n)}</option>`).join("");
  if(document.hidden){afClear();afApi.cancel();return}
- const hit=afInline()&&afTrust&&!afPlain&&!afForged()?afRecs.filter(afMatch):[];
+ const hit=afAutoFill&&afTrust&&!afPlain&&!afForged()?afRecs.filter(afMatch):[];
  if(hit.length===1&&afFill(hit[0]))return;
  $("#gate").hidden=true;document.body.classList.remove("afGate");$("#afp").hidden=false;afDraw();afArmTimer();
 }
@@ -1780,12 +1794,14 @@ $("#afProfSel").addEventListener("change",e=>{
  const name=e.target.value;
  if(!name||name===afCtx?.profile)return;
  afClear();afQuery="";$("#afQ").value="";
+ cfgLast(name);
  $("#afp").hidden=true;$("#afLink").hidden=true;$("#gate").hidden=false;
  refreshGate();$("#uSel").value=name;refreshBio();
- if(afInline())document.body.classList.add("afGate");
+ afAutoFill=false;document.body.classList.add("afq","afGate");
  $("#uPw").focus();
 });
 $("#afNo").onclick=()=>{afClear();afApi.cancel()};
+$("#afGateNo").onclick=()=>{if(afApi){afClear();afApi.cancel()}};
 $("#afLinkOnly").onclick=()=>{const r=afPending;$("#afLink").hidden=true;if(r)afFill(r)};
 $("#afLinkYes").onclick=()=>{const r=afPending;$("#afLink").hidden=true;if(r)afLinkFill(r)};
 $("#afLinkNo").onclick=afLinkCancel;
@@ -1801,7 +1817,7 @@ async function doUnlock(name,pw,fromBio){
   if(!o)afShow();
   if(!o&&fromBio){bioRemove(name);refreshBio();toast("生物辨識解鎖已停用（主碼可能已變更），請以主碼解鎖後重新啟用",1)}
   if(o){
-   if(afApi){afList(o,name,raw);return}
+   if(afApi){cfgLast(name);afList(o,name,raw);return}
    let note=null,ses={fmt:o.fmt,salt:o.salt,keys:o.keys};
    if(!afApi&&cfg.auto&&o.fmt!==cfg.fmt){
     const to=cfg.fmt;
@@ -1833,7 +1849,7 @@ async function bioUnlock(){
  const r=await bioCall("unlock",name,t("生物辨識解鎖"),t("改用主碼"));
  bioBusy=false;bioAt=Date.now();
  if(r.code==="ok")return doUnlock(name,unb64(r.data),true);
- /* 就地自動填入：使用者自行關閉驗證視窗（返回鍵或點選外側，BiometricPrompt.ERROR_USER_CANCELED＝10）或已切到背景即結束；按「改用主碼」或其他失敗才顯示完整畫面 */
+ /* 就地自動填入：使用者自行關閉驗證視窗（返回鍵或點選外側，BiometricPrompt.ERROR_USER_CANCELED＝10）或已切到背景即結束；按「改用主碼」或其他失敗才在浮動卡片顯示解鎖頁 */
  if(r.code==="cancel"&&afInline()&&(r.data==="10"||document.hidden)){afApi.cancel();return}
  afShow();
  if(r.code==="cancel")return;
@@ -1850,7 +1866,7 @@ function bioAuto(){
 }
 $("#bBio").onclick=bioUnlock;
 ["#fImp","#fCsv"].forEach(q=>$(q).addEventListener("click",()=>{bioHold=true}));
-$("#uSel").addEventListener("change",refreshBio);
+$("#uSel").addEventListener("change",e=>{refreshBio();if(afApi)cfgLast(e.target.value)});
 $("#bBioOn").onclick=async()=>{
  $(".more").open=false;if(!S||!bioApi)return;
  const name=S.profile;

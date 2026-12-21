@@ -3,7 +3,6 @@ package com.havelight.pypasswords
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
-import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -40,8 +39,8 @@ abstract class AutofillWindow : AppCompatActivity() {
   }
 
   protected fun loadWindow(configure: (WebView) -> Unit) {
-    // 視窗（Theme.pypasswords.Autofill）與 WebView 皆透明：就地模式只在原畫面上顯示生物辨識、進度與選單，
-    // 需要完整畫面時由頁面呼叫 PwAF.opaque()。
+    // 視窗（Theme.pypasswords.Autofill）與 WebView 皆透明：全程只在原畫面上以浮動卡片顯示
+    // 生物辨識、解鎖、清單與連結詢問，不跳到主 App 畫面。
     web = WebView(this)
     web.setBackgroundColor(Color.TRANSPARENT)
     val s = web.settings
@@ -126,12 +125,6 @@ class AutofillAuthActivity : AutofillWindow() {
   fun cancelFlow() {
     setResult(RESULT_CANCELED)
     finish()
-  }
-
-  // 完整畫面：系統列內縮的區域不在 WebView 內，補上與頁面相同的底色（index.html 的 --bg）。
-  fun opaque() {
-    val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-    root.setBackgroundColor(Color.parseColor(if (night) "#0E141A" else "#E8ECEF"))
   }
 
   fun deliver(user: String, pass: String) {
@@ -243,8 +236,30 @@ class PwAF(private val act: AutofillAuthActivity, private val reqJson: String, p
     act.runOnUiThread { act.cancelFlow() }
   }
 
+  // 記住上次選擇的密碼庫：只改 settings.json 的 last（主程式解鎖時也寫同一欄位），
+  // 下次叫出浮動選單直接預選該庫。設定檔不存在或設定檔內容損毀時不寫入，避免覆蓋既有設定。
   @JavascriptInterface
-  fun opaque() {
-    act.runOnUiThread { act.opaque() }
+  fun remember(name: String): Boolean {
+    if (!VaultFiles.safeName(name)) return false
+    return runCatching {
+      synchronized(rememberLock) {
+        if (!File(File(act.dataDir, "vault"), "$name.bin").isFile) return false
+        val file = File(act.dataDir, "settings.json")
+        val json = if (file.isFile && file.length() > 0) JSONObject(file.readText()) else JSONObject()
+        if (json.optString("last") == name) return true
+        json.put("last", name)
+        val tmp = File.createTempFile("settings-", ".tmp", act.dataDir)
+        try {
+          tmp.writeText(json.toString())
+          java.io.RandomAccessFile(tmp, "rw").use { it.fd.sync() }
+          check(tmp.renameTo(file))
+        } finally { tmp.delete() }
+        true
+      }
+    }.getOrDefault(false)
+  }
+
+  companion object {
+    private val rememberLock = Any()
   }
 }

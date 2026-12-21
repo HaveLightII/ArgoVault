@@ -9,7 +9,7 @@ const i = html.indexOf('/*CORE*/'), j = html.indexOf('/*COREEND*/', i);
 assert.ok(i >= 0 && j > i, 'CORE section not found');
 const core = html.slice(i + '/*CORE*/'.length, j);
 const api = new Function('crypto', core +
-  '\nreturn {recordSearchText,afGroups};')(nodeCrypto.webcrypto);
+  '\nreturn {recordSearchText,afGroups,pickProfile};')(nodeCrypto.webcrypto);
 
 const recs = [
   { accountName: 'GitHub', username: 'alice@example.com', url: 'https://github.com' },
@@ -37,4 +37,16 @@ test('afGroups search matches name, username, URL and app, all tokens required',
 test('recordSearchText is case-insensitive and skips empty fields', () => {
   assert.ok(api.recordSearchText(recs[0]).includes('github'));
   assert.equal(api.recordSearchText({}), '');
+});
+
+test('pickProfile preselects the last chosen vault', () => {
+  assert.equal(api.pickProfile(['afother', 'uitest'], 'uitest'), 'uitest');
+  assert.equal(api.pickProfile(['afother', 'uitest'], 'afother', 'uitest'), 'afother');
+});
+
+test('pickProfile falls back when the last vault is gone or unrecorded', () => {
+  assert.equal(api.pickProfile(['afother', 'uitest'], 'deleted', 'uitest'), 'uitest');
+  assert.equal(api.pickProfile(['afother', 'uitest'], ''), 'afother');
+  assert.equal(api.pickProfile([], 'uitest'), '');
+  assert.equal(api.pickProfile(null, 'uitest'), '');
 });
