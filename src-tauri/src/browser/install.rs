@@ -17,6 +17,10 @@ const EXTENSION: &[(&str, &[u8])] = &[
     ("confirm.js", include_bytes!("../../../browser-extension/confirm.js")),
     ("ui.js", include_bytes!("../../../browser-extension/ui.js")),
     ("ui.css", include_bytes!("../../../browser-extension/ui.css")),
+    ("icons/icon16.png", include_bytes!("../../../browser-extension/icons/icon16.png")),
+    ("icons/icon32.png", include_bytes!("../../../browser-extension/icons/icon32.png")),
+    ("icons/icon48.png", include_bytes!("../../../browser-extension/icons/icon48.png")),
+    ("icons/icon128.png", include_bytes!("../../../browser-extension/icons/icon128.png")),
 ];
 
 fn removeFile(path: &Path) -> io::Result<()> {
