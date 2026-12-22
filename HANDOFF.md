@@ -587,7 +587,7 @@ tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.h
 - 使用者在 macOS 實測 0.6.6「連接瀏覽器」失敗，提示「無法連接瀏覽器，請確認 App 安裝位置與使用者目錄權限」。根因：0.6.6 擴充功能檔案清單新增 `icons/icon*.png` 子目錄路徑，但 `install()` 只建立擴充功能根目錄，`writePrivate` 在不存在的 `icons/` 目錄建立暫存檔失敗，連接中止；所有桌面平台皆受影響，與權限無關。修正：寫入每個檔案前建立父目錄，安裝邏輯抽為 `installIn` 並新增迴歸測試 `installWritesExtensionIcons`。
 - 測試：Rust 迴歸測試通過；`npm test` 24 項通過（Node 24）；CI run 50823753078 成功；`node scripts/check-versions.mjs 0.6.7` 通過。
 - 版號更新至 0.6.7（Android 版本碼 6007，Fastlane 兩語系 `6007.txt`）。APK 本機建置 arm64-v8a，7,991,763 bytes，SHA-256 `9e474f9565da3e1ed20f3cee3d38953e0c45f870b31e0826981666098986a37f`，簽署憑證與前版相同。標籤 `0.6.7` 指向 `3b5ddd68cef4c0275a148e446a5bbb3cfe3817d1`，GitHub Release 已發布且為 Latest；`release.yml` run 50824952599 成功。五個資產已下載核對大小與 SHA-256。F-Droid metadata 已更新為 0.6.7（6007）與標籤 commit。`0.6.6` 標籤未移動。
-- 未驗證：0.6.7 在 macOS 重新連接瀏覽器與擴充功能圖示顯示，待使用者實測。
+- macOS 實機驗證（2026-12-22，使用者回報）：安裝 0.6.7 後重新連接瀏覽器可正常使用。
 
 ## 參考資料
 
