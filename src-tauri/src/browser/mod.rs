@@ -3,7 +3,8 @@
 pub(crate) mod install;
 
 use crate::instance::{
-    Instance, directory, exchangeBytes, focus, frameRead, frameWrite, instanceLock, readSession,
+    Instance, directory, exchangeBytes, focus, frameRead, frameWrite, hide, instanceLock,
+    readSession, windowState,
 };
 use aes_gcm::aead::{OsRng, rand_core::RngCore};
 use serde::{Deserialize, Serialize};
@@ -78,9 +79,23 @@ impl Credential {
 struct Ticket {
     id: String, kind: &'static str, url: String, step: Option<String>,
     login: Option<Login>, reply: Option<mpsc::Sender<Option<Credential>>>, until: Instant,
+    returnToBrowser: bool,
 }
-#[derive(Default)]
-struct Inbox(Mutex<Option<Ticket>>);
+struct Inbox {
+    ticket: Mutex<Option<Ticket>>,
+    started: Instant,
+}
+impl Default for Inbox {
+    fn default() -> Self { Self { ticket: Mutex::new(None), started: Instant::now() } }
+}
+
+// 填入／儲存完成（或取消、逾時）後是否隱藏視窗回到瀏覽器：請求進來前
+// 使用者正在用 App（可見、聚焦、未最小化）就不打斷；瀏覽器在前景、
+// App 隱藏或最小化時隱藏。summoned 為 App 剛啟動不久（多半是被擴充
+// 功能冷啟動叫起，視窗雖聚焦但使用者並未在使用），同樣隱藏。
+fn shouldReturn(visible: bool, focused: bool, minimized: bool, summoned: bool) -> bool {
+    summoned || !(visible && focused && !minimized)
+}
 
 #[derive(Serialize)]
 pub struct Request {
@@ -93,7 +108,7 @@ pub struct Request {
 #[tauri::command]
 pub fn browser_claim(app: AppHandle) -> Option<Request> {
     let state = app.try_state::<Inbox>()?;
-    let mut slot = state.0.lock().ok()?;
+    let mut slot = state.ticket.lock().ok()?;
     let ticket = slot.as_mut()?;
     if ticket.until <= Instant::now() {
         if let Some(reply) = ticket.reply.take() { let _ = reply.send(None); }
@@ -110,13 +125,21 @@ pub fn browser_claim(app: AppHandle) -> Option<Request> {
 
 fn finish(app: &AppHandle, id: &str, credential: Option<Credential>) -> bool {
     let Some(state) = app.try_state::<Inbox>() else { return false; };
-    let mut slot = state.0.lock().unwrap();
-    if slot.as_ref().is_some_and(|t| t.id == id) {
-        if let Some(ticket) = slot.take() {
+    let ticket = {
+        let mut slot = state.ticket.lock().unwrap();
+        if slot.as_ref().is_some_and(|t| t.id == id) { slot.take() } else { None }
+    };
+    match ticket {
+        Some(ticket) => {
             if let Some(reply) = ticket.reply { let _ = reply.send(credential); }
+            // 只隱藏視窗、不結束程序：原生通訊主機與單一實例鎖都在本程序，
+            // 結束會讓下一次擴充功能請求重新冷啟動。主保管庫的解鎖狀態
+            // 依既有「切到背景後鎖定」設定處理，隱藏不降低安全。
+            if ticket.returnToBrowser { hide(app); }
+            true
         }
-        true
-    } else { false }
+        None => false,
+    }
 }
 
 #[tauri::command]
@@ -124,7 +147,7 @@ pub fn browser_finish(app: AppHandle, id: String) { finish(&app, &id, None); }
 
 pub(crate) fn cancelCurrent(app: &AppHandle) {
     let Some(state) = app.try_state::<Inbox>() else { return; };
-    let mut slot = state.0.lock().unwrap();
+    let mut slot = state.ticket.lock().unwrap();
     if let Some(ticket) = slot.take() {
         if let Some(reply) = ticket.reply { let _ = reply.send(None); }
     }
@@ -134,7 +157,7 @@ pub(crate) fn cancelCurrent(app: &AppHandle) {
 pub fn browser_fill_complete(app: AppHandle, id: String, user: String, password: String) -> Result<(), String> {
     let url = {
         let state = app.try_state::<Inbox>().ok_or("unavailable")?;
-        let slot = state.0.lock().unwrap();
+        let slot = state.ticket.lock().unwrap();
         slot.as_ref()
             .filter(|t| t.id == id && t.kind == "fill" && t.until > Instant::now())
             .map(|t| t.url.clone()).ok_or("expired")?
@@ -153,14 +176,19 @@ fn present(app: &AppHandle, parsed: Parsed) -> Vec<u8> {
             ("fill", url, step, None, Some(sender), Some(receiver))
         }
     };
+    // focus 之前先記下視窗狀態，完成後據此決定是否回到瀏覽器。視窗查詢
+    // 可能要等主執行緒，不可握著 inbox 鎖做（主執行緒的 claim 也要這把鎖）。
+    let inbox = app.state::<Inbox>();
+    let (visible, focused, minimized) = windowState(app);
+    let summoned = inbox.started.elapsed() < Duration::from_secs(20);
+    let returnToBrowser = shouldReturn(visible, focused, minimized, summoned);
     {
-        let inbox = app.state::<Inbox>();
-        let mut slot = inbox.0.lock().unwrap();
+        let mut slot = inbox.ticket.lock().unwrap();
         if slot.as_ref().is_some_and(|t| t.until > Instant::now()) { return vec![0]; }
         if let Some(old) = slot.take() {
             if let Some(reply) = old.reply { let _ = reply.send(None); }
         }
-        *slot = Some(Ticket { id: id.clone(), kind, url, step, login, reply, until: Instant::now() + TTL });
+        *slot = Some(Ticket { id: id.clone(), kind, url, step, login, reply, until: Instant::now() + TTL, returnToBrowser });
     }
     focus(app);
     let _ = app.emit_to("main", "browser-pending", ());
@@ -297,6 +325,17 @@ mod tests {
             br#"{"kind":"fill","url":"https://example.com","step":"admin"}"#.as_slice(),
             br#"{"kind":"save","url":"https://example.com","user":"u","password":""}"#.as_slice(),
         ] { assert!(parseRequest(bytes).is_none()); }
+    }
+    #[test]
+    fn returnsToBrowserUnlessAppInUse() {
+        // 使用者正在用 App：不隱藏。
+        assert!(!shouldReturn(true, true, false, false));
+        // 瀏覽器在前景（App 未聚焦）、隱藏或最小化：完成後隱藏。
+        assert!(shouldReturn(true, false, false, false));
+        assert!(shouldReturn(false, false, false, false));
+        assert!(shouldReturn(true, true, true, false));
+        // 被擴充功能冷啟動叫起：視窗雖聚焦仍隱藏。
+        assert!(shouldReturn(true, true, false, true));
     }
     #[test]
     fn credentialMustMatchOrigin() {

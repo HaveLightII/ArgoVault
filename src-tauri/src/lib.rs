@@ -357,6 +357,16 @@ pub fn run() {
         vault::vault_damaged_delete
     ]);
     builder
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            // 填入完成後視窗可能被隱藏（回到瀏覽器）；macOS 點 Dock 圖示
+            // 且沒有可見視窗時叫回主視窗，否則使用者會找不到 App。
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { has_visible_windows: false, .. } = event {
+                instance::focus(app);
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app, event);
+        });
 }

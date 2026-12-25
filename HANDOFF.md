@@ -622,6 +622,14 @@ tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.h
 - 擴充功能升至 1.1.6。測試：`npm test` 30 項通過（Node 24，含 capture 擷取判定、入口與停用網站不擷取、更新確認）；介面測試 42 項通過（含手動儲存對話框新增、更新取消不覆蓋、確認更新）；Rust `cargo test browser::` 5 項通過。
 - 尚未實機驗證：Mac 更新建置、重新連接瀏覽器並重新載入擴充功能至 1.1.6 後，右鍵手動儲存、兩步驟第二步儲存、停用網站提示。未發布新版。
 
+### 填入／儲存完成後回到瀏覽器（未發布）（2026-12-25）
+
+- 行為：擴充功能填入或儲存（手動儲存與提交後儲存皆同）完成、取消或逾時後，若請求進來前使用者並未在用 App（主視窗未聚焦、隱藏或最小化，或 App 剛啟動 20 秒內、多半是被擴充功能冷啟動叫起），App 隱藏主視窗，前景回到瀏覽器；請求進來前使用者正在用 App（可見、聚焦、未最小化）則不隱藏，不打斷原本操作。兩步驟登入第一步完成同樣隱藏，第二步請求再叫回。
+- 只隱藏視窗、不結束程序：原生通訊主機與單一實例鎖都在本程序，結束會讓下一次請求重新冷啟動。叫回方式：macOS 點 Dock 圖示（`RunEvent::Reopen` 無可見視窗時 `instance::focus`）、Windows／Linux 再啟動一次（第二個實例送 focus）、或下一次擴充功能請求。判定在 Rust `browser::shouldReturn`，請求進來 `focus` 之前以 `instance::windowState` 記下視窗狀態存入 ticket，`finish` 送出回覆後依判定 `instance::hide`；中斷連接的 `cancelCurrent` 不隱藏（使用者正在 App 內操作）。
+- 解鎖狀態：填入／儲存對話框的解鎖不改變主保管庫狀態（`opened` 用畢即 `drop`）；主保管庫若原本已解鎖，隱藏觸發既有「切到背景後鎖定」計時（預設 1 分），不立即鎖定、也不降低安全。
+- 測試：Rust `cargo test browser::` 6 項通過（含 `returnsToBrowserUnlessAppInUse` 判定組合）；`npm test` 30 項通過（Node 24）。擴充功能未改版（仍 1.1.6）。
+- 尚未實機驗證：Mac 更新建置後，瀏覽器前景填入完成視窗隱藏並回到 Chrome、App 冷啟動填入完成隱藏、正在用 App 時儲存請求完成不隱藏、隱藏後點 Dock 圖示叫回；Windows／Linux 隱藏與叫回。未發布新版。
+
 ## 參考資料
 
 - Apple. (n.d.). *SecureEnclave*. Apple Developer Documentation. https://developer.apple.com/documentation/cryptokit/secureenclave  

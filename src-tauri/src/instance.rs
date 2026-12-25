@@ -73,6 +73,27 @@ pub(crate) fn focus(app: &AppHandle) {
     }
 }
 
+// 擴充功能請求進來前主視窗的狀態（可見、聚焦、最小化），供完成後是否
+// 隱藏視窗回到瀏覽器的判定；取不到視窗時視為未在使用。
+pub(crate) fn windowState(app: &AppHandle) -> (bool, bool, bool) {
+    match app.get_webview_window("main") {
+        Some(window) => (
+            window.is_visible().unwrap_or(false),
+            window.is_focused().unwrap_or(false),
+            window.is_minimized().unwrap_or(false),
+        ),
+        None => (false, false, false),
+    }
+}
+
+// 隱藏主視窗（程序續留供原生通訊主機後續請求）；前景回到先前的瀏覽器。
+// 之後點 Dock／工作列圖示或再啟動一次，經 focus 訊息或 macOS reopen 叫回。
+pub(crate) fn hide(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.hide();
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Session {
     port: u16,
