@@ -1,6 +1,6 @@
 # ArgoVault 交接文件
 
-更新於 2026-12-25。最新發行版為 0.6.8（Android 版本碼 6008，標籤提交 `3977686`，擴充功能 1.1.5：兩步驟登入填入免選第二次、點圖示直接填入、其他帳號填入、桌面生物辨識優先，見 0.6.8 節）；0.6.7（標籤提交 `3b5ddd6`）0.6.7 修正 0.6.6 桌面版連接瀏覽器失敗（擴充功能圖示子目錄未建立，見 0.6.7 節）。0.6.6 將 App 圖示改為圓滑邊框，瀏覽器擴充功能改用與 App 相同圖示（擴充功能 1.1.2，見 0.6.6 節）。0.6.5 新增外觀設定（跟隨系統／淺色／深色）並補上 Edge 重新載入擴充功能未啟用時的說明（見 0.6.5 節）。0.6.4 讓自動填入全程在浮動選單完成並預設上次選擇的密碼庫（見 0.6.4 節）。Release 附 Android APK、Windows x64 EXE 與 MSI、Apple Silicon `.dmg`、Linux amd64 `.deb`。0.6.2 已修正 Android 背景鎖定缺陷並實機複測。各版內容見第 13 節。0.6.0 含桌面瀏覽器自動填入、Android 多連結、損毀檔救援、備份提醒與 CSV 預覽。Linux 已實機驗證（見 0.6.1 節）；0.6.0 桌面自動填入因擴充功能函數序列化問題失效，0.6.1 已修正，惟 0.6.1 未實機安裝驗證（0.6.2 已於 SM-T500 實機複測，見 0.6.2 節）。2026-12-21 已在 Windows 11 以 0.6.1 EXE 實機驗證（隔離測試設定檔 WinTest061、WinImported061、RescuedTest061，Edge 擴充功能 1.1.1）：安裝啟動、深淺色下拉選單可讀、密碼圓點不超出密碼框、Edge 連接與自動填入、登入儲存、非標準表單拒絕、逐站停用與重新啟用、備份匯出匯入、CSV 預覽與匯入、.bin.damaged 救援與刪除保留檔提示、鎖定與重新解鎖均通過。發現：中斷／重新連接後 Edge 重新載入擴充功能會變成未啟用且圖示消失，重新以「載入解壓縮」選擇同一資料夾可恢復，建議文件提示或流程修正；深淺色模式目前跟隨系統，使用者要求加進設定項。Chrome、單一實例第二次啟動、macOS 瀏覽器連接與填入仍未驗證；測試設定檔與下載資料夾測試檔尚未清理。macOS 瀏覽器實際連接與填入尚未實機驗證；0.6.3 的浮動視窗切換密碼庫與搜尋未綁定紀錄已於 2026-12-21 在 SM-A1760（Android 17）以 adb 實機驗證通過，0.6.4 全程浮動選單與預設上次選擇的密碼庫同日同機驗證通過。原名 PyPasswords（2026-11-11 改名）。本文件不內嵌程式碼，程式以快照檔（第 12 節）一併提供。
+更新於 2026-12-25。最新發行版為 0.6.9（Android 版本碼 6009，標籤提交 `ae24b55`，擴充功能 1.1.6：手動儲存此網站密碼、填入／儲存完成後隱藏視窗回到瀏覽器、區網同步候選位址、macOS 固定簽章，見 0.6.9 節）；0.6.8（標籤提交 `3977686`）兩步驟登入填入免選第二次、點圖示直接填入、其他帳號填入、桌面生物辨識優先（見 0.6.8 節）；0.6.7（標籤提交 `3b5ddd6`）0.6.7 修正 0.6.6 桌面版連接瀏覽器失敗（擴充功能圖示子目錄未建立，見 0.6.7 節）。0.6.6 將 App 圖示改為圓滑邊框，瀏覽器擴充功能改用與 App 相同圖示（擴充功能 1.1.2，見 0.6.6 節）。0.6.5 新增外觀設定（跟隨系統／淺色／深色）並補上 Edge 重新載入擴充功能未啟用時的說明（見 0.6.5 節）。0.6.4 讓自動填入全程在浮動選單完成並預設上次選擇的密碼庫（見 0.6.4 節）。Release 附 Android APK、Windows x64 EXE 與 MSI、Apple Silicon `.dmg`、Linux amd64 `.deb`。0.6.2 已修正 Android 背景鎖定缺陷並實機複測。各版內容見第 13 節。0.6.0 含桌面瀏覽器自動填入、Android 多連結、損毀檔救援、備份提醒與 CSV 預覽。Linux 已實機驗證（見 0.6.1 節）；0.6.0 桌面自動填入因擴充功能函數序列化問題失效，0.6.1 已修正，惟 0.6.1 未實機安裝驗證（0.6.2 已於 SM-T500 實機複測，見 0.6.2 節）。2026-12-21 已在 Windows 11 以 0.6.1 EXE 實機驗證（隔離測試設定檔 WinTest061、WinImported061、RescuedTest061，Edge 擴充功能 1.1.1）：安裝啟動、深淺色下拉選單可讀、密碼圓點不超出密碼框、Edge 連接與自動填入、登入儲存、非標準表單拒絕、逐站停用與重新啟用、備份匯出匯入、CSV 預覽與匯入、.bin.damaged 救援與刪除保留檔提示、鎖定與重新解鎖均通過。發現：中斷／重新連接後 Edge 重新載入擴充功能會變成未啟用且圖示消失，重新以「載入解壓縮」選擇同一資料夾可恢復，建議文件提示或流程修正；深淺色模式目前跟隨系統，使用者要求加進設定項。Chrome、單一實例第二次啟動、macOS 瀏覽器連接與填入仍未驗證；測試設定檔與下載資料夾測試檔尚未清理。macOS 瀏覽器實際連接與填入尚未實機驗證；0.6.3 的浮動視窗切換密碼庫與搜尋未綁定紀錄已於 2026-12-21 在 SM-A1760（Android 17）以 adb 實機驗證通過，0.6.4 全程浮動選單與預設上次選擇的密碼庫同日同機驗證通過。原名 PyPasswords（2026-11-11 改名）。本文件不內嵌程式碼，程式以快照檔（第 12 節）一併提供。
 
 ## 1. 專案與目前狀態
 
@@ -615,7 +615,7 @@ tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.h
 - 擴充功能升至 1.1.5。測試：`npm test` 28 項通過（Node 24）；介面測試 41 項通過（含其他帳號搜尋、警示取消不填、確認後填入）；Rust `cargo test browser::` 5 項通過。
 - 尚未實機驗證：Mac 更新建置、重新連接瀏覽器（擴充功能 1.1.5，右鍵選單需重新載入擴充功能後出現）後，點圖示直接填入、右鍵網站設定停用、其他帳號警示確認。
 
-### 手動儲存此網站密碼（擴充功能 1.1.6，未發布）（2026-12-25）
+### 手動儲存此網站密碼（擴充功能 1.1.6）（2026-12-25）
 
 - 入口：右鍵擴充功能圖示新增「儲存此網站密碼到ArgoVault」（與「ArgoVault 網站設定」並列，`save=1` 直接開始）；選單視窗（網站設定或填入失敗後）亦有同名按鈕。點圖示維持直接填入不變。
 - 流程：僅使用者主動點擊才以 `fill.js` capture 模式讀取目前頁面表單（標準帳密同頁，或兩步驟第二步密碼單欄）；送原生 `kind:"save"` 請求至既有 App 儲存對話框，origin 明示、帳號可編輯、生物辨識優先，同網站同帳號相同密碼略過、密碼變更詢問更新、取消不覆蓋、多筆符合提示至保管庫選擇。密碼單欄時帳號預填兩步驟記住選擇（同 origin、3 分鐘內）的帳號，可修改；無記住選擇時於對話框補填。
@@ -623,7 +623,7 @@ tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.h
 - 擴充功能升至 1.1.6。測試：`npm test` 30 項通過（Node 24，含 capture 擷取判定、入口與停用網站不擷取、更新確認）；介面測試 42 項通過（含手動儲存對話框新增、更新取消不覆蓋、確認更新）；Rust `cargo test browser::` 5 項通過。
 - 尚未實機驗證：Mac 更新建置、重新連接瀏覽器並重新載入擴充功能至 1.1.6 後，右鍵手動儲存、兩步驟第二步儲存、停用網站提示。未發布新版。
 
-### 填入／儲存完成後回到瀏覽器（未發布）（2026-12-25）
+### 填入／儲存完成後回到瀏覽器（2026-12-25）
 
 - 行為：擴充功能填入或儲存（手動儲存與提交後儲存皆同）完成、取消或逾時後，若請求進來前使用者並未在用 App（主視窗未聚焦、隱藏或最小化，或 App 剛啟動 20 秒內、多半是被擴充功能冷啟動叫起），App 隱藏主視窗，前景回到瀏覽器；請求進來前使用者正在用 App（可見、聚焦、未最小化）則不隱藏，不打斷原本操作。兩步驟登入第一步完成同樣隱藏，第二步請求再叫回。
 - 只隱藏視窗、不結束程序：原生通訊主機與單一實例鎖都在本程序，結束會讓下一次請求重新冷啟動。叫回方式：macOS 點 Dock 圖示（`RunEvent::Reopen` 無可見視窗時 `instance::focus`）、Windows／Linux 再啟動一次（第二個實例送 focus）、或下一次擴充功能請求。判定在 Rust `browser::shouldReturn`，請求進來 `focus` 之前以 `instance::windowState` 記下視窗狀態存入 ticket，`finish` 送出回覆後依判定 `instance::hide`；中斷連接的 `cancelCurrent` 不隱藏（使用者正在 App 內操作）。
@@ -631,13 +631,18 @@ tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.h
 - 測試：Rust `cargo test browser::` 6 項通過（含 `returnsToBrowserUnlessAppInUse` 判定組合）；`npm test` 30 項通過（Node 24）。擴充功能未改版（仍 1.1.6）。
 - 尚未實機驗證：Mac 更新建置後，瀏覽器前景填入完成視窗隱藏並回到 Chrome、App 冷啟動填入完成隱藏、正在用 App 時儲存請求完成不隱藏、隱藏後點 Dock 圖示叫回；Windows／Linux 隱藏與叫回。未發布新版。
 
-### macOS 固定簽章（未發布）（2026-12-25）
+### macOS 固定簽章（2026-12-25）
 
 - 根因實測確認：Mac 自建版 adhoc 簽章（`Signature=adhoc`，TeamIdentifier 未設定），身分隨建置改變，本機網路權限清單顯示允許但區網同步仍 `No route to host (os error 65)`；系統 `ping`／`nc` 連手機 47826 皆通，終端機直接執行 `Contents/MacOS/pypasswords`（權限歸終端機）同步成功並進入匯入畫面；`tccutil` 無法重置 LocalNetwork。手機 Host 與區網本身正常（Linux 裝置 TCP 連通驗證）。
 - 修法：同一張自簽程式碼簽署憑證（建議名稱 `ArgoVault Local Signing`）供 Mac 本機與 GitHub CI 共用，名稱不寫入 repo，以環境變數 `APPLE_SIGNING_IDENTITY` 注入（Tauri 以它覆寫 `bundle.macOS.signingIdentity`，專案未設定該欄位）。Ubuntu 不能建置 macOS App，僅 Linux／Android。
 - 新增 `docs/macos-signing.md`（建憑證、信任設定、本機建置、CI secret、驗證、限制）；`scripts/buildMacos.mjs` 與 `npm run build:macos`：先確認鑰匙圈有該身分才建置 app 與 dmg，缺身分停止不退回 adhoc（明確 `APPLE_SIGNING_IDENTITY=-` 才用 adhoc），建置後 `codesign --verify` 並印出身分。
 - release workflow macOS job 新增匯入步驟：secret `MACOS_SIGNING_CERTIFICATE_P12`（.p12 base64）、`MACOS_SIGNING_CERTIFICATE_PASSWORD`、`MACOS_SIGNING_IDENTITY`（未設預設 `ArgoVault Local Signing`）存在時匯入隨機密碼臨時鑰匙圈並設定 `APPLE_SIGNING_IDENTITY` 簽署 app 與 dmg；secret 不存在跳過維持 adhoc，不影響現行 release。macOS 驗證步驟加印 `Authority` 等簽章身分。憑證私鑰不進 repo。
-- 尚未實機驗證：使用者在 Mac 建自簽憑證、`npm run build:macos` 後 `Authority` 固定、首次重新授權本機網路、更新建置權限保留、Touch ID 是否需重新啟用；GitHub secret 設定後 CI dmg 身分。未發布新版。
+- 實機驗證（2026-12-25，使用者回報「測試成功」）：使用者在 Mac 建自簽憑證 `ArgoVault Local Signing`（到期 2036-12-22，信任以 `security add-trusted-cert` 設定）、`npm run build:macos` 建置 `Authority=ArgoVault Local Signing`，正常開啟 App 區網同步測試成功。更新建置權限保留、Touch ID 是否需重新啟用、GitHub secret 設定後 CI dmg 身分尚未驗證。
+
+### 0.6.9 發行（2026-12-25）
+
+- 版號更新至 0.6.9（Android 版本碼 6009，Fastlane 兩語系 `6009.txt`，擴充功能 1.1.6）。APK Ubuntu 本機建置 arm64-v8a，8,028,627 bytes，SHA-256 `477ac7243cc775f54d996bcf5bb2ed64ca0fbab18b276f979ee31e129d56ade1`，aapt／apksigner／zipalign 通過，簽署憑證 `1e08a903…5953` 與前版相同。`.deb` 依使用者指示以 Ubuntu 本機建置（`npm run tauri build -- --bundles deb`），2,907,064 bytes，SHA-256 `06380868a996a35eb9da9d36ae8b82034a0671ea1664b0f8e100920a2cd52daa`，`dpkg-deb -I` 版號 0.6.9、amd64。標籤 `0.6.9` 指向 `ae24b55db5f081044e457548ec09ec1ffbde40c3`，GitHub Release 已發布且為 Latest，APK 與 Ubuntu `.deb` 先行上傳；`release.yml` publish 步驟改為保留 Release 上既有同名資產（不覆蓋、不因同名失敗），run 51795153838 成功，CI 補上 Windows EXE／MSI 與 macOS dmg（CI secret 未設定，dmg 維持 adhoc）。五資產下載核對大小與 SHA-256 與 GitHub digest 一致，`.deb` 雜湊與 Ubuntu 建置相同：APK 8,028,627 `477ac724…ade1`、dmg 10,001,461 `822f4974…e5c9`、deb 2,907,064 `06380868…daa`、EXE 2,048,031 `18beae21…b2`、MSI 3,026,944 `57746d58…03f2`。F-Droid metadata 更新為 0.6.9（6009）。升級後需重新連接瀏覽器並重新載入擴充功能至 1.1.6。
+- 尚未實機驗證：1.1.5／1.1.6 Mac 實機（點圖示直接填入、右鍵網站設定與手動儲存、其他帳號警示、隱藏回瀏覽器）、CI secret 簽署 dmg、Linux 安裝 0.6.1 以上下拉與填入、Android 多連結與覆蓋升級、Windows Chrome、單一實例第二次啟動。
 
 ## 參考資料
 
