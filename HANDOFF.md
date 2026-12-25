@@ -594,7 +594,14 @@ tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.h
 - 使用者在 Mac Chrome 無痕視窗（擴充功能已設定可在無痕模式使用）開啟 Google 登入頁，擴充功能無法自動填入。根因在表單辨識：`fill.js` 要求恰好一個密碼欄，第一步 identifier 單欄（無密碼欄）被拒；`popup.js` 另要求必須有帳號欄，第二步密碼單欄也被拒。與無痕模式停用無關。
 - 修正：`fill.js` 支援 identifier-only（唯一 text-like 欄位且 autocomplete 明示 username 或 email，填帳號）與 password-only（填密碼）兩種單欄步驟；無明示 autocomplete 的單一輸入欄、額外文字欄、one-time-code、new-password、多密碼欄維持拒絕，非標準表單判定未放寬。`popup.js` 移除 hasUser 硬性要求，提示文案同步。擴充功能升至 1.1.3。
 - 測試：`npm test` 24 項通過（Node 24），含兩步驟 identifier／password-only 填入與拒絕案例迴歸測試。
-- 尚未實機驗證：Mac Chrome 重新連接／重新載入擴充功能後，Google 登入兩步填入（紀錄網站需含 accounts.google.com、多網址可加）。未 push、未發布，等使用者指示。
+- 實機驗證（2026-12-25，使用者回報）：Mac 自行 pull 建置後，Google 登入兩步自動填入成功；但須選擇兩次同一帳號，見下節改進。
+
+## 未發布：兩步驟免選第二次與桌面生物辨識優先（2026-12-25，擴充功能 1.1.4）
+
+- 兩步驟免選第二次：擴充功能 `popup.js` 在填入請求附表單型態 `step`（user／password／both，原生端只接受此三值、缺省相容舊版）；第一步（帳號欄）選定後，App 僅在記憶體記住 origin、設定檔、紀錄 id 與帳號 3 分鐘（不含密碼、不寫入任何儲存），第二步（密碼欄）同 origin 解鎖後直接填同一筆，用過即清除。逾時、origin 不同、紀錄不存在或不唯一、切換設定檔時回到正常選擇。第二步仍須解鎖，不因記住選擇而免驗證。
+- 桌面生物辨識優先：`bioFirst()` 移除桌面版排除，與 Android 一致，macOS Touch ID／Windows Hello 已啟用時進入解鎖畫面即自動驗證（`bioAuto` 既有防重跳：驗證視窗剛關閉 1.5 秒內不重跳、手動鎖定後不跳）；瀏覽器填入對話框開啟時亦自動觸發，取消或失敗後可改用主碼、不自動重跳；儲存對話框與主碼驗證對話框同步改為優先生物辨識。
+- 擴充功能升至 1.1.4。測試：`npm test` 26 項通過（Node 24，含記住選擇不含密碼與桌面生物辨識優先迴歸測試）；Rust `cargo test browser::` 5 項通過（含 step 解析與拒絕未知 step）。
+- 尚未實機驗證：Mac 更新建置、重新連接瀏覽器（擴充功能 1.1.4）後，Google 登入第一步選帳號、第二步免選直接填入；解鎖畫面與填入對話框 Touch ID 自動跳出、取消後改用主碼。未發布新版。
 
 ## 參考資料
 

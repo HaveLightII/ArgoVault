@@ -37,9 +37,9 @@ impl Login {
 #[serde(deny_unknown_fields)]
 struct NativeRequest {
     kind: Option<String>, url: String,
-    user: Option<String>, password: Option<String>,
+    user: Option<String>, password: Option<String>, step: Option<String>,
 }
-enum Parsed { Save(Login), Fill(String) }
+enum Parsed { Save(Login), Fill(String, Option<String>) }
 fn parseRequest(bytes: &[u8]) -> Option<Parsed> {
     let req: NativeRequest = serde_json::from_slice(bytes).ok()?;
     match req.kind.as_deref() {
@@ -49,7 +49,10 @@ fn parseRequest(bytes: &[u8]) -> Option<Parsed> {
         }
         Some("fill") => {
             if req.user.is_some() || req.password.is_some() || !validOrigin(&req.url) { return None; }
-            Some(Parsed::Fill(req.url))
+            // step 只描述表單型態（user／password／both），供兩步驟登入第二步
+            // 沿用第一步所選紀錄；未知值一律拒絕，缺省相容舊版擴充功能。
+            if !matches!(req.step.as_deref(), None | Some("user" | "password" | "both")) { return None; }
+            Some(Parsed::Fill(req.url, req.step))
         }
         _ => None,
     }
@@ -73,7 +76,7 @@ impl Credential {
 }
 
 struct Ticket {
-    id: String, kind: &'static str, url: String,
+    id: String, kind: &'static str, url: String, step: Option<String>,
     login: Option<Login>, reply: Option<mpsc::Sender<Option<Credential>>>, until: Instant,
 }
 #[derive(Default)]
@@ -82,6 +85,7 @@ struct Inbox(Mutex<Option<Ticket>>);
 #[derive(Serialize)]
 pub struct Request {
     id: String, kind: &'static str, url: String,
+    #[serde(skip_serializing_if = "Option::is_none")] step: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")] user: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")] password: Option<String>,
 }
@@ -99,7 +103,7 @@ pub fn browser_claim(app: AppHandle) -> Option<Request> {
     let login = ticket.login.take();
     if ticket.kind == "save" && login.is_none() { return None; }
     Some(Request {
-        id: ticket.id.clone(), kind: ticket.kind, url: ticket.url.clone(),
+        id: ticket.id.clone(), kind: ticket.kind, url: ticket.url.clone(), step: ticket.step.clone(),
         user: login.as_ref().map(|l| l.user.clone()), password: login.map(|l| l.password),
     })
 }
@@ -142,11 +146,11 @@ pub fn browser_fill_complete(app: AppHandle, id: String, user: String, password:
 
 fn present(app: &AppHandle, parsed: Parsed) -> Vec<u8> {
     let id = format!("{:016x}{:016x}", OsRng.next_u64(), OsRng.next_u64());
-    let (kind, url, login, reply, receiver) = match parsed {
-        Parsed::Save(login) => ("save", login.url.clone(), Some(login), None, None),
-        Parsed::Fill(url) => {
+    let (kind, url, step, login, reply, receiver) = match parsed {
+        Parsed::Save(login) => ("save", login.url.clone(), None, Some(login), None, None),
+        Parsed::Fill(url, step) => {
             let (sender, receiver) = mpsc::channel();
-            ("fill", url, None, Some(sender), Some(receiver))
+            ("fill", url, step, None, Some(sender), Some(receiver))
         }
     };
     {
@@ -156,7 +160,7 @@ fn present(app: &AppHandle, parsed: Parsed) -> Vec<u8> {
         if let Some(old) = slot.take() {
             if let Some(reply) = old.reply { let _ = reply.send(None); }
         }
-        *slot = Some(Ticket { id: id.clone(), kind, url, login, reply, until: Instant::now() + TTL });
+        *slot = Some(Ticket { id: id.clone(), kind, url, step, login, reply, until: Instant::now() + TTL });
     }
     focus(app);
     let _ = app.emit_to("main", "browser-pending", ());
@@ -221,7 +225,7 @@ fn forward(bytes: &[u8], parsed: &Parsed) -> io::Result<Vec<u8>> {
         Err(std::fs::TryLockError::Error(e)) => return Err(e),
     };
     let wait = match parsed {
-        Parsed::Fill(_) => TTL + Duration::from_secs(15),
+        Parsed::Fill(..) => TTL + Duration::from_secs(15),
         Parsed::Save(_) => Duration::from_secs(5),
     };
     let until = Instant::now() + Duration::from_secs(15);
@@ -255,7 +259,7 @@ pub fn handle_native_launch() -> bool {
                             else if reply == [0] { Some(br#"{"ok":false}"#.to_vec()) }
                             else { serde_json::from_slice::<Credential>(&reply).ok().map(|_| reply) }
                         }
-                        Parsed::Fill(url) => {
+                        Parsed::Fill(url, _) => {
                             let credential: Credential = serde_json::from_slice(&reply).ok()?;
                             if credential.ok && !credential.valid(url) {
                                 Some(br#"{"ok":false}"#.to_vec())
@@ -280,7 +284,8 @@ mod tests {
     fn parsesSaveAndFillRequests() {
         assert!(matches!(parseRequest(br#"{"url":"https://example.com","user":"u","password":"p"}"#), Some(Parsed::Save(_))));
         assert!(matches!(parseRequest(br#"{"kind":"save","url":"https://example.com","user":"u","password":"p"}"#), Some(Parsed::Save(_))));
-        assert!(matches!(parseRequest(br#"{"kind":"fill","url":"https://example.com:8443"}"#), Some(Parsed::Fill(_))));
+        assert!(matches!(parseRequest(br#"{"kind":"fill","url":"https://example.com:8443"}"#), Some(Parsed::Fill(_, None))));
+        assert!(matches!(parseRequest(br#"{"kind":"fill","url":"https://example.com","step":"password"}"#), Some(Parsed::Fill(_, Some(step))) if step == "password"));
     }
     #[test]
     fn rejectsUnsafeBrowserRequests() {
@@ -289,6 +294,7 @@ mod tests {
             br#"{"kind":"fill","url":"https://example.com/login"}"#.as_slice(),
             br#"{"kind":"fill","url":"https://example.com","password":"p"}"#.as_slice(),
             br#"{"kind":"list","url":"https://example.com"}"#.as_slice(),
+            br#"{"kind":"fill","url":"https://example.com","step":"admin"}"#.as_slice(),
             br#"{"kind":"save","url":"https://example.com","user":"u","password":""}"#.as_slice(),
         ] { assert!(parseRequest(bytes).is_none()); }
     }

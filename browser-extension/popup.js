@@ -55,7 +55,7 @@
       status.textContent = msg("請在 ArgoVault 解鎖並選擇紀錄…", "Unlock ArgoVault and choose a record…");
       const started = Date.now();
       const result = await chrome.runtime.sendNativeMessage("com.havelight.argovault",
-        { kind: "fill", url: origin });
+        { kind: "fill", url: origin, step: inspected.kind });
       if (!result?.ok || result.url !== origin || typeof result.user !== "string" ||
           typeof result.password !== "string" || !result.password ||
           result.user.length > 16384 || result.password.length > 32768 ||

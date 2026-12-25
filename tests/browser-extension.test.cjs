@@ -33,7 +33,7 @@ function worker({ granted = true, enabled = true } = {}) {
 
 test('native host trusts the bundled extension ID', () => {
   assert.ok(source('src-tauri/src/browser/mod.rs').includes('"' + extension + '"'));
-  assert.equal(manifest.version, '1.1.3');
+  assert.equal(manifest.version, '1.1.4');
   assert.deepEqual(manifest.optional_host_permissions, ['https://*/*']);
   assert.equal(manifest.host_permissions, undefined);
 });
@@ -133,4 +133,23 @@ test('fill page helper accepts one standard password field and rejects ambiguous
   assert.equal(otp('inspect', origin).ok, false);
   const newPassword = run([new FakeInput('password', 'new-password')]);
   assert.equal(newPassword('inspect', origin).ok, false);
+});
+
+test('two-step fill remembers the chosen record without storing the password', () => {
+  const popup = source('browser-extension/popup.js');
+  assert.ok(popup.includes('step: inspected.kind'));
+  const html = source('src/index.html');
+  // Only origin, profile, record id and username are remembered, in memory
+  // for three minutes; the password is never part of the remembered choice.
+  assert.ok(html.includes('lastFillChoice={origin:req.url,profile:$("#browserFillProfile").value,recId:rec.id,user:loginUser(rec,cfg.afUser),until:Date.now()+180000}'));
+  assert.ok(html.includes('req.step==="password"&&lastFillChoice&&lastFillChoice.origin===req.url'));
+  assert.ok(html.includes('matches.length===1'));
+});
+
+test('biometrics are the default unlock on desktop as on Android', () => {
+  const html = source('src/index.html');
+  assert.ok(html.includes('const bioFirst=()=>!!bioApi&&bioStatus()==="ok";'));
+  assert.ok(!html.includes('!bioApi.desktop&&bioStatus()'));
+  // The browser fill dialog triggers biometrics on open when enabled.
+  assert.ok(html.includes('if(bioFirst()&&bioHas($("#browserFillProfile").value)){$("#browserFillBio").focus();unlockBrowserFill(true)}'));
 });

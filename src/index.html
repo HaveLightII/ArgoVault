@@ -1394,8 +1394,8 @@ const bioCall=(fn,...a)=>new Promise(res=>{const id=String(++bioSeq);bioCbs[id]=
 const bioStatus=()=>{try{return bioApi?String(bioApi.status()):"none"}catch{return"none"}};
 const bioHas=n=>{try{return !!bioApi&&!!n&&!!bioApi.has(n)}catch{return false}};
 const bioRemove=n=>{try{if(bioApi&&n)bioApi.remove(n)}catch{}};
-/* Android：已啟用生物辨識的設定檔以它為預設驗證方式，不必先點按鈕（桌面版維持手動） */
-const bioFirst=()=>!!bioApi&&!bioApi.desktop&&bioStatus()==="ok";
+/* 已啟用生物辨識的設定檔以它為預設驗證方式，不必先點按鈕（Android 與桌面版一致） */
+const bioFirst=()=>!!bioApi&&bioStatus()==="ok";
 function refreshBio(){
  const sel=$("#uSel").value;
  $("#bBio").hidden=!(bioApi&&sel&&!$("#pU").hidden&&bioHas(sel));
@@ -1456,7 +1456,7 @@ function presentSiteSave(req){
  $("#siteCancel").disabled=false;siteControls(false);
  siteDialog.showModal();
  siteTimer=setTimeout(()=>{if(!req.writing){closeSiteSave("儲存請求已失效，請重新提交網站表單。")}},90000);
- /* Android：預選的設定檔已啟用生物辨識時直接跳出驗證，通過即儲存；取消後可改帳號、設定檔或輸入主碼。只在對話框出現時跳一次，切換設定檔不跳 */
+ /* 預選的設定檔已啟用生物辨識時直接跳出驗證，通過即儲存；取消後可改帳號、設定檔或輸入主碼。只在對話框出現時跳一次，切換設定檔不跳 */
  if(bioFirst()&&!bioBusy&&$("#siteUser").value.trim()&&bioHas($("#siteProfile").value)){$("#siteBio").focus();saveSiteLogin(true)}
 }
 const appHit=(r,app)=>Array.isArray(r.apps)&&r.apps.some(a=>a.pkg===app.pkg&&a.cert===app.cert);
@@ -1545,6 +1545,10 @@ addEventListener("pagehide",()=>closeSiteSave());
 
 /* ---------- 桌面瀏覽器自動填入 ---------- */
 let browserFill=null,browserFillTimer=null;
+/* 兩步驟登入：第一步（帳號欄）選定的紀錄只記在記憶體 3 分鐘（origin、設定檔、紀錄 id 與帳號，不含密碼），
+   第二步（密碼欄）同 origin 解鎖後直接填同一筆，免再選一次；逾時、origin 不同、紀錄不存在或不唯一時回到正常選擇。
+   第二步仍須解鎖（生物辨識優先），不因記住選擇而免驗證。用過一次即清除。 */
+let lastFillChoice=null;
 function browserFillControls(busy){
  for(const id of ["browserFillUnlock","browserFillBio","browserFillProfile","browserFillMaster"])
   $("#"+id).disabled=busy;
@@ -1568,16 +1572,21 @@ function presentBrowserFill(req){
   toast(names.length?"請先完成目前的操作，再重新提出填入請求。":"請先建立設定檔，再重新提出填入請求。",1);
   return;
  }
- browserFill={...req,opened:null,recs:[]};
+ const remembered=req.step==="password"&&lastFillChoice&&lastFillChoice.origin===req.url&&Date.now()<lastFillChoice.until&&names.includes(lastFillChoice.profile)?lastFillChoice:null;
+ if(lastFillChoice&&Date.now()>=lastFillChoice.until)lastFillChoice=null;
+ browserFill={...req,opened:null,recs:[],autoRec:remembered};
  $("#browserFillSource").textContent=t("網站：{url}",req);
  $("#browserFillProfile").replaceChildren(...names.map(name=>new Option(name,name)));
- const preferred=S?.profile||cfg.last||$("#uSel").value;
+ const preferred=remembered?remembered.profile:S?.profile||cfg.last||$("#uSel").value;
  $("#browserFillProfile").value=names.includes(preferred)?preferred:names[0];
  $("#browserFillStatus").textContent="";$("#browserFillList").innerHTML="";
  browserFillControls(false);
  $("#dlgBrowserFill").showModal();
  browserFillTimer=setTimeout(()=>closeBrowserFill("填入請求已失效，請重新提出。"),90000);
- if(bioHas($("#browserFillProfile").value))$("#browserFillBio").focus();else $("#browserFillMaster").focus();
+ /* 生物辨識優先：預選設定檔已啟用時直接跳出驗證（與 Android 一致）；取消或失敗後可改用主碼，不自動重跳 */
+ if(bioFirst()&&bioHas($("#browserFillProfile").value)){$("#browserFillBio").focus();unlockBrowserFill(true)}
+ else if(bioHas($("#browserFillProfile").value))$("#browserFillBio").focus();
+ else $("#browserFillMaster").focus();
 }
 async function unlockBrowserFill(withBio){
  const req=browserFill,name=$("#browserFillProfile").value,status=$("#browserFillStatus");
@@ -1608,6 +1617,11 @@ async function unlockBrowserFill(withBio){
    try{const x=new URL(u.includes("://")?u:"https://"+u),y=new URL(req.url);
     return x.protocol==="https:"&&x.port===y.port&&x.hostname.replace(/^www\./,"")===y.hostname.replace(/^www\./,"")}catch{return false}
   }));
+  if(req.autoRec&&req.autoRec.profile===name){
+   const matches=req.recs.filter(r=>r.id===req.autoRec.recId&&loginUser(r,cfg.afUser)===req.autoRec.user);
+   req.autoRec=null;lastFillChoice=null;
+   if(matches.length===1){await completeBrowserFill(req,matches[0]);return}
+  }
   status.textContent=req.recs.length?t("選擇要填入的紀錄。"):t("此設定檔沒有符合此網站的紀錄。");
   $("#browserFillList").innerHTML=req.recs.map((r,i)=>
    `<button class="btn full afit" data-browser-fill="${i}" type="button">${esc(r.accountName||t("（未命名）"))}<small>${esc([r.accountType,loginUser(r,cfg.afUser)].filter(Boolean).join("　"))}</small></button>`).join("");
@@ -1622,24 +1636,28 @@ $("#browserFillBio").onclick=()=>unlockBrowserFill(true);
 $("#browserFillMaster").onkeydown=e=>{if(isEnter(e)){e.preventDefault();unlockBrowserFill(false)}};
 $("#browserFillProfile").onchange=()=>{
  const req=browserFill;if(!req)return;
- if(req.opened)drop(req.opened);req.opened=null;req.recs=[];
+ if(req.opened)drop(req.opened);req.opened=null;req.recs=[];req.autoRec=null;
  $("#browserFillMaster").value="";$("#browserFillList").innerHTML="";$("#browserFillStatus").textContent="";
  browserFillControls(false);
 };
 $("#browserFillCancel").onclick=()=>closeBrowserFill();
 $("#dlgBrowserFill").oncancel=e=>{e.preventDefault();closeBrowserFill()};
-$("#browserFillList").addEventListener("click",async e=>{
- const b=e.target.closest("[data-browser-fill]"),req=browserFill;
- if(!b||!req||req.busy)return;
- const rec=req.recs[+b.dataset.browserFill];if(!rec)return;
+async function completeBrowserFill(req,rec){
  req.busy=true;browserFillControls(true);
  try{
   await tauriApi.core.invoke("browser_fill_complete",{id:req.id,user:loginUser(rec,cfg.afUser),password:String(rec.password||"")});
+  if(req.step==="user")lastFillChoice={origin:req.url,profile:$("#browserFillProfile").value,recId:rec.id,user:loginUser(rec,cfg.afUser),until:Date.now()+180000};
+  else lastFillChoice=null;
   closeBrowserFill("",false);
  }catch{
   req.busy=false;browserFillControls(false);
   $("#browserFillStatus").textContent=t("填入請求已失效，請重新提出。");
  }
+}
+$("#browserFillList").addEventListener("click",e=>{
+ const b=e.target.closest("[data-browser-fill]"),req=browserFill;
+ if(!b||!req||req.busy)return;
+ const rec=req.recs[+b.dataset.browserFill];if(rec)completeBrowserFill(req,rec);
 });
 document.addEventListener("visibilitychange",()=>{if(document.hidden&&browserFill)closeBrowserFill()});
 addEventListener("pagehide",()=>closeBrowserFill());
