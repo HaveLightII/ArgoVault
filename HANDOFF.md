@@ -230,6 +230,7 @@ JS `window.__pwBack()` 回傳 `true` 表示已處理；`MainActivity` 以 `OnBac
 - `sync_pull` 的 `connect` 錯誤會以冒號附上系統錯誤訊息（前端 `syncMsg` 顯示在括號內），用來分辨逾時、被拒或本機被擋。  
 - `sync_share_start` 結尾會對自己的連接埠自連一次：這是找到權限原因之前，依「本機連過一次後區網才連得上」的現象加的權宜處理，很可能已無必要；移除前需在 Android 17 上重測手機當分享端。  
 - 分享端驗證前逾時（2026-12-11）：配對碼驗證通過前（讀 A、寫 B、讀 req）共用 5 秒總期限（`sync.rs` 的 `PRE`），每次讀取前把逾時設為剩餘時間，慢速滴送無法延長；驗證通過後才恢復每次讀寫 10 秒（`IO`）。接收端（`sync_pull`）與協定位元組都沒有改，與 0.3.7 的互通未實測。監聽迴圈仍是序列處理：一條未驗證的連線最多占住迴圈約 5 秒，且不計入配對碼錯誤次數。已知限制：同時有兩條以上不送資料的連線排隊時，排在後面的接收端會先碰到自己 10 秒的讀取逾時而失敗。測試 `sync::tests::slowPeers`（約 16 秒）與 `roundTrip` 共用全域狀態與固定埠，以測試專用的全域 `Mutex` 序列化。  
+- 2026-12-25 使用者回報 Mac 連不上手機 Host（同 Wi-Fi、macOS 區域網路權限已開）。診斷：無發現機制，手動輸入手機顯示的 IP；舊版顯示位址以預設路由推得（UDP `local_addr`），手機開 VPN（Tailscale）時會顯示 100.64.0.0/10 虛擬位址，同 Wi-Fi 的 Mac 連不到。修正（未發布）：`sync_share_start` 以 `if-addrs` 列出全部 IPv4 候選（私有位址優先、CGNAT 最後），分享畫面全列並提示選同網段者、停留畫面保持螢幕開啟；`sync_pull` 依序嘗試全部解析位址（IPv4 優先）；連線失敗提示補訪客網路／AP 隔離、Android「附近的裝置」權限與 VPN 位址；`syncLan` 提示補永久拒絕時至系統設定開啟。測試 `sync::tests::ipRank` 新增，`cargo test --lib sync::` 3 項與 `npm test` 30 項通過。實機重測未做：需確認手機顯示位址、兩端版本與錯誤訊息原文。  
 - 已驗證（2026-11-15）：Mac App 與 Android 17（SM-A1760）雙向同步實機成功；`cargo test --lib`（`sync::tests::roundTrip`：正確配對碼來回、錯誤配對碼被拒、錯三次停止、停止後狀態）。未驗證：Android 對 Android、Android 16 以下（SM-X210 裝的是沒有權限處理的較早版本）、Windows、錯誤配對碼與取消的介面流程、Android 進背景時的行為。  
 
 ### 6.9 桌面瀏覽器儲存網站密碼（Windows、macOS）

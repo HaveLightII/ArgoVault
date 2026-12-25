@@ -140,6 +140,44 @@ fn localIp() -> String {
         .unwrap_or_default()
 }
 
+// 列出可供區網連入的 IPv4 位址，私有位址（Wi-Fi 常見的 192.168／10／172.16-31）優先。
+// 只靠預設路由推得的位址在 VPN（例如 Tailscale）開啟時會是 100.64.0.0/10 的虛擬位址，
+// 同一 Wi-Fi 的另一台裝置連不到；故列出全部候選，由使用者挑與對方同網段者。
+fn rankIp(ip: &std::net::Ipv4Addr) -> u8 {
+    if ip.is_private() {
+        0
+    } else if ip.is_link_local() {
+        2
+    } else if ip.octets()[0] == 100 && (64..128).contains(&ip.octets()[1]) {
+        3 // CGNAT／Tailscale 虛擬位址，最後才列
+    } else {
+        1
+    }
+}
+
+fn localIps() -> Vec<String> {
+    let mut v: Vec<std::net::Ipv4Addr> = if_addrs::get_if_addrs()
+        .map(|list| {
+            list.into_iter()
+                .filter(|i| !i.is_loopback())
+                .filter_map(|i| match i.ip() {
+                    std::net::IpAddr::V4(a) if !a.is_unspecified() => Some(a),
+                    _ => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort_by_key(|a| (rankIp(a), *a));
+    v.dedup();
+    if v.is_empty() {
+        let one = localIp();
+        if !one.is_empty() {
+            return vec![one];
+        }
+    }
+    v.into_iter().map(|a| a.to_string()).collect()
+}
+
 #[tauri::command(async)]
 pub fn sync_share_start(name: String, data: Vec<u8>) -> Result<Value, String> {
     stopShare();
@@ -181,7 +219,8 @@ pub fn sync_share_start(name: String, data: Vec<u8>) -> Result<Value, String> {
     });
     // 實測（Android 16，SM-A1760）：剛開始監聽時，來自區網的連線會逾時，直到本機先連過一次才通；原因未明，先自連一次。
     let _ = TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_secs(1));
-    Ok(json!({ "ip": localIp(), "port": port, "defaultPort": PORT, "code": code }))
+    let ips = localIps();
+    Ok(json!({ "ip": ips.first().cloned().unwrap_or_default(), "ips": ips, "port": port, "defaultPort": PORT, "code": code }))
 }
 
 #[tauri::command(async)]
@@ -199,9 +238,25 @@ pub fn sync_share_stop() {
 pub fn sync_pull(addr: String, code: String) -> Result<Value, String> {
     let addr = addr.trim();
     let target = if addr.contains(':') { addr.to_string() } else { format!("{addr}:{PORT}") };
-    let sock = target.to_socket_addrs().ok().and_then(|mut i| i.next()).ok_or("addr")?;
+    let mut socks: Vec<std::net::SocketAddr> = target.to_socket_addrs().map(|i| i.collect()).unwrap_or_default();
+    if socks.is_empty() {
+        return Err("addr".into());
+    }
+    socks.sort_by_key(|a| !a.is_ipv4());
+    socks.dedup();
     let net = |e: io::Error| format!("connect:{e}");
-    let mut s = TcpStream::connect_timeout(&sock, Duration::from_secs(5)).map_err(net)?;
+    let mut lastErr = None;
+    let mut stream = None;
+    for sock in &socks {
+        match TcpStream::connect_timeout(sock, Duration::from_secs(5)) {
+            Ok(c) => {
+                stream = Some(c);
+                break;
+            }
+            Err(e) => lastErr = Some(e),
+        }
+    }
+    let mut s = stream.ok_or_else(|| net(lastErr.unwrap()))?;
     s.set_read_timeout(Some(IO)).map_err(net)?;
     s.set_write_timeout(Some(IO)).map_err(net)?;
     let (st, msgA) = Spake2::<Ed25519Group>::start_a(&Password::new(code.trim().as_bytes()), &Identity::new(IDA), &Identity::new(IDB));
@@ -303,6 +358,16 @@ mod tests {
         dripper.join().unwrap();
         sync_share_stop();
         eprintln!("slowPeers: idle {e1:?}, drip {e2:?}, pull after idle {e3:?}");
+    }
+
+    #[test]
+    fn ipRank() {
+        use std::net::Ipv4Addr;
+        assert!(rankIp(&Ipv4Addr::new(192, 168, 1, 5)) < rankIp(&Ipv4Addr::new(100, 76, 102, 89)));
+        assert!(rankIp(&Ipv4Addr::new(10, 0, 0, 5)) < rankIp(&Ipv4Addr::new(169, 254, 1, 1)));
+        assert_eq!(rankIp(&Ipv4Addr::new(172, 20, 0, 5)), 0);
+        assert_eq!(rankIp(&Ipv4Addr::new(100, 64, 0, 1)), 3);
+        assert!(!localIps().iter().any(|i| i.starts_with("127.")));
     }
 
     #[test]

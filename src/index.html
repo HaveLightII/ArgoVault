@@ -710,13 +710,14 @@ const EN={
 "自動填入模式為唯讀":"Autofill mode is read-only",
 "生物辨識解鎖":"Biometric unlock",
 "分享至其他裝置":"Share to another device",
-"請允許 ArgoVault 存取附近裝置（區域網路），允許後再按一次":"Allow ArgoVault to access nearby devices (local network), then tap again",
+"請允許 ArgoVault 存取附近裝置（區域網路），允許後再按一次；若未跳出請求，請至系統設定 → 應用程式 → ArgoVault → 權限開啟「附近的裝置」":"Allow ArgoVault to access nearby devices (local network), then tap again. If no prompt appears, enable Nearby devices under Settings > Apps > ArgoVault > Permissions",
 "從其他裝置同步":"Sync from another device",
 "位址":"Address",
 "配對碼":"Pairing code",
 "同步":"Sync",
 "（請至系統設定查看本機 IP）":"(check this device's IP in system settings)",
 "在另一台裝置選「從其他裝置同步」，輸入下列位址與配對碼。兩台裝置須在同一網路；完成、取消或 5 分鐘後自動停止分享。":"On the other device choose \"Sync from another device\" and enter the address and pairing code below. Both devices must be on the same network. Sharing stops when done, cancelled, or after 5 minutes.",
+"分享期間請停留在此畫面並保持螢幕開啟，離開 App 或鎖定會停止分享。若列出多個位址，選與另一台裝置同網段者（例如同為 192.168 開頭）；100 開頭多為 VPN 虛擬位址，同一 Wi-Fi 通常連不到。":"Stay on this screen and keep the screen awake while sharing; leaving the app or locking stops sharing. If several addresses are listed, pick the one on the same subnet as the other device (for example both starting with 192.168); addresses starting with 100 are usually VPN virtual addresses and are not reachable over the same Wi-Fi",
 "先在來源裝置解鎖，選「更多」裡的「分享至其他裝置」，再輸入它顯示的位址與配對碼。取得後會進入匯入備份畫面，由你決定設定檔名稱。":"Unlock the source device first, choose \"Share to another device\" under More, then enter the address and pairing code it shows. The import screen follows, where you choose the profile name.",
 "請輸入位址與 6 位數配對碼":"Enter the address and the 6-digit pairing code",
 "對方已取得資料庫":"The other device received the vault",
@@ -724,7 +725,7 @@ const EN={
 "已逾時，停止分享":"Timed out; sharing stopped",
 "已停止分享":"Sharing stopped",
 "位址格式不正確":"Invalid address",
-"無法連線，請確認位址正確、兩台裝置在同一網路，且來源裝置正在分享並停留在分享畫面；macOS 另須在「系統設定 → 隱私權與安全性 → 區域網路」允許 ArgoVault":"Cannot connect. Check the address, that both devices are on the same network, and that the source device is sharing with its share screen open. On macOS, also allow ArgoVault under System Settings > Privacy & Security > Local Network",
+"無法連線，請確認位址正確（多個位址時選與本機同網段者，100 開頭多為 VPN 虛擬位址）、兩台裝置在同一 Wi-Fi（訪客網路或 AP 隔離會擋下），且來源裝置正在分享並停留在分享畫面、螢幕保持開啟；Android 來源裝置另須允許「附近的裝置」權限，macOS 另須在「系統設定 → 隱私權與安全性 → 區域網路」允許 ArgoVault":"Cannot connect. Check the address (with several addresses, pick the one on the same subnet as this device; addresses starting with 100 are usually VPN virtual addresses), that both devices are on the same Wi-Fi (guest networks or AP isolation block this), and that the source device is sharing with its share screen open and the screen awake. On an Android source, also allow the Nearby devices permission; on macOS, allow ArgoVault under System Settings > Privacy & Security > Local Network",
 "配對碼錯誤或連線中斷":"Wrong pairing code or connection lost",
 "資料格式不符，兩台裝置的 App 版本可能不同":"Unexpected data; the two devices may run different app versions",
 "無法開啟連接埠":"Cannot open a network port",
@@ -2093,7 +2094,7 @@ addEventListener("pageshow",()=>{if(!document.hidden)checkTimeouts()});
 
 /* ---------- 裝置對裝置同步（整檔；Rust 端 sync.rs，僅 Tauri；取得的檔案走匯入備份流程） ---------- */
 const syncMsg=e=>{const[c,...d]=String(e).split(":"),m=SYNC_ERR[c];return m?t(m)+(d.length?"（"+d.join(":").trim()+"）":""):String(e)};
-const syncOn=!!tauriApi&&!afApi,SYNC_ERR={addr:"位址格式不正確",connect:"無法連線，請確認位址正確、兩台裝置在同一網路，且來源裝置正在分享並停留在分享畫面；macOS 另須在「系統設定 → 隱私權與安全性 → 區域網路」允許 ArgoVault",auth:"配對碼錯誤或連線中斷",proto:"資料格式不符，兩台裝置的 App 版本可能不同",bind:"無法開啟連接埠",size:"資料庫過大，無法分享"};
+const syncOn=!!tauriApi&&!afApi,SYNC_ERR={addr:"位址格式不正確",connect:"無法連線，請確認位址正確（多個位址時選與本機同網段者，100 開頭多為 VPN 虛擬位址）、兩台裝置在同一 Wi-Fi（訪客網路或 AP 隔離會擋下），且來源裝置正在分享並停留在分享畫面、螢幕保持開啟；Android 來源裝置另須允許「附近的裝置」權限，macOS 另須在「系統設定 → 隱私權與安全性 → 區域網路」允許 ArgoVault",auth:"配對碼錯誤或連線中斷",proto:"資料格式不符，兩台裝置的 App 版本可能不同",bind:"無法開啟連接埠",size:"資料庫過大，無法分享"};
 let syT=null;
 function syncClose(){
  clearInterval(syT);syT=null;
@@ -2108,13 +2109,13 @@ function syncOpen(title){
 /* Android 17 起連線區域網路需執行期權限；尚未允許時先請求，請使用者允許後再按一次 */
 function syncLan(){
  try{if(!bioApi||typeof bioApi.lanOk==="undefined"||bioApi.lanOk())return true;bioApi.lanAsk()}catch{return true}
- toast("請允許 ArgoVault 存取附近裝置（區域網路），允許後再按一次",1);return false;
+ toast("請允許 ArgoVault 存取附近裝置（區域網路），允許後再按一次；若未跳出請求，請至系統設定 → 應用程式 → ArgoVault → 權限開啟「附近的裝置」",1);return false;
 }
 async function syncShare(){
  $(".more").open=false;if(!S||!syncLan())return;
  let r;try{r=await tauriApi.core.invoke("sync_share_start",{name:S.profile,data:[...rawVault()]})}catch(e){return toast(syncMsg(e),1)}
- const d=syncOpen("分享至其他裝置"),addr=(r.ip||t("（請至系統設定查看本機 IP）"))+(r.port!==r.defaultPort?":"+r.port:"");
- $("#syBody").innerHTML=`<p class="note">${t("在另一台裝置選「從其他裝置同步」，輸入下列位址與配對碼。兩台裝置須在同一網路；完成、取消或 5 分鐘後自動停止分享。")}</p><label>${t("位址")}</label><div class="hash">${esc(addr)}</div><label>${t("配對碼")}</label><div class="hash code">${esc(r.code)}</div>`;
+ const d=syncOpen("分享至其他裝置"),sfx=r.port!==r.defaultPort?":"+r.port:"",ips=(r.ips&&r.ips.length?r.ips:(r.ip?[r.ip]:[])).map(x=>x+sfx);
+ $("#syBody").innerHTML=`<p class="note">${t("在另一台裝置選「從其他裝置同步」，輸入下列位址與配對碼。兩台裝置須在同一網路；完成、取消或 5 分鐘後自動停止分享。")}</p><p class="note">${t("分享期間請停留在此畫面並保持螢幕開啟，離開 App 或鎖定會停止分享。若列出多個位址，選與另一台裝置同網段者（例如同為 192.168 開頭）；100 開頭多為 VPN 虛擬位址，同一 Wi-Fi 通常連不到。")}</p><label>${t("位址")}</label>${ips.length?ips.map(x=>`<div class="hash">${esc(x)}</div>`).join(""):`<div class="hash">${t("（請至系統設定查看本機 IP）")}</div>`}<label>${t("配對碼")}</label><div class="hash code">${esc(r.code)}</div>`;
  $("#syOk").hidden=true;d.showModal();
  syT=setInterval(async()=>{
   const st=await tauriApi.core.invoke("sync_share_state").catch(()=>"stopped");
