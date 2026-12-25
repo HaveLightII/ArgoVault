@@ -40,6 +40,14 @@ globalThis.ArgoVaultFill = {
       // A password-only page is step two of a two-step sign-in (the username
       // was entered on the previous page), so no username field is required.
       if (mode === "inspect") return { ok: true, kind: username ? "both" : "password", hasUser: !!username };
+      // Manual save reads the fields only when the user explicitly asks;
+      // the username may be empty on a password-only step and is then
+      // confirmed or filled in in the app's save dialog.
+      if (mode === "capture") {
+        if (!pass.value) return { ok: false, reason: "empty" };
+        return { ok: true, kind: username ? "both" : "password",
+          user: username ? username.value : "", password: pass.value };
+      }
       if (username && user) setValue(username, user);
       setValue(pass, password);
       pass.focus();

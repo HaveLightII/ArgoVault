@@ -614,6 +614,14 @@ tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.h
 - 擴充功能升至 1.1.5。測試：`npm test` 28 項通過（Node 24）；介面測試 41 項通過（含其他帳號搜尋、警示取消不填、確認後填入）；Rust `cargo test browser::` 5 項通過。
 - 尚未實機驗證：Mac 更新建置、重新連接瀏覽器（擴充功能 1.1.5，右鍵選單需重新載入擴充功能後出現）後，點圖示直接填入、右鍵網站設定停用、其他帳號警示確認。
 
+### 手動儲存此網站密碼（擴充功能 1.1.6，未發布）（2026-12-25）
+
+- 入口：右鍵擴充功能圖示新增「儲存此網站密碼到ArgoVault」（與「ArgoVault 網站設定」並列，`save=1` 直接開始）；選單視窗（網站設定或填入失敗後）亦有同名按鈕。點圖示維持直接填入不變。
+- 流程：僅使用者主動點擊才以 `fill.js` capture 模式讀取目前頁面表單（標準帳密同頁，或兩步驟第二步密碼單欄）；送原生 `kind:"save"` 請求至既有 App 儲存對話框，origin 明示、帳號可編輯、生物辨識優先，同網站同帳號相同密碼略過、密碼變更詢問更新、取消不覆蓋、多筆符合提示至保管庫選擇。密碼單欄時帳號預填兩步驟記住選擇（同 origin、3 分鐘內）的帳號，可修改；無記住選擇時於對話框補填。
+- 安全邊界：密碼不寫入擴充功能任何儲存，僅經原生通訊交給 App；未啟用（逐站停用）網站不擷取，明確提示先啟用；無密碼欄、密碼欄為空、identifier 單欄、多密碼欄、one-time-code、new-password、嵌入頁框維持拒絕並顯示原因，不靜默失敗。
+- 擴充功能升至 1.1.6。測試：`npm test` 30 項通過（Node 24，含 capture 擷取判定、入口與停用網站不擷取、更新確認）；介面測試 42 項通過（含手動儲存對話框新增、更新取消不覆蓋、確認更新）；Rust `cargo test browser::` 5 項通過。
+- 尚未實機驗證：Mac 更新建置、重新連接瀏覽器並重新載入擴充功能至 1.1.6 後，右鍵手動儲存、兩步驟第二步儲存、停用網站提示。未發布新版。
+
 ## 參考資料
 
 - Apple. (n.d.). *SecureEnclave*. Apple Developer Documentation. https://developer.apple.com/documentation/cryptokit/secureenclave  

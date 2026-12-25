@@ -41,19 +41,27 @@ chrome.runtime.onMessage.addListener((data, sender, reply) => {
 // Clicking the icon starts filling right away when the site is enabled (the
 // window only reports progress); the right-click menu opens the same window
 // without auto-filling, so enabling/disabling a site stays reachable.
-function openMenu(tab, menuOnly) {
+function openMenu(tab, mode) {
   if (Number.isInteger(tab?.id)) chrome.windows.create({
-    url:chrome.runtime.getURL("popup.html") + "?tab=" + tab.id + (menuOnly ? "&menu=1" : ""),
+    url:chrome.runtime.getURL("popup.html") + "?tab=" + tab.id + (mode ? "&" + mode + "=1" : ""),
     type:"popup", width:420, height:290, focused:true
   }).catch(() => {});
 }
-chrome.action.onClicked.addListener(tab => openMenu(tab, false));
-chrome.runtime.onInstalled.addListener(() => {
+chrome.action.onClicked.addListener(tab => openMenu(tab, ""));
+chrome.runtime.onInstalled.addListener(async () => {
+  const zh = chrome.i18n.getUILanguage().startsWith("zh");
+  await chrome.contextMenus.removeAll().catch(() => {});
+  chrome.contextMenus.create({
+    id:"save-site", contexts:["action"],
+    title:zh ? "儲存此網站密碼到ArgoVault" : "Save this site's password to ArgoVault"
+  });
   chrome.contextMenus.create({
     id:"site-settings", contexts:["action"],
-    title:chrome.i18n.getUILanguage().startsWith("zh") ? "ArgoVault 網站設定" : "ArgoVault site settings"
+    title:zh ? "ArgoVault 網站設定" : "ArgoVault site settings"
   });
 });
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (info.menuItemId === "site-settings") openMenu(tab, true);
+  if (info.menuItemId === "site-settings") openMenu(tab, "menu");
+  // Manual save: only this explicit click reads the page's password field.
+  if (info.menuItemId === "save-site") openMenu(tab, "save");
 });

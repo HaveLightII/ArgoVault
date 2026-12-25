@@ -36,7 +36,7 @@ function worker({ granted = true, enabled = true } = {}) {
 
 test('native host trusts the bundled extension ID', () => {
   assert.ok(source('src-tauri/src/browser/mod.rs').includes('"' + extension + '"'));
-  assert.equal(manifest.version, '1.1.5');
+  assert.equal(manifest.version, '1.1.6');
   assert.deepEqual(manifest.optional_host_permissions, ['https://*/*']);
   assert.equal(manifest.host_permissions, undefined);
 });
@@ -130,6 +130,23 @@ test('fill page helper accepts one standard password field and rejects ambiguous
   assert.equal(run([new FakeInput('email', 'username'), new FakeInput('text')])('inspect', origin).ok, false);
   assert.equal(run([new FakeInput('email', 'username'), new FakeInput('email', 'email')])('inspect', origin).ok, false);
 
+  // Manual save capture: standard form returns both fields, a password-only
+  // step returns an empty username for the app dialog to confirm, and an
+  // empty password or identifier-only page is rejected.
+  const captureUser = new FakeInput('email', 'username'); captureUser.value = 'alice@example.test';
+  const capturePass = new FakeInput('password', 'current-password'); capturePass.value = 'secret';
+  const captured = run([captureUser, capturePass])('capture', origin);
+  assert.deepEqual([captured.ok, captured.kind, captured.user, captured.password],
+    [true, 'both', 'alice@example.test', 'secret']);
+  const stepTwoPass = new FakeInput('password', 'current-password'); stepTwoPass.value = 'secret';
+  const stepTwo = run([stepTwoPass])('capture', origin);
+  assert.deepEqual([stepTwo.ok, stepTwo.kind, stepTwo.user], [true, 'password', '']);
+  assert.equal(run([new FakeInput('password', 'current-password')])('capture', origin).reason, 'empty');
+  const identifierCapture = new FakeInput('email', 'username'); identifierCapture.value = 'alice@example.test';
+  assert.equal(run([identifierCapture])('capture', origin).ok, false);
+  const newPassCapture = new FakeInput('password', 'new-password'); newPassCapture.value = 'secret';
+  assert.equal(run([newPassCapture])('capture', origin).ok, false);
+
   const twoPasswords = run([new FakeInput('password'), new FakeInput('password')]);
   assert.equal(twoPasswords('inspect', origin).ok, false);
   const otp = run([new FakeInput('password', 'one-time-code')]);
@@ -164,9 +181,9 @@ test('icon click fills directly on enabled sites, site settings stay reachable',
   assert.ok(popup.includes('if (enabled && params.get("menu") !== "1") startFill();'));
   assert.ok(popup.includes('fillButton.onclick = startFill;'));
   const background = source('browser-extension/background.js');
-  assert.ok(background.includes('chrome.action.onClicked.addListener(tab => openMenu(tab, false));'));
+  assert.ok(background.includes('chrome.action.onClicked.addListener(tab => openMenu(tab, ""));'));
   assert.ok(background.includes('contexts:["action"]'));
-  assert.ok(background.includes('openMenu(tab, true)'));
+  assert.ok(background.includes('openMenu(tab, "menu")'));
   assert.ok(manifest.permissions.includes('contextMenus'));
 });
 
@@ -184,4 +201,36 @@ test('fill list offers other accounts behind a mismatch warning', () => {
   // Two-step remembered choice may be an other-account record confirmed on
   // step one, so step two searches every record.
   assert.ok(html.includes('const matches=allRecs.filter(r=>r.id===req.autoRec.recId'));
+});
+
+test('manual save is an explicit right-click and menu action, never on disabled sites', () => {
+  const background = source('browser-extension/background.js');
+  assert.ok(background.includes('id:"save-site"'));
+  assert.ok(background.includes('儲存此網站密碼到ArgoVault'));
+  assert.ok(background.includes('openMenu(tab, "save")'));
+  // Icon click still fills directly; manual save does not replace it.
+  assert.ok(background.includes('chrome.action.onClicked.addListener(tab => openMenu(tab, ""));'));
+  const popup = source('browser-extension/popup.js');
+  assert.ok(popup.includes('saveButton.onclick = startSave;'));
+  assert.ok(popup.includes('pageCall("capture")'));
+  assert.ok(popup.includes('{ kind: "save", url: origin, user: captured.user, password: captured.password }'));
+  // A disabled site reads nothing: both the auto-start and the button are
+  // gated on the site being enabled, with an explicit message.
+  assert.ok(popup.includes('if (params.get("save") === "1")'));
+  assert.ok(popup.includes('未啟用儲存與填入，未擷取密碼'));
+  assert.ok(popup.includes('saveButton.hidden = !enabled;'));
+  // The extension never persists the captured password.
+  assert.ok(!popup.includes('storage.local.set({ [origin]: captured'));
+});
+
+test('save dialog confirms updates and prefills the remembered two-step username', () => {
+  const html = source('src/index.html');
+  // Same site + username: identical password is skipped, a changed password
+  // is only written after the update confirmation, cancelling saves nothing.
+  assert.ok(html.includes('if(matches.some(r=>r.password===req.password)){closeSiteSave("此帳號與密碼已儲存");return}'));
+  assert.ok(html.includes('要更新「{profile}」內 {url} 的帳號「{user}」密碼嗎？'));
+  assert.ok(html.includes('if(!yes){closeSiteSave();return}'));
+  // Password-only manual save prefills the username remembered from step
+  // one of the same origin; it stays editable in the dialog.
+  assert.ok(html.includes('lastFillChoice.origin===req.url&&Date.now()<lastFillChoice.until?lastFillChoice.user:""'));
 });

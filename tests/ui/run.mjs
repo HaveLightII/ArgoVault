@@ -565,6 +565,45 @@ await step("桌面瀏覽器填入：符合紀錄優先，其他帳號須警示�
   assert(completes.length === 2 && completes[1][1].user === "bw-user" && completes[1][1].password === "Bw-Pw-1!", JSON.stringify(calls));
 });
 
+await step("手動儲存對話框：新增紀錄，更新須確認、取消不覆蓋", async () => {
+  const before = (await ids()).length;
+  const sendSave = (id, user, password) => page.evaluate(([id, user, password]) => {
+    window.__fake.setBrowserRequest({ id, kind: "save", url: "https://manual.example", user, password });
+    window.__fake.log.listeners["browser-pending"]();
+  }, [id, user, password]);
+  await sendSave("save-1", "manual-user", "Manual-Pw-1!");
+  await page.locator("#dlgSiteSave[open]").waitFor();
+  assert((await page.locator("#siteSource").innerText()).includes("https://manual.example"), "儲存來源");
+  assert((await page.locator("#siteUser").inputValue()) === "manual-user", "帳號帶入");
+  await page.fill("#siteMaster", PW);
+  await clearToast();
+  await page.click("#siteSubmit");
+  await page.locator("#dlgSiteSave[open]").waitFor({ state: "detached" });
+  await waitToast(/已加密儲存/);
+  assert((await ids()).length === before + 1, "手動儲存應新增一筆");
+  // Same site and username with a changed password asks before updating;
+  // cancelling keeps the old password and adds nothing.
+  await sendSave("save-2", "manual-user", "Manual-Pw-2!");
+  await page.locator("#dlgSiteSave[open]").waitFor();
+  await page.fill("#siteMaster", PW);
+  await page.click("#siteSubmit");
+  await page.locator("#dlgAsk[open]").waitFor();
+  assert((await page.locator("#askMsg").innerText()).includes("manual-user"), "更新確認");
+  await page.click("#askNo");
+  await page.locator("#dlgSiteSave[open]").waitFor({ state: "detached" });
+  assert((await ids()).length === before + 1, "取消更新不應新增");
+  await sendSave("save-3", "manual-user", "Manual-Pw-2!");
+  await page.locator("#dlgSiteSave[open]").waitFor();
+  await page.fill("#siteMaster", PW);
+  await clearToast();
+  await page.click("#siteSubmit");
+  await page.locator("#dlgAsk[open]").waitFor();
+  await page.click("#askOk");
+  await page.locator("#dlgSiteSave[open]").waitFor({ state: "detached" });
+  await waitToast(/已加密儲存/);
+  assert((await ids()).length === before + 1, "確認更新不應新增");
+});
+
 await step("設定頁顯示瀏覽器連接狀態並可中斷連接", async () => {
   await page.click("#bSet");
   await page.locator("#dlgSet[open]").waitFor();

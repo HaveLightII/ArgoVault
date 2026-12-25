@@ -1454,7 +1454,7 @@ function presentSiteSave(req){
  }
  siteRequest=req;
  $("#siteSource").textContent=req.cert?t("App：{label}（{pkg}）",req):req.pkg?t("請確認 {pkg} 提供的網站為 {url}",req):t("網站：{url}",req);
- $("#siteUser").value=req.user;
+ $("#siteUser").value=req.user||(!req.pkg&&typeof lastFillChoice!=="undefined"&&lastFillChoice&&lastFillChoice.origin===req.url&&Date.now()<lastFillChoice.until?lastFillChoice.user:"");
  $("#siteProfile").replaceChildren(...names.map(name=>new Option(name,name)));
  const preferred=saveApi?cfg.last:S?.profile||$("#uSel").value;
  $("#siteProfile").value=names.includes(preferred)?preferred:names[0];
