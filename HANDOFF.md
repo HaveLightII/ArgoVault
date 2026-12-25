@@ -631,6 +631,14 @@ tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.h
 - 測試：Rust `cargo test browser::` 6 項通過（含 `returnsToBrowserUnlessAppInUse` 判定組合）；`npm test` 30 項通過（Node 24）。擴充功能未改版（仍 1.1.6）。
 - 尚未實機驗證：Mac 更新建置後，瀏覽器前景填入完成視窗隱藏並回到 Chrome、App 冷啟動填入完成隱藏、正在用 App 時儲存請求完成不隱藏、隱藏後點 Dock 圖示叫回；Windows／Linux 隱藏與叫回。未發布新版。
 
+### macOS 固定簽章（未發布）（2026-12-25）
+
+- 根因實測確認：Mac 自建版 adhoc 簽章（`Signature=adhoc`，TeamIdentifier 未設定），身分隨建置改變，本機網路權限清單顯示允許但區網同步仍 `No route to host (os error 65)`；系統 `ping`／`nc` 連手機 47826 皆通，終端機直接執行 `Contents/MacOS/pypasswords`（權限歸終端機）同步成功並進入匯入畫面；`tccutil` 無法重置 LocalNetwork。手機 Host 與區網本身正常（Linux 裝置 TCP 連通驗證）。
+- 修法：同一張自簽程式碼簽署憑證（建議名稱 `ArgoVault Local Signing`）供 Mac 本機與 GitHub CI 共用，名稱不寫入 repo，以環境變數 `APPLE_SIGNING_IDENTITY` 注入（Tauri 以它覆寫 `bundle.macOS.signingIdentity`，專案未設定該欄位）。Ubuntu 不能建置 macOS App，僅 Linux／Android。
+- 新增 `docs/macos-signing.md`（建憑證、信任設定、本機建置、CI secret、驗證、限制）；`scripts/buildMacos.mjs` 與 `npm run build:macos`：先確認鑰匙圈有該身分才建置 app 與 dmg，缺身分停止不退回 adhoc（明確 `APPLE_SIGNING_IDENTITY=-` 才用 adhoc），建置後 `codesign --verify` 並印出身分。
+- release workflow macOS job 新增匯入步驟：secret `MACOS_SIGNING_CERTIFICATE_P12`（.p12 base64）、`MACOS_SIGNING_CERTIFICATE_PASSWORD`、`MACOS_SIGNING_IDENTITY`（未設預設 `ArgoVault Local Signing`）存在時匯入隨機密碼臨時鑰匙圈並設定 `APPLE_SIGNING_IDENTITY` 簽署 app 與 dmg；secret 不存在跳過維持 adhoc，不影響現行 release。macOS 驗證步驟加印 `Authority` 等簽章身分。憑證私鑰不進 repo。
+- 尚未實機驗證：使用者在 Mac 建自簽憑證、`npm run build:macos` 後 `Authority` 固定、首次重新授權本機網路、更新建置權限保留、Touch ID 是否需重新啟用；GitHub secret 設定後 CI dmg 身分。未發布新版。
+
 ## 參考資料
 
 - Apple. (n.d.). *SecureEnclave*. Apple Developer Documentation. https://developer.apple.com/documentation/cryptokit/secureenclave  

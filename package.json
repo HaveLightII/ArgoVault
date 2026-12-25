@@ -6,7 +6,8 @@
   "scripts": {
     "tauri": "tauri",
     "test": "node --test \"tests/*.test.cjs\"",
-    "test:ui": "node tests/ui/run.mjs"
+    "test:ui": "node tests/ui/run.mjs",
+    "build:macos": "node scripts/buildMacos.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"

@@ -115,11 +115,14 @@ npm run tauri android build -- --apk --target aarch64
 
 輸出為 `src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk`，需自行對齊並簽署後才能安裝（例如以 uber-apk-signer）。改了 `src/index.html` 必須重新建置；建置時會自動複製一份給自動填入畫面與儲存彈窗（`assets/argovault-af.html`，為建置產物，不納入版控）。
 
-macOS 版：  
+macOS 版（只能在 Mac 上建置；Ubuntu 僅建置 Linux 與 Android）：  
 
 ```
-npm run tauri build -- --bundles dmg
+export APPLE_SIGNING_IDENTITY="ArgoVault Local Signing"
+npm run build:macos
 ```
+
+固定簽章身分可避免 adhoc 建置使 macOS 本機網路權限失效（區網同步 `No route to host`）。自簽憑證建立、CI secret 設定與驗證步驟見 [docs/macos-signing.md](docs/macos-signing.md)。  
 
 Windows 版（需要 Microsoft C++ Build Tools 與 WebView2 Runtime）：  
 
@@ -279,11 +282,14 @@ npm run tauri android build -- --apk --target aarch64
 
 The output is `src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk`; align and sign it yourself before installing (for example with uber-apk-signer). Changing `src/index.html` requires a rebuild; the build also copies it for the autofill screen and save popup (`assets/argovault-af.html`, a build artifact that is not tracked in git).
 
-macOS:  
+macOS (build on a Mac only; Ubuntu builds Linux and Android):  
 
 ```
-npm run tauri build -- --bundles dmg
+export APPLE_SIGNING_IDENTITY="ArgoVault Local Signing"
+npm run build:macos
 ```
+
+A stable signing identity keeps the macOS Local Network permission valid across rebuilds (adhoc builds break LAN sync with `No route to host`). See [docs/macos-signing.md](docs/macos-signing.md) for the self-signed certificate, CI secrets and verification steps.  
 
 Windows (requires Microsoft C++ Build Tools and the WebView2 Runtime):  
 

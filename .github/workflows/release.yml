@@ -44,11 +44,37 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev
 
+      - name: Import macOS signing certificate
+        if: runner.os == 'macOS'
+        env:
+          CERTIFICATE_P12: ${{ secrets.MACOS_SIGNING_CERTIFICATE_P12 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_SIGNING_CERTIFICATE_PASSWORD }}
+          SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+        run: |
+          if [[ -z "$CERTIFICATE_P12" ]]; then
+            echo "MACOS_SIGNING_CERTIFICATE_P12 secret not set; falling back to adhoc signing."
+            exit 0
+          fi
+          identity="${SIGNING_IDENTITY:-ArgoVault Local Signing}"
+          p12="$RUNNER_TEMP/signing.p12"
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychainPassword="$(uuidgen)"
+          printf '%s' "$CERTIFICATE_P12" | base64 --decode > "$p12"
+          security create-keychain -p "$keychainPassword" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychainPassword" "$keychain"
+          security import "$p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychainPassword" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          rm "$p12"
+          security find-identity -v -p codesigning "$keychain"
+          echo "APPLE_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
+
       - name: Build installers
         run: |
           npm ci
           args=(--bundles "${{ matrix.bundles }}")
-          if [[ "$RUNNER_OS" == macOS ]]; then
+          if [[ "$RUNNER_OS" == macOS && -z "${APPLE_SIGNING_IDENTITY:-}" ]]; then
             args+=(--config '{"bundle":{"macOS":{"signingIdentity":"-"}}}')
           fi
           npm run tauri build -- "${args[@]}" -- --locked
@@ -94,6 +120,7 @@ jobs:
           binary=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")
           lipo "$app/Contents/MacOS/$binary" -verify_arch arm64
           codesign --verify --deep --strict "$app"
+          codesign -dvvv "$app" 2>&1 | grep -E "^(Identifier|Authority|Signature|TeamIdentifier)=" || true
           mkdir dist
           cp "$dmg" dist/
 
