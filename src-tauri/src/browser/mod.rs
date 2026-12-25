@@ -26,7 +26,14 @@ fn valid_origin(url: &str) -> bool {
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
-pub struct Login { url: String, user: String, password: String }
+pub struct Login {
+    url: String, user: String, password: String,
+    // True only for the save that follows filling a generated password:
+    // the dialog then offers updating an existing account instead of
+    // auto-saving (possibly as a duplicate) after biometric unlock.
+    #[serde(default)]
+    generated: bool,
+}
 impl Login {
     fn valid(&self) -> bool {
         // An empty password is a manual save from a page without a
@@ -42,17 +49,18 @@ impl Login {
 struct NativeRequest {
     kind: Option<String>, url: String,
     user: Option<String>, password: Option<String>, step: Option<String>,
+    generated: Option<bool>,
 }
 enum Parsed { Save(Login), Fill(String, Option<String>), Generate(String) }
 fn parse_request(bytes: &[u8]) -> Option<Parsed> {
     let req: NativeRequest = serde_json::from_slice(bytes).ok()?;
     match req.kind.as_deref() {
         None | Some("save") => {
-            let login = Login { url: req.url, user: req.user?, password: req.password? };
+            let login = Login { url: req.url, user: req.user?, password: req.password?, generated: req.generated.unwrap_or(false) };
             login.valid().then_some(Parsed::Save(login))
         }
         Some("fill") => {
-            if req.user.is_some() || req.password.is_some() || !valid_origin(&req.url) { return None; }
+            if req.user.is_some() || req.password.is_some() || req.generated.is_some() || !valid_origin(&req.url) { return None; }
             // step 只描述表單型態（user／password／both），供兩步驟登入第二步
             // 沿用第一步所選紀錄；未知值一律拒絕，缺省相容舊版擴充功能。
             if !matches!(req.step.as_deref(), None | Some("user" | "password" | "both")) { return None; }
@@ -62,7 +70,7 @@ fn parse_request(bytes: &[u8]) -> Option<Parsed> {
         // app confirms the site and generates with its own settings; no
         // credential travels from the extension to the app.
         Some("generate") => {
-            if req.user.is_some() || req.password.is_some() || req.step.is_some()
+            if req.user.is_some() || req.password.is_some() || req.step.is_some() || req.generated.is_some()
                 || !valid_origin(&req.url) { return None; }
             Some(Parsed::Generate(req.url))
         }
@@ -114,6 +122,7 @@ pub struct Request {
     #[serde(skip_serializing_if = "Option::is_none")] step: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")] user: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")] password: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")] generated: bool,
 }
 
 #[tauri::command]
@@ -130,6 +139,7 @@ pub fn browser_claim(app: AppHandle) -> Option<Request> {
     if ticket.kind == "save" && login.is_none() { return None; }
     Some(Request {
         id: ticket.id.clone(), kind: ticket.kind, url: ticket.url.clone(), step: ticket.step.clone(),
+        generated: login.as_ref().is_some_and(|l| l.generated),
         user: login.as_ref().map(|l| l.user.clone()), password: login.map(|l| l.password),
     })
 }
@@ -345,6 +355,11 @@ mod tests {
         // Manual save without a capturable form carries only the origin;
         // the app dialog collects the credentials and rejects empty ones.
         assert!(matches!(parse_request(br#"{"kind":"save","url":"https://example.com","user":"","password":""}"#), Some(Parsed::Save(_))));
+        // The save after filling a generated password is marked, so the
+        // dialog can offer updating an existing account instead of
+        // auto-saving; the marker is only valid on save requests.
+        assert!(matches!(parse_request(br#"{"kind":"save","url":"https://example.com","user":"u","password":"p","generated":true}"#),
+            Some(Parsed::Save(login)) if login.generated));
     }
     #[test]
     fn rejects_unsafe_browser_requests() {
@@ -359,6 +374,8 @@ mod tests {
             br#"{"kind":"generate","url":"https://example.com","password":"p"}"#.as_slice(),
             br#"{"kind":"generate","url":"https://example.com","user":"u"}"#.as_slice(),
             br#"{"kind":"generate","url":"https://example.com","step":"both"}"#.as_slice(),
+            br#"{"kind":"fill","url":"https://example.com","generated":true}"#.as_slice(),
+            br#"{"kind":"generate","url":"https://example.com","generated":true}"#.as_slice(),
         ] { assert!(parse_request(bytes).is_none()); }
     }
     #[test]

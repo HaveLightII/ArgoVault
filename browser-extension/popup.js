@@ -139,7 +139,7 @@
           return;
         }
         const retry = await chrome.runtime.sendNativeMessage("com.havelight.argovault",
-          { kind: "save", url: origin, user: pendingGenerated.user, password: pendingGenerated.password });
+          { kind: "save", url: origin, user: pendingGenerated.user, password: pendingGenerated.password, generated: true });
         if (retry?.ok) {
           pendingGenerated = null;
           status.textContent = msg("已交給 ArgoVault，請在 App 核對網站與帳號後確認儲存，再自行送出表單。",
@@ -252,7 +252,7 @@
       }
       pendingGenerated = { user: typeof filled.user === "string" ? filled.user : "", password: result.password };
       const saved = await chrome.runtime.sendNativeMessage("com.havelight.argovault",
-        { kind: "save", url: origin, user: pendingGenerated.user, password: pendingGenerated.password })
+        { kind: "save", url: origin, user: pendingGenerated.user, password: pendingGenerated.password, generated: true })
         .catch(() => null);
       if (saved?.ok) {
         pendingGenerated = null;

@@ -730,6 +730,83 @@ await step("桌面瀏覽器生成亂數密碼：核對網站後以生成器設�
   assert(/[a-z]/.test(password) && /[A-Z]/.test(password) && /\d/.test(password), "生成字元類別");
 });
 
+await step("儲存對話框選擇既有帳號更新：亂數密碼、搜尋、取消不變更、網站不符警示", async () => {
+  const before = (await ids()).length;
+  const sendSave = (id, url, user, password, generated) => page.evaluate(([id, url, user, password, generated]) => {
+    window.__fake.setBrowserRequest({ id, kind: "save", url, user, password, generated });
+    window.__fake.log.listeners["browser-pending"]();
+  }, [id, url, user, password, generated]);
+  const fillCheck = async (id, url, name) => {
+    await page.evaluate(([id, url]) => {
+      window.__fake.setBrowserRequest({ id, kind: "fill", url });
+      window.__fake.log.listeners["browser-pending"]();
+    }, [id, url]);
+    await page.locator("#dlgBrowserFill[open]").waitFor();
+    await page.fill("#browserFillMaster", PW);
+    await page.click("#browserFillUnlock");
+    await page.locator("[data-browser-fill]", { hasText: name }).click();
+    await page.locator("#dlgBrowserFill[open]").waitFor({ state: "detached" });
+    const calls = await page.evaluate(() => window.__fake.log.browser);
+    return calls.filter(c => Array.isArray(c) && c[0] === "browser_fill_complete").at(-1)[1];
+  };
+  // Generated password with a username that matches no record: the dialog
+  // hints at updating an existing account instead of saving a duplicate.
+  await sendSave("save-gen", "https://manual.example", "wrong-user", "Generated-Pw-9!", true);
+  await page.locator("#dlgSiteSave[open]").waitFor();
+  assert((await page.locator("#siteStatus").innerText()).includes("選擇既有帳號更新"), "亂數儲存提示");
+  assert((await page.locator("#sitePassword").inputValue()) === "Generated-Pw-9!", "亂數密碼帶入");
+  await page.fill("#siteMaster", PW);
+  await page.click("#siteExisting");
+  await page.locator("[data-site-existing]", { hasText: "manual-user" }).waitFor();
+  // Matching-site records come first; search covers every record.
+  const listed = await page.locator("[data-site-existing]").allInnerTexts();
+  assert(listed[0].includes("manual-user") || listed[0].includes("blank-user"), "符合網站優先：" + listed.join(" | "));
+  await page.fill("[data-site-existing-search]", "bw-user");
+  assert((await page.locator("[data-site-existing]").count()) === 1, "搜尋既有帳號");
+  await page.fill("[data-site-existing-search]", "");
+  await page.locator("[data-site-existing]", { hasText: "manual-user" }).waitFor();
+  // Cancelling the overwrite confirmation changes nothing and keeps the list.
+  await page.locator("[data-site-existing]", { hasText: "manual-user" }).click();
+  await page.locator("#dlgAsk[open]").waitFor();
+  const confirmText = await page.locator("#askMsg").innerText();
+  assert(confirmText.includes("manual-user") && confirmText.includes("https://manual.example") && confirmText.includes("舊密碼不會保留"), "更新確認：" + confirmText);
+  await page.click("#askNo");
+  await page.locator("#dlgAsk[open]").waitFor({ state: "detached" });
+  assert(await page.locator("#dlgSiteSave[open]").count() === 1, "取消後對話框仍在");
+  // Confirming updates only the password; username and site link stay.
+  await clearToast();
+  await page.locator("[data-site-existing]", { hasText: "manual-user" }).click();
+  await page.locator("#dlgAsk[open]").waitFor();
+  await page.click("#askOk");
+  await page.locator("#dlgSiteSave[open]").waitFor({ state: "detached" });
+  await waitToast(/已更新既有帳號密碼/);
+  assert((await ids()).length === before, "更新既有帳號不應新增");
+  const filled = await fillCheck("fill-manual", "https://manual.example", "manual-user");
+  assert(filled.user === "manual-user" && filled.password === "Generated-Pw-9!", "更新後填入：" + JSON.stringify(filled));
+  // Blank dialog (no username): choosing an existing account first asks for
+  // the master password; Enter unlocks into the list. A record set for
+  // another website warns before overwriting, and cancelling keeps it.
+  await sendSave("save-other", "https://other.example", "", "Other-Pw-1!", false);
+  await page.locator("#dlgSiteSave[open]").waitFor();
+  await page.click("#siteExisting");
+  assert((await page.locator("#siteStatus").innerText()).includes("請輸入主碼"), "未解鎖先提示主碼");
+  await page.fill("#siteMaster", PW);
+  await page.press("#siteMaster", "Enter");
+  await page.locator("[data-site-existing-search]").waitFor();
+  await page.fill("[data-site-existing-search]", "bw-user");
+  await page.locator("[data-site-existing]", { hasText: "bw-user" }).click();
+  await page.locator("#dlgAsk[open]").waitFor();
+  const warn = await page.locator("#askMsg").innerText();
+  assert(warn.includes("警告") && warn.includes("https://other.example") && warn.includes("https://bw.example") && warn.includes("舊密碼不會保留"), "網站不符警示：" + warn);
+  await page.click("#askNo");
+  await page.locator("#dlgAsk[open]").waitFor({ state: "detached" });
+  assert(await page.locator("#dlgSiteSave[open]").count() === 1, "警示取消後對話框仍在");
+  await page.click("#siteCancel");
+  await page.locator("#dlgSiteSave[open]").waitFor({ state: "detached" });
+  const bw = await fillCheck("fill-bw", "https://bw.example", "bw-user");
+  assert(bw.password === "Bw-Pw-1!", "取消不變更：" + JSON.stringify(bw));
+});
+
 await step("設定頁顯示瀏覽器連接狀態並可中斷連接", async () => {
   await page.click("#bSet");
   await page.locator("#dlgSet[open]").waitFor();

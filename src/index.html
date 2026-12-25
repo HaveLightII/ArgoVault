@@ -253,6 +253,8 @@ body.afq #afLink{align-self:center;margin:0;padding:20px;border-radius:16px;back
  <label for="siteProfile">設定檔</label><select id="siteProfile" data-nt></select>
  <label for="siteMaster">主碼</label><input type="password" id="siteMaster" autocomplete="off" enterkeyhint="go">
  <p id="siteStatus" class="note" role="status" data-nt></p>
+ <button class="btn gh full" id="siteExisting" type="button">選擇既有帳號更新</button>
+ <div id="siteExistingList" data-nt></div>
  <button class="btn gh full" id="siteBio" type="button" hidden>使用生物辨識儲存</button>
  <div class="fa"><button class="btn gh" id="siteCancel" type="button">取消</button><span class="sp"></span><button class="btn pri" id="siteSubmit" type="button">儲存</button></div>
 </dialog>
@@ -674,6 +676,22 @@ const EN={
 "沒有符合此 App 的紀錄。可按「顯示所有紀錄」手動選擇；在 App 登入後依系統提示儲存，即可連結。":"No record matches this app. Tap Show all records to choose manually. To link it, sign in to the app and accept the system save prompt.",
 "登入帳號":"Login username",
 "使用生物辨識儲存":"Save with biometrics",
+"選擇既有帳號更新":"Update an existing account",
+"搜尋既有帳號":"Search existing accounts",
+"符合此網站的紀錄":"Records matching this website",
+"符合此 App 的紀錄":"Records matching this app",
+"選擇要更新密碼的既有帳號；帳號與網站連結不變，舊密碼不會保留。":"Choose the existing account whose password to update. The username and website links stay unchanged, and the old password is not kept.",
+"請輸入主碼後按 Enter，或使用生物辨識解鎖，再選擇既有帳號。":"Enter the master password and press Enter, or unlock with biometrics, then choose an existing account.",
+"已填入亂數密碼：可選擇既有帳號更新其密碼，或直接儲存為新紀錄。請先完成儲存再送出表單。":"A generated password was filled. Update an existing account with it, or save it as a new record. Finish saving before submitting the form.",
+"有多筆紀錄符合此網站與帳號，請選擇要更新的既有帳號。":"Several records match this website and username. Choose the existing account to update.",
+"有多筆紀錄符合此 App 與帳號，請選擇要更新的既有帳號。":"Several records match this app and username. Choose the existing account to update.",
+"所選紀錄已是這個密碼，不需更新。":"The chosen record already has this password; no update is needed.",
+"已更新既有帳號密碼":"Existing account password updated",
+"警告：目前網站是 {url}，所選紀錄設定的網站是 {sites}，兩者不一致。請先確認這不是仿冒網站。\n":"Warning: the current website is {url}, but the chosen record is set for {sites}. Make sure this is not a look-alike site first.\n",
+"警告：目前 App 是 {label}（{pkg}），所選紀錄連結的 App 是 {apps}，兩者不一致。請先確認這是可信來源。\n":"Warning: the current app is {label} ({pkg}), but the chosen record is linked to {apps}. Make sure this is a trusted source first.\n",
+"要以目前密碼更新「{profile}」的紀錄「{name}」嗎？\n帳號：{user}\n網站：{sites}\n更新後舊密碼不會保留，帳號與網站連結不變。":"Update record \u201c{name}\u201d in profile \u201c{profile}\u201d with the current password?\nUsername: {user}\nWebsite: {sites}\nThe old password will not be kept; the username and website links stay unchanged.",
+"要以目前密碼更新「{profile}」的紀錄「{name}」嗎？\n帳號：{user}\nApp：{apps}\n更新後舊密碼不會保留，帳號與 App 連結不變。":"Update record \u201c{name}\u201d in profile \u201c{profile}\u201d with the current password?\nUsername: {user}\nApp: {apps}\nThe old password will not be kept; the username and app links stay unchanged.",
+"（未設定 App）":"(no app linked)",
 "儲存至「{n}」":"Save to “{n}”",
 "請確認 {pkg} 提供的網站為 {url}":"Check the website reported by {pkg}: {url}",
 "儲存請求已失效，請重新提交網站表單。":"Save request expired. Submit the form again.",
@@ -1462,13 +1480,15 @@ function closeSiteSave(notice=""){
  const req=siteRequest;if(!req)return;
  siteRequest=null;clearTimeout(siteTimer);
  if(req.confirming&&$("#dlgAsk").open)$("#askNo").click();
+ if(req.opened)drop(req.opened);
  req.password="";
- $("#siteMaster").value="";$("#siteUser").value="";$("#sitePassword").value="";$("#sitePassword").type="password";$("#sitePwEye").textContent=t("顯示");$("#siteSource").textContent="";$("#siteStatus").textContent="";
+ $("#siteMaster").value="";$("#siteUser").value="";$("#sitePassword").value="";$("#sitePassword").type="password";$("#sitePwEye").textContent=t("顯示");$("#siteSource").textContent="";$("#siteStatus").textContent="";$("#siteExistingList").innerHTML="";
  siteDialog.close();finishSiteRequest(req.id,notice);
  if(notice&&!siteChannel)toast(notice);
 }
 function siteControls(busy){
- for(const id of ["siteSubmit","siteBio","siteProfile","siteMaster","siteUser","sitePassword","sitePwEye"])$("#"+id).disabled=busy;
+ for(const id of ["siteSubmit","siteBio","siteExisting","siteProfile","siteMaster","siteUser","sitePassword","sitePwEye"])$("#"+id).disabled=busy;
+ for(const el of $("#siteExistingList").querySelectorAll("button,input"))el.disabled=busy;
  $("#siteBio").hidden=!bioHas($("#siteProfile").value);
 }
 function receiveSiteSave(message){
@@ -1489,6 +1509,7 @@ function presentSiteSave(req){
   if(!siteChannel)toast(notice,1);
   return;
  }
+ req.opened=null;req.raw=null;req.openedProfile="";req.showExisting=false;req.existingQuery="";req.existingPending=false;
  siteRequest=req;
  $("#siteSource").textContent=req.cert?t("App：{label}（{pkg}）",req):req.pkg?t("請確認 {pkg} 提供的網站為 {url}",req):t("網站：{url}",req);
  $("#siteUser").value=req.user||(!req.pkg&&typeof lastFillChoice!=="undefined"&&lastFillChoice&&lastFillChoice.origin===req.url&&Date.now()<lastFillChoice.until?lastFillChoice.user:"");
@@ -1498,11 +1519,15 @@ function presentSiteSave(req){
  $("#siteProfile").replaceChildren(...names.map(name=>new Option(name,name)));
  const preferred=saveApi?cfg.last:S?.profile||$("#uSel").value;
  $("#siteProfile").value=names.includes(preferred)?preferred:names[0];
+ $("#siteExistingList").innerHTML="";
+ $("#siteStatus").textContent=req.generated?t("已填入亂數密碼：可選擇既有帳號更新其密碼，或直接儲存為新紀錄。請先完成儲存再送出表單。"):"";
  $("#siteCancel").disabled=false;siteControls(false);
  siteDialog.showModal();
  siteTimer=setTimeout(()=>{if(!req.writing){closeSiteSave("儲存請求已失效，請重新提交網站表單。")}},90000);
- /* 預選的設定檔已啟用生物辨識時直接跳出驗證，通過即儲存；取消後可改帳號、設定檔或輸入主碼。只在對話框出現時跳一次，切換設定檔不跳 */
- if(bioFirst()&&!bioBusy&&$("#siteUser").value.trim()&&$("#sitePassword").value&&bioHas($("#siteProfile").value)){$("#siteBio").focus();saveSiteLogin(true)}
+ /* 預選的設定檔已啟用生物辨識時直接跳出驗證，通過即儲存；取消後可改帳號、設定檔或輸入主碼。只在對話框出現時跳一次，切換設定檔不跳。
+    亂數填入後的儲存不自動儲存：改密碼時帳號可能未帶入或與既有紀錄不同，須讓使用者先選既有帳號更新或明確儲存為新紀錄，避免另存重複紀錄。 */
+ if(!req.generated&&bioFirst()&&!bioBusy&&$("#siteUser").value.trim()&&$("#sitePassword").value&&bioHas($("#siteProfile").value)){$("#siteBio").focus();saveSiteLogin(true)}
+ else if(req.generated&&$("#sitePassword").value)$("#siteExisting").focus();
  else if(!$("#siteUser").value.trim())$("#siteUser").focus();
  else if(!$("#sitePassword").value)$("#sitePassword").focus();
  else $("#siteMaster").focus();
@@ -1512,22 +1537,29 @@ function siteOrigin(url){
  if(!url)return "";
  try{return new URL(url.includes("://")?url:"https://"+url).origin}catch{return ""}
 }
-async function saveSiteLogin(withBio){
- const req=siteRequest,name=$("#siteProfile").value,user=$("#siteUser").value.trim();
- const status=$("#siteStatus"),loginPassword=$("#sitePassword").value;
- if(!req||req.busy)return;
- if(!user){status.textContent=t("帳號名稱不可為空");$("#siteUser").focus();return}
- if(!loginPassword){status.textContent=t("密碼不可為空，請自行填入要儲存的密碼");$("#sitePassword").focus();return}
- let pw=enc.encode($("#siteMaster").value),opened;
+const siteApp=req=>req.cert?{pkg:req.pkg,cert:req.cert,label:req.label||req.pkg}:null;
+function siteMatches(req,r){
+ const app=siteApp(req);
+ if(app)return appHit(r,app);
+ const origin=siteOrigin(req.url);
+ return !!origin&&recordUrls(r).some(u=>siteOrigin(u)===origin);
+}
+const siteConfirm=async(req,m)=>{req.confirming=true;try{return await askYesNo(m)}finally{req.confirming=false}};
+/* 儲存對話框的解鎖不適用編輯寬限期（cfg.editGrace 只涵蓋主畫面新增／編輯，
+   瀏覽器與 Android 儲存不建立主畫面 S）：每個儲存請求都須以主碼或生物辨識
+   解鎖一次；同一次對話框內解鎖後，選擇既有帳號、確認更新與寫入共用這次
+   解鎖，不重複驗證。切換設定檔、取消、逾時或完成即丟棄解鎖狀態。 */
+async function unlockSiteVault(req,name,withBio){
+ if(req.opened&&req.openedProfile===name){$("#siteMaster").value="";return true}
+ let pw=enc.encode($("#siteMaster").value);
  $("#siteMaster").value="";
- if(!withBio&&!pw.length){$("#siteMaster").focus();return}
- req.busy=true;siteControls(true);status.textContent=t("解鎖中…");
+ if(!withBio&&!pw.length){$("#siteMaster").focus();return false}
  try{
   if(withBio){
    if(bioStatus()!=="ok")throw new Error(BIO_MSG);
    const auth=await bioCall("unlock",name,t("儲存至「{n}」",{n:name}),t("改用主碼"));
-   if(siteRequest!==req)return;
-   if(auth.code==="cancel"){status.textContent="";return}
+   if(siteRequest!==req)return false;
+   if(auth.code==="cancel"){$("#siteStatus").textContent="";return false}
    if(auth.code==="invalidated"||auth.code==="missing"){bioRemove(name);refreshBio();throw new Error("生物辨識資料已變更或已失效，請以主碼解鎖後重新啟用")}
    if(auth.code!=="ok")throw new Error(auth.code==="lockout"?"嘗試次數過多，生物辨識已暫時鎖定，請改用主碼":t("生物辨識失敗：{c}",{c:auth.data||auth.code}));
    pw.fill(0);pw=unb64(auth.data);
@@ -1535,21 +1567,128 @@ async function saveSiteLogin(withBio){
   const raw=saveApi?readAutofillVault(saveApi,name):storeGet(name);
   if(!raw)throw new Error("設定檔已變更，請重新驗證。");
   /* 生物辨識通過卻無法開庫（主碼已變更）：比照解鎖頁停用該設定檔的註冊 */
-  opened=await openVault(raw,pw).catch(e=>{
+  const opened=await openVault(raw,pw).catch(e=>{
    if(!withBio)throw e;
    bioRemove(name);refreshBio();throw new Error("生物辨識解鎖已停用（主碼可能已變更），請以主碼解鎖後重新啟用");
-  });pw.fill(0);
+  });
+  if(siteRequest!==req){drop(opened);return false}
+  req.opened=opened;req.raw=raw;req.openedProfile=name;
+  return true;
+ }finally{pw.fill(0)}
+}
+async function writeSiteVault(req,name,saved,done){
+ const status=$("#siteStatus"),opened=req.opened,raw=req.raw;
+ status.textContent=t("加密儲存中…");
+ const bytes=await seal(opened.fmt,opened.salt,opened.keys,opened.recs);
+ if(siteRequest!==req)return;
+ if(!saveApi&&storeGet(name)!==raw)throw new Error("設定檔已變更，請重新驗證。");
+ const expected=saveApi?await sha(raw):null;
+ if(siteRequest!==req)return;
+ req.writing=true;$("#siteCancel").disabled=true;
+ try{
+  if(saveApi)checkWrite(saveApi.replace(name,expected,b64(bytes),JSON.stringify(metaOf([saved])[0])));
+  else await storePut(name,bytes,raw);
+ }finally{req.writing=false;$("#siteCancel").disabled=false}
+ if(S?.profile===name){stopRev();S.meta=metaOf(opened.recs);render()}
+ closeSiteSave(done);
+}
+function renderExistingList(){
+ const req=siteRequest,list=$("#siteExistingList");
+ if(!req||!req.showExisting||!req.opened){list.innerHTML="";return}
+ const app=siteApp(req),user=$("#siteUser").value.trim();
+ const toks=req.existingQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+ const hit=r=>toks.every(tok=>recordSearchText(r).includes(tok));
+ const item=([r,i])=>{
+  const sites=recordUrls(r).join("、"),apps=appNames(r);
+  const sub=[r.accountType,loginUser(r,cfg.afUser)].filter(Boolean).join("　");
+  const where=[sites,apps].filter(Boolean).join("　");
+  return `<button class="btn full afit" data-site-existing="${i}" type="button">${esc(r.accountName||t("（未命名）"))}<small>${esc(sub)}</small>${where?`<small>${esc(where)}</small>`:""}</button>`;
+ };
+ const indexed=req.opened.recs.map((r,i)=>[r,i]);
+ // 符合目前網站／App 的紀錄優先（帳號相同者再優先），其餘全部可搜尋。
+ const matching=indexed.filter(([r])=>siteMatches(req,r))
+  .sort((a,b)=>(loginUser(b[0],cfg.afUser)===user)-(loginUser(a[0],cfg.afUser)===user));
+ const others=indexed.filter(([r])=>!siteMatches(req,r));
+ let html=`<input type="search" data-site-existing-search="1" placeholder="${esc(t("搜尋既有帳號"))}" value="${esc(req.existingQuery)}">`;
+ const shownMatching=matching.filter(([r])=>hit(r)),shownOthers=others.filter(([r])=>hit(r));
+ if(shownMatching.length)html+=`<p class="note">${esc(t(app?"符合此 App 的紀錄":"符合此網站的紀錄"))}</p>`+shownMatching.map(item).join("");
+ if(shownOthers.length)html+=`<p class="note">${esc(t("其他紀錄（未綁定此來源）"))}</p>`+shownOthers.map(item).join("");
+ list.innerHTML=html;
+}
+async function chooseExistingAccount(forceBio){
+ const req=siteRequest,name=$("#siteProfile").value,status=$("#siteStatus");
+ if(!req||req.busy)return;
+ if(!$("#sitePassword").value){status.textContent=t("密碼不可為空，請自行填入要儲存的密碼");$("#sitePassword").focus();return}
+ if(req.opened&&req.openedProfile===name){
+  req.showExisting=true;renderExistingList();
+  status.textContent=t("選擇要更新密碼的既有帳號；帳號與網站連結不變，舊密碼不會保留。");
+  $("#siteExistingList [data-site-existing-search]")?.focus();
+  return;
+ }
+ const withBio=forceBio||(!$("#siteMaster").value&&bioHas(name));
+ if(!withBio&&!$("#siteMaster").value){
+  req.existingPending=true;
+  status.textContent=t("請輸入主碼後按 Enter，或使用生物辨識解鎖，再選擇既有帳號。");
+  $("#siteMaster").focus();
+  return;
+ }
+ req.existingPending=false;req.busy=true;siteControls(true);status.textContent=t("解鎖中…");
+ try{
+  if(!await unlockSiteVault(req,name,withBio))return;
+  req.showExisting=true;renderExistingList();
+  status.textContent=t("選擇要更新密碼的既有帳號；帳號與網站連結不變，舊密碼不會保留。");
+ }catch(e){if(siteRequest===req)status.textContent=t(e.message)}
+ finally{
+  if(siteRequest===req){req.busy=false;siteControls(false);$("#siteExistingList [data-site-existing-search]")?.focus()}
+ }
+}
+async function updateExistingAccount(rec){
+ const req=siteRequest,name=$("#siteProfile").value,status=$("#siteStatus"),loginPassword=$("#sitePassword").value;
+ if(!req||req.busy||!rec)return;
+ if(!loginPassword){status.textContent=t("密碼不可為空，請自行填入要儲存的密碼");$("#sitePassword").focus();return}
+ if(rec.password===loginPassword){status.textContent=t("所選紀錄已是這個密碼，不需更新。");return}
+ const app=siteApp(req),sites=recordUrls(rec).join("、")||t("（未設定網站）"),apps=appNames(rec)||t("（未設定 App）");
+ const warn=siteMatches(req,rec)?"":app?t("警告：目前 App 是 {label}（{pkg}），所選紀錄連結的 App 是 {apps}，兩者不一致。請先確認這是可信來源。\n",{label:app.label,pkg:app.pkg,apps})
+  :t("警告：目前網站是 {url}，所選紀錄設定的網站是 {sites}，兩者不一致。請先確認這不是仿冒網站。\n",{url:req.url,sites});
+ const detail=app?t("要以目前密碼更新「{profile}」的紀錄「{name}」嗎？\n帳號：{user}\nApp：{apps}\n更新後舊密碼不會保留，帳號與 App 連結不變。",{profile:name,name:rec.accountName||t("（未命名）"),user:loginUser(rec,cfg.afUser),apps})
+  :t("要以目前密碼更新「{profile}」的紀錄「{name}」嗎？\n帳號：{user}\n網站：{sites}\n更新後舊密碼不會保留，帳號與網站連結不變。",{profile:name,name:rec.accountName||t("（未命名）"),user:loginUser(rec,cfg.afUser),sites});
+ req.busy=true;siteControls(true);
+ try{
+  const yes=await siteConfirm(req,warn+detail);
   if(siteRequest!==req)return;
+  if(!yes){status.textContent=t("選擇要更新密碼的既有帳號；帳號與網站連結不變，舊密碼不會保留。");return}
+  // 只換密碼：帳號、網站與 App 連結原樣保留，不因目前來源而新增連結。
+  const oldPassword=rec.password;
+  rec.password=loginPassword;
+  try{await writeSiteVault(req,name,rec,"已更新既有帳號密碼")}
+  catch(e){rec.password=oldPassword;throw e}
+ }catch(e){if(siteRequest===req)status.textContent=t(e.message)}
+ finally{if(siteRequest===req){req.busy=false;siteControls(false)}}
+}
+async function saveSiteLogin(withBio){
+ const req=siteRequest,name=$("#siteProfile").value,user=$("#siteUser").value.trim();
+ const status=$("#siteStatus"),loginPassword=$("#sitePassword").value;
+ if(!req||req.busy)return;
+ if(!user){status.textContent=t("帳號名稱不可為空");$("#siteUser").focus();return}
+ if(!loginPassword){status.textContent=t("密碼不可為空，請自行填入要儲存的密碼");$("#sitePassword").focus();return}
+ if(!(req.opened&&req.openedProfile===name)&&!withBio&&!$("#siteMaster").value){$("#siteMaster").focus();return}
+ req.existingPending=false;req.busy=true;siteControls(true);status.textContent=t("解鎖中…");
+ try{
+  if(!await unlockSiteVault(req,name,withBio))return;
+  const opened=req.opened;
   // App 來源以套件名稱加簽章識別，不可經 siteOrigin（非標準協定的 origin 一律是 "null"）。
-  const origin=req.cert?"":siteOrigin(req.url),app=req.cert?{pkg:req.pkg,cert:req.cert,label:req.label||req.pkg}:null;
+  const app=siteApp(req);
   const userOf=r=>loginUser(r,cfg.afUser)===user;
-  const confirm=async m=>{req.confirming=true;const yes=await askYesNo(m);req.confirming=false;return yes};
-  const matches=opened.recs.filter(r=>(app?appHit(r,app):origin&&recordUrls(r).some(u=>siteOrigin(u)===origin))&&userOf(r));
+  const matches=opened.recs.filter(r=>siteMatches(req,r)&&userOf(r));
   if(matches.some(r=>r.password===loginPassword)){closeSiteSave("此帳號與密碼已儲存");return}
-  if(matches.length>1)throw new Error(app?"有多筆紀錄符合此 App 與帳號，請在保管庫選擇要更新的紀錄。":"有多筆紀錄符合此網站與帳號，請在保管庫選擇要更新的紀錄。");
+  if(matches.length>1){
+   req.showExisting=true;renderExistingList();
+   status.textContent=t(app?"有多筆紀錄符合此 App 與帳號，請選擇要更新的既有帳號。":"有多筆紀錄符合此網站與帳號，請選擇要更新的既有帳號。");
+   return;
+  }
   let done="已加密儲存",saved;
   if(matches.length){
-   const yes=await confirm(app?t("要更新「{profile}」內 {label} 的帳號「{user}」密碼嗎？",{profile:name,label:app.label,user}):t("要更新「{profile}」內 {url} 的帳號「{user}」密碼嗎？",{profile:name,url:req.url,user}));
+   const yes=await siteConfirm(req,app?t("要更新「{profile}」內 {label} 的帳號「{user}」密碼嗎？",{profile:name,label:app.label,user}):t("要更新「{profile}」內 {url} 的帳號「{user}」密碼嗎？",{profile:name,url:req.url,user}));
    if(siteRequest!==req)return;
    if(!yes){closeSiteSave();return}
    saved=matches[0];saved.password=loginPassword;
@@ -1560,35 +1699,45 @@ async function saveSiteLogin(withBio){
    const same=app?opened.recs.filter(r=>userOf(r)&&r.password===loginPassword):[];
    let link=false;
    if(same.length===1){
-    link=await confirm(t("「{profile}」已有相同帳號與密碼的紀錄「{rec}」。要把 {label} 連結到該紀錄嗎？選「否」會另存一筆新紀錄。",{profile:name,rec:same[0].accountName,label:app.label}));
+    link=await siteConfirm(req,t("「{profile}」已有相同帳號與密碼的紀錄「{rec}」。要把 {label} 連結到該紀錄嗎？選「否」會另存一筆新紀錄。",{profile:name,rec:same[0].accountName,label:app.label}));
     if(siteRequest!==req)return;
    }
    if(link){saved=same[0];saved.apps=[...(Array.isArray(same[0].apps)?same[0].apps:[]).filter(a=>!(a.pkg===app.pkg&&a.cert===app.cert)),app];if(!saved.username)saved.username=user;done="已連結 App"}
    else {saved={id:newId(new Set(opened.recs.map(r=>r.id))),accountType:app?app.label:"",accountName:user,username:user,linkedAccount:"",name:"",notes:[],url:app?"":req.url,...(app?{apps:[app]}:{urls:[req.url]}),password:loginPassword};opened.recs.push(saved)}
   }
-  status.textContent=t("加密儲存中…");
-  const bytes=await seal(opened.fmt,opened.salt,opened.keys,opened.recs);
-  if(siteRequest!==req)return;
-  if(!saveApi&&storeGet(name)!==raw)throw new Error("設定檔已變更，請重新驗證。");
-  const expected=saveApi?await sha(raw):null;
-  if(siteRequest!==req)return;
-  req.writing=true;$("#siteCancel").disabled=true;
-  if(saveApi)checkWrite(saveApi.replace(name,expected,b64(bytes),JSON.stringify(metaOf([saved])[0])));
-  else await storePut(name,bytes,raw);
-  if(S?.profile===name){stopRev();S.meta=metaOf(opened.recs);render()}
-  closeSiteSave(done);
+  await writeSiteVault(req,name,saved,done);
  }catch(e){if(siteRequest===req)status.textContent=t(e.message)}
  finally{
-  drop(opened);pw.fill(0);
-  if(siteRequest===req){req.busy=false;req.writing=false;$("#siteCancel").disabled=false;siteControls(false);if(withBio)$("#siteMaster").focus()}
+  if(siteRequest===req){req.busy=false;req.writing=false;$("#siteCancel").disabled=false;siteControls(false);if(withBio&&!req.showExisting)$("#siteMaster").focus()}
  }
 }
 $("#siteSubmit").onclick=()=>saveSiteLogin(false);
-$("#siteBio").onclick=()=>saveSiteLogin(true);
-$("#siteMaster").onkeydown=e=>{if(isEnter(e)){e.preventDefault();saveSiteLogin(false)}};
+$("#siteBio").onclick=()=>{const req=siteRequest;if(req?.existingPending){req.existingPending=false;chooseExistingAccount(true)}else saveSiteLogin(true)};
+$("#siteExisting").onclick=()=>chooseExistingAccount(false);
+$("#siteExistingList").addEventListener("input",e=>{
+ const req=siteRequest;
+ if(!req||!e.target.matches("[data-site-existing-search]"))return;
+ req.existingQuery=e.target.value;
+ const pos=e.target.selectionStart;
+ renderExistingList();
+ const search=$("#siteExistingList [data-site-existing-search]");
+ if(search){search.focus();search.setSelectionRange(pos,pos)}
+});
+$("#siteExistingList").addEventListener("click",e=>{
+ const req=siteRequest;if(!req||req.busy)return;
+ const b=e.target.closest("[data-site-existing]");if(!b)return;
+ const rec=req.opened?.recs[+b.dataset.siteExisting];
+ if(rec)updateExistingAccount(rec);
+});
+$("#siteMaster").onkeydown=e=>{if(isEnter(e)){e.preventDefault();const req=siteRequest;if(req?.existingPending){req.existingPending=false;chooseExistingAccount(false)}else saveSiteLogin(false)}};
 $("#siteCancel").onclick=()=>closeSiteSave();
 $("#sitePwEye").onclick=()=>{const i=$("#sitePassword"),h=i.type==="password";i.type=h?"text":"password";$("#sitePwEye").textContent=t(h?"隱藏":"顯示");i.focus()};
-$("#siteProfile").onchange=()=>{$("#siteMaster").value="";siteControls(false)};
+$("#siteProfile").onchange=()=>{
+ const req=siteRequest;
+ if(req){if(req.opened)drop(req.opened);req.opened=null;req.raw=null;req.openedProfile="";req.showExisting=false;req.existingQuery="";req.existingPending=false}
+ $("#siteMaster").value="";$("#siteExistingList").innerHTML="";$("#siteStatus").textContent=req?.generated?t("已填入亂數密碼：可選擇既有帳號更新其密碼，或直接儲存為新紀錄。請先完成儲存再送出表單。"):"";
+ siteControls(false);
+};
 siteDialog.oncancel=e=>{e.preventDefault();if(!siteRequest?.writing)closeSiteSave()};
 document.addEventListener("visibilitychange",()=>{if(document.hidden&&!siteRequest?.writing)closeSiteSave()});
 addEventListener("pagehide",()=>closeSiteSave());

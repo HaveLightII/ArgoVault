@@ -36,7 +36,7 @@ function worker({ granted = true, enabled = true } = {}) {
 
 test('native host trusts the bundled extension ID', () => {
   assert.ok(source('src-tauri/src/browser/mod.rs').includes('"' + extension + '"'));
-  assert.equal(manifest.version, '1.1.9');
+  assert.equal(manifest.version, '1.2.0');
   assert.deepEqual(manifest.optional_host_permissions, ['https://*/*']);
   assert.equal(manifest.host_permissions, undefined);
 });
@@ -309,6 +309,10 @@ test('generate menu, app confirmation and save prompt are wired end to end', () 
   // password; a failed save keeps it in memory for an explicit retry.
   assert.ok(popup.includes('pendingGenerated = { user:'));
   assert.ok(popup.includes('重試儲存已填入的亂數密碼'));
+  // Both the immediate save and the retry mark the generated password, so
+  // the app dialog offers updating an existing account instead of
+  // auto-saving a possible duplicate after biometric unlock.
+  assert.equal(popup.split('generated: true').length - 1, 2);
   assert.ok(!popup.includes('storage.local.set({ [origin]: pendingGenerated'));
   // The app confirms the site and generates with its own length setting;
   // generation does not unlock the vault, saving does.
