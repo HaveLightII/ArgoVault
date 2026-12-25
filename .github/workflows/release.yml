@@ -146,8 +146,9 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Upload and verify the four release assets
+      - name: Upload and verify the release assets
         env:
+          MACOS_SIGNING_CERTIFICATE_P12: ${{ secrets.MACOS_SIGNING_CERTIFICATE_P12 }}
           GH_TOKEN: ${{ github.token }}
         working-directory: dist
         run: |
@@ -156,8 +157,12 @@ jobs:
             "ArgoVault_${VERSION}_x64-setup.exe"
             "ArgoVault_${VERSION}_x64_en-US.msi"
             "ArgoVault_${VERSION}_amd64.deb"
-            "ArgoVault_${VERSION}_aarch64.dmg"
           )
+          if [[ -n "$MACOS_SIGNING_CERTIFICATE_P12" ]]; then
+            assets+=("ArgoVault_${VERSION}_aarch64.dmg")
+          else
+            echo "macOS signing secret not set; not attaching the adhoc dmg. The maintainer uploads a locally signed dmg."
+          fi
           release_assets() {
             gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | [.digest, .name] | @tsv'
           }
