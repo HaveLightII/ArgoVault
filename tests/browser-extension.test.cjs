@@ -33,7 +33,7 @@ function worker({ granted = true, enabled = true } = {}) {
 
 test('native host trusts the bundled extension ID', () => {
   assert.ok(source('src-tauri/src/browser/mod.rs').includes('"' + extension + '"'));
-  assert.equal(manifest.version, '1.1.2');
+  assert.equal(manifest.version, '1.1.3');
   assert.deepEqual(manifest.optional_host_permissions, ['https://*/*']);
   assert.equal(manifest.host_permissions, undefined);
 });
@@ -107,6 +107,25 @@ test('fill page helper accepts one standard password field and rejects ambiguous
   assert.equal(user.value, 'alice');
   assert.equal(pass.value, 'secret');
   assert.equal(pageFn('fill', 'https://other.example.test', 'mallory', 'x').ok, false);
+
+  // Two-step sign-in: identifier-only first page, password-only second page.
+  const identifier = new FakeInput('email', 'username');
+  const identifierPage = run([identifier]);
+  assert.equal(identifierPage('inspect', origin).kind, 'user');
+  assert.equal(identifierPage('fill', origin, 'alice@example.test', 'secret').ok, true);
+  assert.equal(identifier.value, 'alice@example.test');
+  assert.equal(identifierPage('fill', origin, '', 'secret').ok, false);
+  const passwordOnly = new FakeInput('password', 'current-password');
+  const passwordPage = run([passwordOnly]);
+  assert.equal(passwordPage('inspect', origin).kind, 'password');
+  assert.equal(passwordPage('fill', origin, 'alice', 'secret').ok, true);
+  assert.equal(passwordOnly.value, 'secret');
+  // A lone input without a username/email declaration stays rejected, as
+  // does an identifier page with an extra text field.
+  assert.equal(run([new FakeInput('text')])('inspect', origin).ok, false);
+  assert.equal(run([new FakeInput('search', 'username')])('inspect', origin).ok, false);
+  assert.equal(run([new FakeInput('email', 'username'), new FakeInput('text')])('inspect', origin).ok, false);
+  assert.equal(run([new FakeInput('email', 'username'), new FakeInput('email', 'email')])('inspect', origin).ok, false);
 
   const twoPasswords = run([new FakeInput('password'), new FakeInput('password')]);
   assert.equal(twoPasswords('inspect', origin).ok, false);

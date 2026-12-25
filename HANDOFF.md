@@ -589,6 +589,13 @@ tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.h
 - 版號更新至 0.6.7（Android 版本碼 6007，Fastlane 兩語系 `6007.txt`）。APK 本機建置 arm64-v8a，7,991,763 bytes，SHA-256 `9e474f9565da3e1ed20f3cee3d38953e0c45f870b31e0826981666098986a37f`，簽署憑證與前版相同。標籤 `0.6.7` 指向 `3b5ddd68cef4c0275a148e446a5bbb3cfe3817d1`，GitHub Release 已發布且為 Latest；`release.yml` run 50824952599 成功。五個資產已下載核對大小與 SHA-256。F-Droid metadata 已更新為 0.6.7（6007）與標籤 commit。`0.6.6` 標籤未移動。
 - macOS 實機驗證（2026-12-22，使用者回報）：安裝 0.6.7 後重新連接瀏覽器可正常使用。
 
+## 未發布：兩步驟登入填入（2026-12-25，擴充功能 1.1.3）
+
+- 使用者在 Mac Chrome 無痕視窗（擴充功能已設定可在無痕模式使用）開啟 Google 登入頁，擴充功能無法自動填入。根因在表單辨識：`fill.js` 要求恰好一個密碼欄，第一步 identifier 單欄（無密碼欄）被拒；`popup.js` 另要求必須有帳號欄，第二步密碼單欄也被拒。與無痕模式停用無關。
+- 修正：`fill.js` 支援 identifier-only（唯一 text-like 欄位且 autocomplete 明示 username 或 email，填帳號）與 password-only（填密碼）兩種單欄步驟；無明示 autocomplete 的單一輸入欄、額外文字欄、one-time-code、new-password、多密碼欄維持拒絕，非標準表單判定未放寬。`popup.js` 移除 hasUser 硬性要求，提示文案同步。擴充功能升至 1.1.3。
+- 測試：`npm test` 24 項通過（Node 24），含兩步驟 identifier／password-only 填入與拒絕案例迴歸測試。
+- 尚未實機驗證：Mac Chrome 重新連接／重新載入擴充功能後，Google 登入兩步填入（紀錄網站需含 accounts.google.com、多網址可加）。未 push、未發布，等使用者指示。
+
 ## 參考資料
 
 - Apple. (n.d.). *SecureEnclave*. Apple Developer Documentation. https://developer.apple.com/documentation/cryptokit/secureenclave  

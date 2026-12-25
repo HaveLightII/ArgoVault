@@ -47,9 +47,9 @@
     try {
       if (!await stillEnabled()) throw new Error("disabled");
       const inspected = await pageCall("inspect");
-      if (!inspected?.ok || !inspected.hasUser) {
-        status.textContent = msg("此頁不是標準登入表單，ArgoVault 不會填入。請確認只有一個密碼欄，且表單不在嵌入頁框內。",
-          "This is not a standard sign-in form, so ArgoVault will not fill it. Make sure there is one password field and the form is not in an embedded frame.");
+      if (!inspected?.ok) {
+        status.textContent = msg("此頁不是標準登入表單，ArgoVault 不會填入。請確認只有一個密碼欄，或兩步驟登入的單一帳號／密碼欄，且表單不在嵌入頁框內。",
+          "This is not a standard sign-in form, so ArgoVault will not fill it. Make sure there is one password field, or a single username/password field of a two-step sign-in, and the form is not in an embedded frame.");
         return;
       }
       status.textContent = msg("請在 ArgoVault 解鎖並選擇紀錄…", "Unlock ArgoVault and choose a record…");
@@ -71,7 +71,9 @@
       const filled = await pageCall("fill", result.user, result.password);
       status.textContent = filled?.ok
         ? msg("已填入，請核對後自行送出。", "Filled. Check the fields, then submit yourself.")
-        : msg("表單已變更，未填入。", "The form changed, so nothing was filled.");
+        : filled?.reason === "user"
+          ? msg("所選紀錄沒有帳號，未填入。", "The chosen record has no username, so nothing was filled.")
+          : msg("表單已變更，未填入。", "The form changed, so nothing was filled.");
       if (filled?.ok) setTimeout(() => window.close(), 700);
     } catch {
       status.textContent = msg("無法填入。請確認 ArgoVault 已連接瀏覽器，且此網站已啟用。",
