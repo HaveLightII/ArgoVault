@@ -82,8 +82,8 @@
       if (!await stillEnabled()) throw new Error("disabled");
       const inspected = await pageCall("inspect");
       if (!inspected?.ok) {
-        status.textContent = msg("此頁不是標準登入表單，ArgoVault 不會填入。請確認只有一個密碼欄，或兩步驟登入的單一帳號／密碼欄，且表單不在嵌入頁框內。",
-          "This is not a standard sign-in form, so ArgoVault will not fill it. Make sure there is one password field, or a single username/password field of a two-step sign-in, and the form is not in an embedded frame.");
+        status.textContent = msg("此頁不是標準登入表單，ArgoVault 不會填入。請確認是單一登入表單，或兩步驟登入的單一帳號／密碼欄，且表單不在嵌入頁框內；同頁有多組登入表單時，先點一下要填入的帳號或密碼欄再重試。",
+          "This is not a standard sign-in form, so ArgoVault will not fill it. Make sure it is a single sign-in form, or a single username/password field of a two-step sign-in, and the form is not in an embedded frame. If the page has several sign-in forms, click the username or password field you want first, then retry.");
         return;
       }
       status.textContent = msg("請在 ArgoVault 解鎖並選擇紀錄…", "Unlock ArgoVault and choose a record…");

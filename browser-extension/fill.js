@@ -5,7 +5,48 @@
 globalThis.ArgoVaultFill = {
   page: function (mode, origin, user, password) {
     if (window.top !== window || location.origin !== origin) return { ok: false, reason: "origin" };
-    const visible = field => !field.disabled && !field.readOnly && field.getClientRects().length;
+    // A field counts as visible only when it is rendered with a real size
+    // and is not hidden by CSS. Sites such as Scratch keep a second sign-in
+    // form in the DOM (header dropdown plus a mobile modal) with one of
+    // them hidden by display, visibility, opacity or off-screen placement;
+    // getClientRects alone still reports a box for some of those.
+    const rectOf = field => {
+      const rects = field.getClientRects();
+      for (const rect of rects) {
+        if ((rect.width === undefined || rect.width > 0) &&
+            (rect.height === undefined || rect.height > 0)) return rect;
+      }
+      return null;
+    };
+    const visible = field => {
+      if (field.disabled || field.readOnly || !rectOf(field)) return false;
+      if (typeof getComputedStyle === "function") {
+        for (let node = field; node; node = node.parentElement) {
+          const style = getComputedStyle(node);
+          if (!style) break;
+          if (style.display === "none" || style.visibility === "hidden" ||
+              style.visibility === "collapse" || Number(style.opacity) === 0) return false;
+        }
+      }
+      return true;
+    };
+    const inViewport = field => {
+      const rect = rectOf(field);
+      if (!rect || rect.left === undefined) return true;
+      const width = window.innerWidth || 0, height = window.innerHeight || 0;
+      if (!width || !height) return true;
+      return rect.right > 0 && rect.bottom > 0 && rect.left < width && rect.top < height;
+    };
+    // Uncovered means the field itself is the topmost element at its
+    // centre, so a form dimmed under a modal overlay (Facebook photo page:
+    // header sign-in form plus a modal sign-in form) does not count.
+    const uncovered = field => {
+      if (!inViewport(field)) return false;
+      const rect = rectOf(field);
+      if (!rect || rect.left === undefined || typeof document.elementFromPoint !== "function") return true;
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      return !!hit && (hit === field || field.contains?.(hit));
+    };
     const tokens = field => field.autocomplete.split(/\s+/);
     const fields = [...document.querySelectorAll("input")].filter(field =>
       field instanceof HTMLInputElement && visible(field));
@@ -24,41 +65,79 @@ globalThis.ArgoVaultFill = {
         || users.find(field => field.type === "email")
         || scope.slice(0, scope.indexOf(anchor)).reverse().find(field => users.includes(field));
     };
+    const scopeOf = field => field.form ? [...field.form.elements].filter(item =>
+      item instanceof HTMLInputElement && visible(item)) : fields;
     const allPasswords = fields.filter(field => field.type === "password");
 
-    // Registration / change-password classification for generated passwords.
-    // Targets are the new-password field plus its confirmation field (which
-    // sites often leave unmarked), or an unmarked pair of password fields.
-    // A current-password field is never a target: a login form (current
-    // only) is refused, and on a change-password form only the new and
-    // confirmation fields are filled, leaving the current password for the
-    // user to type. A single unmarked password field is ambiguous (login or
-    // registration) and is refused, as are one-time-code fields and forms
-    // with more than two target fields.
-    const classifyGenerate = () => {
-      if (!allPasswords.length || allPasswords.length > 3) return null;
-      if (allPasswords.some(field => tokens(field).includes("one-time-code"))) return null;
-      const news = allPasswords.filter(field => tokens(field).includes("new-password"));
-      const currents = allPasswords.filter(field => tokens(field).includes("current-password"));
-      const plains = allPasswords.filter(field =>
+    // Pages can carry several sign-in forms at once (Facebook photo page:
+    // header form plus modal form; Scratch: header dropdown plus mobile
+    // modal). Group password fields by their form and pick exactly one
+    // group: the group holding the focused field first, then the only
+    // group whose fields are uncovered in the viewport. When several
+    // groups are equally plausible the page is ambiguous and stays
+    // refused; the user can click the intended field and retry. Only the
+    // chosen group is ever filled or captured.
+    const groupKey = field => field.form || null;
+    const pickGroup = groups => {
+      if (!groups.length) return null;
+      if (groups.length === 1) return groups[0];
+      const active = document.activeElement;
+      const focused = groups.filter(group => group.scope.includes(active));
+      if (focused.length === 1) return focused[0];
+      const open = groups.filter(group => group.fields.every(uncovered));
+      return open.length === 1 ? open[0] : null;
+    };
+    const passwordGroups = () => {
+      const groups = [];
+      for (const field of allPasswords) {
+        let group = groups.find(item => item.key === groupKey(field));
+        if (!group) {
+          group = { key: groupKey(field), fields: [], scope: scopeOf(field) };
+          groups.push(group);
+        }
+        group.fields.push(field);
+      }
+      return groups;
+    };
+
+    // Registration / change-password classification for generated passwords,
+    // per form group so a header sign-in form elsewhere on the page does
+    // not block a registration form. Targets are the new-password field
+    // plus its confirmation field (which sites often leave unmarked), or
+    // an unmarked pair of password fields. A current-password field is
+    // never a target: a login form (current only) is refused, and on a
+    // change-password form only the new and confirmation fields are
+    // filled, leaving the current password for the user to type. A single
+    // unmarked password field is ambiguous (login or registration) and is
+    // refused, as are one-time-code fields and forms with more than two
+    // target fields.
+    const classifyGenerateGroup = group => {
+      const passwords = group.fields;
+      if (!passwords.length || passwords.length > 3) return null;
+      if (passwords.some(field => tokens(field).includes("one-time-code"))) return null;
+      if (group.scope.some(field => tokens(field).includes("one-time-code"))) return null;
+      const news = passwords.filter(field => tokens(field).includes("new-password"));
+      const currents = passwords.filter(field => tokens(field).includes("current-password"));
+      const plains = passwords.filter(field =>
         !tokens(field).includes("new-password") && !tokens(field).includes("current-password"));
       let targets;
       if (news.length) {
         if (currents.length > 1) return null;
-        targets = allPasswords.filter(field => news.includes(field) || plains.includes(field));
+        targets = passwords.filter(field => news.includes(field) || plains.includes(field));
       } else if (currents.length) {
-        return { reason: "current" };
+        return { reason: "current", fields: passwords, scope: group.scope };
       } else if (plains.length === 2) {
         targets = plains;
       } else return null;
       if (!targets.length || targets.length > 2) return null;
-      const form = targets[0].form;
-      if (allPasswords.some(field => field.form !== form)) return null;
-      const scope = form ? [...form.elements].filter(field =>
-        field instanceof HTMLInputElement && visible(field)) : fields;
-      if (scope.filter(field => field.type === "password").length !== allPasswords.length) return null;
-      if (scope.some(field => tokens(field).includes("one-time-code"))) return null;
-      return { targets, currents, scope, username: findUser(scope, targets[0]) };
+      return { targets, currents, fields: targets, scope: group.scope,
+        username: findUser(group.scope, targets[0]) };
+    };
+    const classifyGenerate = () => {
+      const classified = passwordGroups().map(classifyGenerateGroup).filter(Boolean);
+      const candidates = classified.filter(item => item.targets);
+      if (candidates.length) return pickGroup(candidates);
+      return classified.length && classified.every(item => item.reason === "current") ? classified[0] : null;
     };
 
     if (mode === "inspectGenerate" || mode === "generate") {
@@ -78,86 +157,82 @@ globalThis.ArgoVaultFill = {
       return info;
     }
 
-    const passwords = allPasswords.filter(field => !tokens(field).includes("one-time-code"));
-    if (passwords.length > 1) {
-      // Manual save on a registration / change-password form: capture only
-      // when the new and confirmation fields already hold the same value.
-      if (mode === "capture") {
-        const found = classifyGenerate();
-        if (found?.targets && found.targets[0].value &&
-            found.targets.every(field => field.value === found.targets[0].value)) {
-          return { ok: true, kind: "generate",
-            user: found.username ? found.username.value : "",
-            password: found.targets[0].value };
-        }
-        if (found?.targets) return { ok: false, reason: "empty",
-          user: found.username ? found.username.value : "" };
+    // Login groups: one password field that is neither new-password nor
+    // one-time-code, with no one-time-code field in the same form.
+    const loginGroups = () => passwordGroups().filter(group => {
+      if (group.fields.length !== 1) return false;
+      const pass = group.fields[0];
+      if (tokens(pass).includes("new-password") || tokens(pass).includes("one-time-code")) return false;
+      if (group.scope.some(field => tokens(field).includes("one-time-code"))) return false;
+      group.pass = pass;
+      group.username = findUser(group.scope, pass);
+      return true;
+    });
+
+    if (mode === "capture") {
+      // Prefer a chosen login group (Facebook / Scratch double sign-in
+      // forms); fall back to a registration pair holding the same value.
+      const login = pickGroup(loginGroups());
+      if (login) {
+        if (!login.pass.value) return { ok: false, reason: "empty",
+          user: login.username ? login.username.value : "" };
+        return { ok: true, kind: login.username ? "both" : "password",
+          user: login.username ? login.username.value : "", password: login.pass.value };
       }
+      const found = classifyGenerate();
+      if (found?.targets && found.targets[0].value &&
+          found.targets.every(field => field.value === found.targets[0].value)) {
+        return { ok: true, kind: "generate",
+          user: found.username ? found.username.value : "",
+          password: found.targets[0].value };
+      }
+      if (found?.targets) return { ok: false, reason: "empty",
+        user: found.username ? found.username.value : "" };
+      const identifier = userCandidates(fields).filter(field =>
+        tokens(field).includes("username") || tokens(field).includes("email"));
+      if (identifier.length === 1) return { ok: false, reason: "empty", user: identifier[0].value };
       return { ok: false, reason: "form" };
     }
 
-    if (passwords.length === 1) {
-      const pass = passwords[0];
-      if (tokens(pass).includes("new-password")) {
-        if (mode === "capture" && pass.value) {
-          const scope = pass.form ? [...pass.form.elements].filter(field =>
-            field instanceof HTMLInputElement && visible(field)) : fields;
-          const username = findUser(scope, pass);
-          return { ok: true, kind: "generate",
-            user: username ? username.value : "", password: pass.value };
-        }
-        return { ok: false, reason: mode === "capture" && !pass.value ? "empty" : "form", user: "" };
-      }
-      const scope = pass.form ? [...pass.form.elements].filter(field =>
-        field instanceof HTMLInputElement && visible(field)) : fields;
-      if (scope.filter(field => field.type === "password").length !== 1) {
-        return { ok: false, reason: "form" };
-      }
-      if (scope.some(field => tokens(field).includes("one-time-code"))) {
-        return { ok: false, reason: "form" };
-      }
-      const username = findUser(scope, pass);
-      // A password-only page is step two of a two-step sign-in (the username
-      // was entered on the previous page), so no username field is required.
+    const login = pickGroup(loginGroups());
+    if (login) {
+      const { pass, username } = login;
+      // A password-only group is step two of a two-step sign-in (the
+      // username was entered on the previous page), so no username field
+      // is required.
       if (mode === "inspect") return { ok: true, kind: username ? "both" : "password", hasUser: !!username };
-      // Manual save reads the fields only when the user explicitly asks;
-      // the username may be empty on a password-only step and is then
-      // confirmed or filled in in the app's save dialog. An empty password
-      // still returns the username so the dialog can prefill it while the
-      // user types the password there.
-      if (mode === "capture") {
-        if (!pass.value) return { ok: false, reason: "empty", user: username ? username.value : "" };
-        return { ok: true, kind: username ? "both" : "password",
-          user: username ? username.value : "", password: pass.value };
-      }
       if (username && user) setValue(username, user);
       setValue(pass, password);
       pass.focus();
       return { ok: true, kind: username ? "both" : "password", hasUser: !!username };
     }
+    if (allPasswords.length) return { ok: false, reason: "form" };
 
     // Identifier-only page: step one of a two-step sign-in (for example
-    // Google). Require a single text-like field that explicitly declares
-    // itself a username or email field, so search boxes and other lone
-    // inputs stay rejected.
-    if (fields.some(field => field.type === "password" ||
-        tokens(field).includes("one-time-code") ||
+    // Google). Require a text-like field that explicitly declares itself
+    // a username or email field, so search boxes and other lone inputs
+    // stay rejected. Several such groups are picked like login groups.
+    if (fields.some(field => tokens(field).includes("one-time-code") ||
         tokens(field).includes("new-password"))) {
       return { ok: false, reason: "form" };
     }
-    const users = userCandidates(fields).filter(field =>
-      tokens(field).includes("username") || tokens(field).includes("email"));
-    if (users.length !== 1) return { ok: false, reason: "form" };
-    const username = users[0];
-    const scope = username.form ? [...username.form.elements].filter(field =>
-      field instanceof HTMLInputElement && visible(field)) : fields;
-    if (userCandidates(scope).length !== 1 ||
-        scope.some(field => field.type === "password" ||
-          tokens(field).includes("one-time-code"))) {
-      return { ok: false, reason: "form" };
+    const identifierGroups = [];
+    for (const field of userCandidates(fields).filter(item =>
+        tokens(item).includes("username") || tokens(item).includes("email"))) {
+      let group = identifierGroups.find(item => item.key === groupKey(field));
+      if (!group) {
+        group = { key: groupKey(field), fields: [], scope: scopeOf(field) };
+        identifierGroups.push(group);
+      }
+      group.fields.push(field);
     }
+    const identifier = pickGroup(identifierGroups.filter(group =>
+      group.fields.length === 1 && userCandidates(group.scope).length === 1 &&
+      !group.scope.some(field => field.type === "password" ||
+        tokens(field).includes("one-time-code"))));
+    if (!identifier) return { ok: false, reason: "form" };
+    const username = identifier.fields[0];
     if (mode === "inspect") return { ok: true, kind: "user", hasUser: true };
-    if (mode === "capture") return { ok: false, reason: "empty", user: username.value };
     if (!user) return { ok: false, reason: "user" };
     setValue(username, user);
     username.focus();

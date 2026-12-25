@@ -36,7 +36,7 @@ function worker({ granted = true, enabled = true } = {}) {
 
 test('native host trusts the bundled extension ID', () => {
   assert.ok(source('src-tauri/src/browser/mod.rs').includes('"' + extension + '"'));
-  assert.equal(manifest.version, '1.1.7');
+  assert.equal(manifest.version, '1.1.8');
   assert.deepEqual(manifest.optional_host_permissions, ['https://*/*']);
   assert.equal(manifest.host_permissions, undefined);
 });
@@ -349,4 +349,114 @@ test('save dialog confirms updates and prefills the remembered two-step username
   // Password-only manual save prefills the username remembered from step
   // one of the same origin; it stays editable in the dialog.
   assert.ok(html.includes('lastFillChoice.origin===req.url&&Date.now()<lastFillChoice.until?lastFillChoice.user:""'));
+});
+
+test('double sign-in forms pick the focused or uncovered group only', () => {
+  class FakeInput {
+    constructor(type, autocomplete = '', rect = { left: 10, top: 10, width: 200, height: 40 }) {
+      this.type = type; this.autocomplete = autocomplete; this.value = '';
+      this.disabled = false; this.readOnly = false; this.form = null; this.events = [];
+      this.rect = { ...rect, right: rect.left + rect.width, bottom: rect.top + rect.height };
+      this.style = { display: 'block', visibility: 'visible', opacity: '1' };
+      this.parentElement = null;
+    }
+    getClientRects() { return this.rect.width > 0 ? [this.rect] : []; }
+    contains() { return false; }
+    dispatchEvent(event) { this.events.push(event.type); }
+    focus() { this.focused = true; }
+  }
+  const run = (forms, { active = null, covered = [] } = {}) => {
+    const inputs = forms.flat();
+    forms.forEach(group => {
+      const form = { elements: group };
+      group.forEach(input => { input.form = form; });
+    });
+    const context = {
+      HTMLInputElement: FakeInput,
+      Event: class { constructor(type) { this.type = type; } },
+      getComputedStyle: node => node.style,
+      document: {
+        querySelectorAll: () => inputs,
+        activeElement: active,
+        elementFromPoint: (x, y) => inputs.find(input => !covered.includes(input) &&
+          x >= input.rect.left && x < input.rect.right &&
+          y >= input.rect.top && y < input.rect.bottom) || { overlay: true }
+      },
+      location: { origin },
+      innerWidth: 1200, innerHeight: 800
+    };
+    context.window = context;
+    context.top = context;
+    vm.runInNewContext(source('browser-extension/fill.js'), context);
+    return vm.runInNewContext(`(${context.ArgoVaultFill.page.toString()})`, context);
+  };
+  const loginForm = (top) => [
+    new FakeInput('email', 'username', { left: 10, top, width: 200, height: 40 }),
+    new FakeInput('password', 'current-password', { left: 10, top: top + 50, width: 200, height: 40 })
+  ];
+
+  // Facebook photo page: header form covered by the modal overlay, modal
+  // form uncovered. Only the modal group is filled.
+  const header = loginForm(10), modal = loginForm(300);
+  const fb = run([header, modal], { covered: header });
+  assert.equal(fb('inspect', origin).ok, true);
+  assert.equal(fb('fill', origin, 'alice@example.test', 'secret').ok, true);
+  assert.deepEqual([modal[0].value, modal[1].value], ['alice@example.test', 'secret']);
+  assert.deepEqual([header[0].value, header[1].value], ['', '']);
+
+  // Focus wins over coverage: clicking the header field fills that group.
+  const header2 = loginForm(10), modal2 = loginForm(300);
+  const focused = run([header2, modal2], { active: header2[0], covered: header2 });
+  assert.equal(focused('fill', origin, 'bob@example.test', 'secret2').ok, true);
+  assert.deepEqual([header2[0].value, header2[1].value], ['bob@example.test', 'secret2']);
+  assert.deepEqual([modal2[0].value, modal2[1].value], ['', '']);
+
+  // Scratch: header dropdown form plus a hidden mobile modal form. The
+  // hidden group (display none / zero size / transparent / off-screen) is
+  // excluded, leaving the visible dropdown as the only group.
+  for (const hide of [
+    input => { input.style.display = 'none'; },
+    input => { input.style.visibility = 'hidden'; },
+    input => { input.style.opacity = '0'; },
+    input => { input.rect = { left: -500, top: 10, width: 200, height: 40, right: -300, bottom: 50 }; }
+  ]) {
+    const dropdown = loginForm(10), hidden = loginForm(300);
+    hidden.forEach(hide);
+    const scratch = run([dropdown, hidden]);
+    assert.equal(scratch('fill', origin, 'carol', 'secret3').ok, true);
+    assert.deepEqual([dropdown[0].value, dropdown[1].value], ['carol', 'secret3']);
+    assert.deepEqual([hidden[0].value, hidden[1].value], ['', '']);
+  }
+
+  // Two equally visible groups with no focus are ambiguous: refused for
+  // fill and capture alike, nothing is written.
+  const a = loginForm(10), b = loginForm(300);
+  a[1].value = 'typed-a'; b[1].value = 'typed-b';
+  const ambiguous = run([a, b]);
+  assert.equal(ambiguous('inspect', origin).ok, false);
+  assert.equal(ambiguous('fill', origin, 'dave', 'secret4').ok, false);
+  assert.equal(ambiguous('capture', origin).ok, false);
+  assert.deepEqual([a[0].value, b[0].value], ['', '']);
+
+  // Capture reads only the chosen (uncovered) group.
+  const capHeader = loginForm(10), capModal = loginForm(300);
+  capHeader[0].value = 'header-user'; capHeader[1].value = 'header-pass';
+  capModal[0].value = 'modal-user'; capModal[1].value = 'modal-pass';
+  const captured = run([capHeader, capModal], { covered: capHeader })('capture', origin);
+  assert.deepEqual([captured.ok, captured.user, captured.password],
+    [true, 'modal-user', 'modal-pass']);
+
+  // A registration form beside a header sign-in form still generates into
+  // the registration group only; the sign-in password is untouched.
+  const signIn = loginForm(10);
+  const register = [
+    new FakeInput('text', 'username', { left: 10, top: 300, width: 200, height: 40 }),
+    new FakeInput('password', 'new-password', { left: 10, top: 350, width: 200, height: 40 }),
+    new FakeInput('password', '', { left: 10, top: 400, width: 200, height: 40 })
+  ];
+  const generate = run([signIn, register]);
+  assert.equal(generate('inspectGenerate', origin).ok, true);
+  assert.equal(generate('generate', origin, '', 'Generated-9!').ok, true);
+  assert.deepEqual([register[1].value, register[2].value], ['Generated-9!', 'Generated-9!']);
+  assert.equal(signIn[1].value, '');
 });

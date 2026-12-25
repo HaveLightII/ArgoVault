@@ -655,6 +655,15 @@ tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.h
 - 測試：`npm test` 37 項（新增生成分類／入口／空白對話框 3 項、亂數稽核 4 項）、介面測試 44 項（新增桌面生成對話框、Android 生成卡片；手動儲存加空白儲存與密碼顯示／隱藏）、`cargo test --lib` 46 項（新增配對碼 rejection sampling；browser 解析加 generate 與空密碼 save）、Android JUnit 24 項（新增 `GenerateTargetsTest` 4 項，JDK 17），全數通過。
 - 尚未實機驗證：桌面重新連接並重新載入擴充功能 1.1.7 後，註冊頁生成填入與儲存、變更密碼頁不動目前密碼欄、登入頁拒絕、非登入頁與未啟用網站空白儲存；Android 註冊／變更密碼表單生成選項出現與填入、送出後儲存提示與連結、登入表單不出現生成選項。未發布。
 
+### 未發布：登入欄位辨識修正（FB 雙表單、Scratch，擴充功能 1.1.8，2026-12-25）
+
+- 失效點：FB 相片頁同頁有頂欄登入表單與中央彈窗登入表單（正式登入頁單一表單可正常填入，使用者實測）；舊 `fill.js` 要求全頁恰好一個密碼欄，兩組帳密即判非標準表單。Scratch 類似：頂欄登入下拉表單與行動版登入彈窗並存於 DOM，一組以 CSS 隱藏；舊可見判定只看 `getClientRects`，部分隱藏方式（visibility、opacity、移出視窗）仍有盒模型而被誤計。Scratch 結構依公開頁面核對（頂欄 `login-dropdown` 表單與 `modal-login`），未實機驗證。
+- 修法（`browser-extension/fill.js`）：密碼欄依所屬表單分組，只選一組填入／擷取。選組順序：含目前聚焦欄位的組，其次唯一一組欄位在視窗內且未被遮罩覆蓋者（以欄位中心 `elementFromPoint` 判定，FB 彈窗遮住頂欄時選彈窗組）；兩組同樣可見且無聚焦時維持拒絕，popup 提示先點要填入的欄位再重試。可見判定加強：尺寸為零、`display:none`、`visibility:hidden/collapse`、任一祖先 `opacity:0` 排除，移出視窗者不算未遮蓋。
+- 安全邊界不降低：仍限最上層頁框與 origin 相符；one-time-code、new-password 混雜、無法判定組別維持拒絕；只填選定一組，不同時填多組。
+- 手動儲存擷取同步：優先擷取選定登入組（FB／Scratch 雙表單），無登入組時才擷取註冊新密碼加確認欄同值者；identifier 單欄擷取維持帶入帳號。填入亂數密碼同步改為逐組分類：註冊表單旁有頂欄登入表單時只填註冊組，登入組密碼欄不動；多組註冊候選以同一選組規則判定，無法判定拒絕。
+- 測試：新增迴歸測試「double sign-in forms pick the focused or uncovered group only」（FB 遮罩選彈窗組、聚焦優先、Scratch 四種隱藏方式排除、兩組可見無聚焦拒絕且不寫入、擷取只讀選定組、註冊組旁登入組不干擾）；`npm test` 38 項、介面測試 44 項全過（Node 24）。擴充功能升至 1.1.8。
+- 尚未實機驗證：Mac Chrome FB 相片頁彈窗填入與頂欄填入（先點欄位）、Scratch 登入下拉填入。未發布。
+
 ## 參考資料
 
 - Apple. (n.d.). *SecureEnclave*. Apple Developer Documentation. https://developer.apple.com/documentation/cryptokit/secureenclave  
