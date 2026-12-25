@@ -1,0 +1,1 @@
+Desktop extension now fills two-step sign-ins without choosing twice, fills directly from the toolbar icon, and can fill from other accounts; desktop biometric unlock is tried first. After upgrading, reconnect the browser and reload the extension.
