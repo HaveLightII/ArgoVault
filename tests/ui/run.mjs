@@ -514,7 +514,7 @@ await step("CSV 預覽：Chrome 格式、重複略過與 TOTP 不保存", async 
   assert((await ids()).length === before + 1, "重複未略過");
 });
 
-await step("桌面瀏覽器填入：只列符合紀錄並一次性回傳", async () => {
+await step("桌面瀏覽器填入：符合紀錄優先，其他帳號須警示確認", async () => {
   await page.evaluate(() => {
     window.__fake.setBrowserRequest({ id: "fill-1", kind: "fill", url: "https://two.example" });
     window.__fake.log.listeners["browser-pending"]();
@@ -524,12 +524,45 @@ await step("桌面瀏覽器填入：只列符合紀錄並一次性回傳", async
   await page.fill("#browserFillMaster", PW);
   await page.click("#browserFillUnlock");
   await page.locator("[data-browser-fill]").waitFor();
-  assert((await page.locator("[data-browser-fill]").count()) === 1, "只列符合紀錄");
+  assert((await page.locator("[data-browser-fill]").count()) === 1, "符合紀錄只列一筆");
+  // Other accounts are behind a toggle with search; choosing one warns about
+  // the website mismatch, and cancelling fills nothing.
+  await page.click("[data-browser-fill-others]");
+  await page.fill("[data-browser-fill-search]", "bw-user");
+  await page.locator("[data-browser-fill-other]").waitFor();
+  assert((await page.locator("[data-browser-fill-other]").count()) === 1, "搜尋其他帳號");
+  await page.click("[data-browser-fill-other]");
+  await page.locator("#dlgAsk[open]").waitFor();
+  const warn = await page.locator("#askMsg").innerText();
+  assert(warn.includes("https://two.example") && warn.includes("https://bw.example"), "不符警示：" + warn);
+  await page.click("#askNo");
+  await page.locator("#dlgAsk[open]").waitFor({ state: "detached" });
+  assert(await page.locator("#dlgBrowserFill[open]").count() === 1, "取消後清單仍在");
+  let calls = await page.evaluate(() => window.__fake.log.browser);
+  assert(!calls.some(c => Array.isArray(c) && c[0] === "browser_fill_complete"), "取消不填入");
   await page.click("[data-browser-fill]");
   await page.locator("#dlgBrowserFill[open]").waitFor({ state: "detached" });
-  const calls = await page.evaluate(() => window.__fake.log.browser);
+  calls = await page.evaluate(() => window.__fake.log.browser);
   const complete = calls.find(c => Array.isArray(c) && c[0] === "browser_fill_complete");
   assert(complete && complete[1].user === "model-login" && complete[1].password === "Model-Pw-1!", JSON.stringify(calls));
+  // Confirming the mismatch warning fills the other account.
+  await page.evaluate(() => {
+    window.__fake.setBrowserRequest({ id: "fill-2", kind: "fill", url: "https://two.example" });
+    window.__fake.log.listeners["browser-pending"]();
+  });
+  await page.locator("#dlgBrowserFill[open]").waitFor();
+  await page.fill("#browserFillMaster", PW);
+  await page.click("#browserFillUnlock");
+  await page.locator("[data-browser-fill-others]").waitFor();
+  await page.click("[data-browser-fill-others]");
+  await page.fill("[data-browser-fill-search]", "bw-user");
+  await page.click("[data-browser-fill-other]");
+  await page.locator("#dlgAsk[open]").waitFor();
+  await page.click("#askOk");
+  await page.locator("#dlgBrowserFill[open]").waitFor({ state: "detached" });
+  calls = await page.evaluate(() => window.__fake.log.browser);
+  const completes = calls.filter(c => Array.isArray(c) && c[0] === "browser_fill_complete");
+  assert(completes.length === 2 && completes[1][1].user === "bw-user" && completes[1][1].password === "Bw-Pw-1!", JSON.stringify(calls));
 });
 
 await step("設定頁顯示瀏覽器連接狀態並可中斷連接", async () => {

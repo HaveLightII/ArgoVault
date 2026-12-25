@@ -19,7 +19,10 @@ function worker({ granted = true, enabled = true } = {}) {
   const windows = [];
   const chrome = {
     runtime: { id: extensionId, getURL: file => extension + file,
-      onMessage: { addListener: listener => { onMessage = listener; } } },
+      onMessage: { addListener: listener => { onMessage = listener; } },
+      onInstalled: { addListener() {} } },
+    i18n: { getUILanguage: () => 'zh-TW' },
+    contextMenus: { create() {}, onClicked: { addListener() {} } },
     action: { onClicked: { addListener() {} } },
     windows: { create: async window => { windows.push(window); } },
     storage: { local: { get: async () => ({ [origin]: enabled }) } },
@@ -33,7 +36,7 @@ function worker({ granted = true, enabled = true } = {}) {
 
 test('native host trusts the bundled extension ID', () => {
   assert.ok(source('src-tauri/src/browser/mod.rs').includes('"' + extension + '"'));
-  assert.equal(manifest.version, '1.1.4');
+  assert.equal(manifest.version, '1.1.5');
   assert.deepEqual(manifest.optional_host_permissions, ['https://*/*']);
   assert.equal(manifest.host_permissions, undefined);
 });
@@ -152,4 +155,33 @@ test('biometrics are the default unlock on desktop as on Android', () => {
   assert.ok(!html.includes('!bioApi.desktop&&bioStatus()'));
   // The browser fill dialog triggers biometrics on open when enabled.
   assert.ok(html.includes('if(bioFirst()&&bioHas($("#browserFillProfile").value)){$("#browserFillBio").focus();unlockBrowserFill(true)}'));
+});
+
+test('icon click fills directly on enabled sites, site settings stay reachable', () => {
+  const popup = source('browser-extension/popup.js');
+  // Enabled sites start filling without a second click; the right-click
+  // site-settings menu (menu=1) and disabled sites wait for the user.
+  assert.ok(popup.includes('if (enabled && params.get("menu") !== "1") startFill();'));
+  assert.ok(popup.includes('fillButton.onclick = startFill;'));
+  const background = source('browser-extension/background.js');
+  assert.ok(background.includes('chrome.action.onClicked.addListener(tab => openMenu(tab, false));'));
+  assert.ok(background.includes('contexts:["action"]'));
+  assert.ok(background.includes('openMenu(tab, true)'));
+  assert.ok(manifest.permissions.includes('contextMenus'));
+});
+
+test('fill list offers other accounts behind a mismatch warning', () => {
+  const html = source('src/index.html');
+  // Matching records first, other accounts behind an explicit toggle + search.
+  assert.ok(html.includes('req.others=allRecs.filter(r=>!matchesSite(r));'));
+  assert.ok(html.includes('data-browser-fill-others'));
+  assert.ok(html.includes('data-browser-fill-search'));
+  assert.ok(html.includes('data-browser-fill-other'));
+  // A record set for another website is only filled after the warning is
+  // confirmed; cancelling fills nothing.
+  assert.ok(html.includes('const yes=await askYesNo(t("警告：目前網站是 {url}'));
+  assert.ok(html.includes('if(yes)completeBrowserFill(req,rec);'));
+  // Two-step remembered choice may be an other-account record confirmed on
+  // step one, so step two searches every record.
+  assert.ok(html.includes('const matches=allRecs.filter(r=>r.id===req.autoRec.recId'));
 });

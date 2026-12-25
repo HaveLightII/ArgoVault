@@ -38,9 +38,22 @@ chrome.runtime.onMessage.addListener((data, sender, reply) => {
 
 
 // A regular extension window stays alive while Chrome or Edge displays its site-permission dialog.
-chrome.action.onClicked.addListener(tab => {
-  if (Number.isInteger(tab.id)) chrome.windows.create({
-    url:chrome.runtime.getURL("popup.html") + "?tab=" + tab.id,
+// Clicking the icon starts filling right away when the site is enabled (the
+// window only reports progress); the right-click menu opens the same window
+// without auto-filling, so enabling/disabling a site stays reachable.
+function openMenu(tab, menuOnly) {
+  if (Number.isInteger(tab?.id)) chrome.windows.create({
+    url:chrome.runtime.getURL("popup.html") + "?tab=" + tab.id + (menuOnly ? "&menu=1" : ""),
     type:"popup", width:420, height:290, focused:true
   }).catch(() => {});
+}
+chrome.action.onClicked.addListener(tab => openMenu(tab, false));
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus.create({
+    id:"site-settings", contexts:["action"],
+    title:chrome.i18n.getUILanguage().startsWith("zh") ? "ArgoVault 網站設定" : "ArgoVault site settings"
+  });
+});
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId === "site-settings") openMenu(tab, true);
 });

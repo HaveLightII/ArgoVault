@@ -1,6 +1,7 @@
 (async () => {
   const button = el("action"), fillButton = el("fill"), status = el("status");
-  const tab = await chrome.tabs.get(Number(new URLSearchParams(location.search).get("tab")));
+  const params = new URLSearchParams(location.search);
+  const tab = await chrome.tabs.get(Number(params.get("tab")));
   const url = tab?.url && new URL(tab.url);
   if (!url || url.protocol !== "https:") {
     button.hidden = true;
@@ -40,7 +41,7 @@
     return results?.[0]?.result;
   }
 
-  fillButton.onclick = async () => {
+  const startFill = async () => {
     fillButton.disabled = true;
     button.disabled = true;
     status.textContent = msg("正在確認登入表單…", "Checking the sign-in form…");
@@ -82,6 +83,7 @@
       render();
     }
   };
+  fillButton.onclick = startFill;
 
   button.onclick = async () => {
     button.disabled = true;
@@ -109,4 +111,8 @@
       status.textContent = msg("請重新載入網站，再開啟此選單確認設定。", "Reload the site and reopen this menu to check the setting.");
     } finally { render(); }
   };
+
+  // Icon click goes straight to filling on enabled sites; the right-click
+  // site-settings menu (menu=1) and not-yet-enabled sites wait for a click.
+  if (enabled && params.get("menu") !== "1") startFill();
 })().catch(() => { el("status").textContent = msg("無法讀取目前分頁。", "Could not read this tab."); });

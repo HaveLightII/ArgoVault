@@ -870,6 +870,11 @@ const EN={
 "解鎖並選擇紀錄":"Unlock and choose a record",
 "選擇要填入的紀錄。":"Choose a record to fill.",
 "此設定檔沒有符合此網站的紀錄。":"This profile has no record matching this website.",
+"此設定檔沒有符合此網站的紀錄，可從其他帳號填入。":"This profile has no record matching this website. You can fill from another account.",
+"從其他帳號填入":"Fill from another account",
+"搜尋其他帳號":"Search other accounts",
+"（未設定網站）":"(no website set)",
+"警告：目前網站是 {url}，所選紀錄「{name}」設定的網站是 {sites}，兩者不一致。仍要填入嗎？請先確認這不是仿冒網站。":"Warning: the current website is {url}, but the chosen record \u201c{name}\u201d is set for {sites}. Fill anyway? Make sure this is not a look-alike site first.",
 "填入請求已失效，請重新提出。":"The fill request expired. Start it again.",
 "請先完成目前的操作，再重新提出填入請求。":"Finish the current action, then start the fill request again.",
 "請先建立設定檔，再重新提出填入請求。":"Create a profile first, then start the fill request again.",
@@ -1574,7 +1579,7 @@ function presentBrowserFill(req){
  }
  const remembered=req.step==="password"&&lastFillChoice&&lastFillChoice.origin===req.url&&Date.now()<lastFillChoice.until&&names.includes(lastFillChoice.profile)?lastFillChoice:null;
  if(lastFillChoice&&Date.now()>=lastFillChoice.until)lastFillChoice=null;
- browserFill={...req,opened:null,recs:[],autoRec:remembered};
+ browserFill={...req,opened:null,recs:[],others:[],showOthers:false,query:"",autoRec:remembered};
  $("#browserFillSource").textContent=t("網站：{url}",req);
  $("#browserFillProfile").replaceChildren(...names.map(name=>new Option(name,name)));
  const preferred=remembered?remembered.profile:S?.profile||cfg.last||$("#uSel").value;
@@ -1612,19 +1617,24 @@ async function unlockBrowserFill(withBio){
   if(browserFill!==req){drop(opened);return}
   if(req.opened)drop(req.opened);
   req.opened=opened;
-  const origin=siteOrigin(req.url),host=afHost(req.url);
-  req.recs=opened.recs.filter(r=>!!r.password&&recordUrls(r).some(u=>{
+  const matchesSite=r=>recordUrls(r).some(u=>{
    try{const x=new URL(u.includes("://")?u:"https://"+u),y=new URL(req.url);
     return x.protocol==="https:"&&x.port===y.port&&x.hostname.replace(/^www\./,"")===y.hostname.replace(/^www\./,"")}catch{return false}
-  }));
+  });
+  const allRecs=opened.recs.filter(r=>!!r.password);
+  req.recs=allRecs.filter(matchesSite);
+  req.others=allRecs.filter(r=>!matchesSite(r));
   if(req.autoRec&&req.autoRec.profile===name){
-   const matches=req.recs.filter(r=>r.id===req.autoRec.recId&&loginUser(r,cfg.afUser)===req.autoRec.user);
+   // The remembered record was already confirmed on step one of this origin,
+   // so it may be an other-account record; search every record, not only matches.
+   const matches=allRecs.filter(r=>r.id===req.autoRec.recId&&loginUser(r,cfg.afUser)===req.autoRec.user);
    req.autoRec=null;lastFillChoice=null;
    if(matches.length===1){await completeBrowserFill(req,matches[0]);return}
   }
-  status.textContent=req.recs.length?t("選擇要填入的紀錄。"):t("此設定檔沒有符合此網站的紀錄。");
-  $("#browserFillList").innerHTML=req.recs.map((r,i)=>
-   `<button class="btn full afit" data-browser-fill="${i}" type="button">${esc(r.accountName||t("（未命名）"))}<small>${esc([r.accountType,loginUser(r,cfg.afUser)].filter(Boolean).join("　"))}</small></button>`).join("");
+  status.textContent=req.recs.length?t("選擇要填入的紀錄。")
+   :req.others.length?t("此設定檔沒有符合此網站的紀錄，可從其他帳號填入。")
+   :t("此設定檔沒有符合此網站的紀錄。");
+  renderBrowserFillList();
  }catch(e){if(browserFill===req)status.textContent=t(e.message)}
  finally{
   pw.fill(0);
@@ -1636,7 +1646,7 @@ $("#browserFillBio").onclick=()=>unlockBrowserFill(true);
 $("#browserFillMaster").onkeydown=e=>{if(isEnter(e)){e.preventDefault();unlockBrowserFill(false)}};
 $("#browserFillProfile").onchange=()=>{
  const req=browserFill;if(!req)return;
- if(req.opened)drop(req.opened);req.opened=null;req.recs=[];req.autoRec=null;
+ if(req.opened)drop(req.opened);req.opened=null;req.recs=[];req.others=[];req.showOthers=false;req.query="";req.autoRec=null;
  $("#browserFillMaster").value="";$("#browserFillList").innerHTML="";$("#browserFillStatus").textContent="";
  browserFillControls(false);
 };
@@ -1654,9 +1664,48 @@ async function completeBrowserFill(req,rec){
   $("#browserFillStatus").textContent=t("填入請求已失效，請重新提出。");
  }
 }
-$("#browserFillList").addEventListener("click",e=>{
- const b=e.target.closest("[data-browser-fill]"),req=browserFill;
- if(!b||!req||req.busy)return;
+function renderBrowserFillList(){
+ const req=browserFill;if(!req)return;
+ const item=(r,attr,i)=>`<button class="btn full afit" ${attr}="${i}" type="button">${esc(r.accountName||t("（未命名）"))}<small>${esc([r.accountType,loginUser(r,cfg.afUser)].filter(Boolean).join("　"))}</small></button>`;
+ let html=req.recs.map((r,i)=>item(r,"data-browser-fill",i)).join("");
+ if(req.others.length){
+  html+=`<button class="btn gh full" data-browser-fill-others="1" type="button">${esc(t("從其他帳號填入"))}</button>`;
+  if(req.showOthers){
+   const q=req.query.trim().toLowerCase();
+   html+=`<input type="search" data-browser-fill-search="1" placeholder="${esc(t("搜尋其他帳號"))}" value="${esc(req.query)}">`;
+   html+=req.others.map((r,i)=>[r,i]).filter(([r])=>!q||[r.accountName,r.accountType,r.name,loginUser(r,cfg.afUser),...recordUrls(r)].join(" ").toLowerCase().includes(q))
+    .map(([r,i])=>item(r,"data-browser-fill-other",i)).join("");
+  }
+ }
+ $("#browserFillList").innerHTML=html;
+}
+$("#browserFillList").addEventListener("input",e=>{
+ const req=browserFill;
+ if(!req||!e.target.matches("[data-browser-fill-search]"))return;
+ req.query=e.target.value;
+ const pos=e.target.selectionStart;
+ renderBrowserFillList();
+ const search=$("#browserFillList [data-browser-fill-search]");
+ if(search){search.focus();search.setSelectionRange(pos,pos)}
+});
+$("#browserFillList").addEventListener("click",async e=>{
+ const req=browserFill;if(!req||req.busy)return;
+ if(e.target.closest("[data-browser-fill-others]")){req.showOthers=!req.showOthers;renderBrowserFillList();return}
+ const other=e.target.closest("[data-browser-fill-other]");
+ if(other){
+  const rec=req.others[+other.dataset.browserFillOther];if(!rec)return;
+  // Filling a record set for another website needs an explicit warning and
+  // confirmation, so a look-alike site cannot silently receive it.
+  req.busy=true;browserFillControls(true);
+  const sites=recordUrls(rec).join("、")||t("（未設定網站）");
+  const yes=await askYesNo(t("警告：目前網站是 {url}，所選紀錄「{name}」設定的網站是 {sites}，兩者不一致。仍要填入嗎？請先確認這不是仿冒網站。",{url:req.url,name:rec.accountName||t("（未命名）"),sites}));
+  if(browserFill!==req)return;
+  req.busy=false;browserFillControls(false);
+  if(yes)completeBrowserFill(req,rec);
+  return;
+ }
+ const b=e.target.closest("[data-browser-fill]");
+ if(!b)return;
  const rec=req.recs[+b.dataset.browserFill];if(rec)completeBrowserFill(req,rec);
 });
 document.addEventListener("visibilitychange",()=>{if(document.hidden&&browserFill)closeBrowserFill()});
