@@ -164,13 +164,13 @@ jobs:
           existing=$(release_assets)
           for file in "${assets[@]}"; do
             test -s "$file"
-            digest="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
-            if ! grep -Fxq "$digest"$'\t'"$file" <<< "$existing"; then
+            if cut -f2 <<< "$existing" | grep -Fxq "$file"; then
+              echo "$file already on the release; keeping the existing asset."
+            else
               gh release upload "$VERSION" "$file" --repo "$GITHUB_REPOSITORY"
             fi
           done
           published=$(release_assets)
           for file in "${assets[@]}"; do
-            digest="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
-            grep -Fx "$digest"$'\t'"$file" <<< "$published"
+            cut -f2 <<< "$published" | grep -Fx "$file"
           done

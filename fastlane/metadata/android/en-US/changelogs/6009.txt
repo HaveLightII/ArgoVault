@@ -1,0 +1,1 @@
+Desktop extension adds manual "Save this site's password to ArgoVault"; after filling or saving, the app hides and returns to the browser. LAN sync sharing lists all candidate addresses. After upgrading, reconnect the browser and reload the extension.
