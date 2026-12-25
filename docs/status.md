@@ -1,6 +1,6 @@
 # ArgoVault 專案現況
 
-更新於 2026-12-26（最新發行版 0.7.0）。B 批表格的行號以 A 批提交為準，動工前以內容重新定位。  
+更新於 2026-12-26（最新發行版 0.7.0；0.7.1 已升版未發行，待維護者以 0.7.1 重新建置 macOS dmg）。B 批表格的行號以 A 批提交為準，動工前以內容重新定位。  
 
 ## 現況
 
@@ -14,9 +14,9 @@
 - CI 與發行 workflow 的經過見 `HANDOFF.md` 第 7 節。`cdbf699` 的 CI 第一次執行時介面測試失敗一次（「.damaged 不是舊主檔」），重跑通過，本機連跑 13 次都通過；之後把設定檔種子改由網址帶入（見 `HANDOFF.md` 第 10 節）。  
 
 - 0.6.7（2026-12-21 發行，標籤提交 `3b5ddd6`）：修正 0.6.6 桌面版連接瀏覽器失敗（擴充功能 `icons/` 子目錄未建立，macOS 實測發現）。Rust 迴歸測試與 `npm test` 24 項通過，CI run 50823753078 成功；APK 版本碼 6007，7,991,763 bytes，SHA-256 `9e474f95…a37f`。Release 為 Latest，`release.yml` run 50824952599 成功，五資產下載核對一致；F-Droid metadata 更新為 0.6.7（6007）。macOS 已於 2026-12-22 實機驗證重新連接瀏覽器可正常使用（使用者回報）。詳見 `HANDOFF.md` 0.6.7 節。
-- 未發布（2026-12-25）：擴充功能 1.1.8 修正登入欄位辨識，FB 相片頁頂欄加彈窗雙登入表單與 Scratch 頂欄下拉加行動版彈窗並存時，依聚焦與未遮蓋判定只選一組填入／擷取，隱藏組排除，兩組同樣可見無聚焦時拒絕並提示先點欄位；手動儲存擷取與填入亂數密碼同步逐組分類。FB／Scratch 實機未驗證。詳見 `HANDOFF.md` 未發布節。
-- 未發布（2026-12-25）：擴充功能 1.1.9 支援變更密碼頁一般填入只填目前密碼欄（Meta 帳號中心未標示三欄以標籤判定、Google 分步驗證目前密碼單欄；新欄不動，註冊表單不誤判），Android 自動填入同步（一般選項填目前欄、生成選項填新欄，註冊表單無一般目標）。Meta／Google／Android 實機未驗證。詳見 `HANDOFF.md` 未發布節。
-- 未發布（2026-12-26）：Rust browser 模組 14 個 `non_snake_case` warnings 已改 snake_case 清除（內部識別字，協定不變，Ubuntu cargo check／test 無 warnings）；新增編輯寬限期設定（`editGrace`，預設關閉，可選 5、10、30、60 分鐘，解鎖或驗證後起算，寬限內新增與編輯免再驗證，刪除與匯入 CSV 仍必驗）。`npm test` 39 項、介面測試 45 項、cargo 46 項通過。Mac 建置與實機未驗證。詳見 `HANDOFF.md` 未發布節。
+- 0.7.1 未發行（2026-12-25）：擴充功能 1.1.8 修正登入欄位辨識，FB 相片頁頂欄加彈窗雙登入表單與 Scratch 頂欄下拉加行動版彈窗並存時，依聚焦與未遮蓋判定只選一組填入／擷取，隱藏組排除，兩組同樣可見無聚焦時拒絕並提示先點欄位；手動儲存擷取與填入亂數密碼同步逐組分類。FB／Scratch 實機未驗證。詳見 `HANDOFF.md` 未發布節。
+- 0.7.1 未發行（2026-12-25）：擴充功能 1.1.9 支援變更密碼頁一般填入只填目前密碼欄（Meta 帳號中心未標示三欄以標籤判定、Google 分步驗證目前密碼單欄；新欄不動，註冊表單不誤判），Android 自動填入同步（一般選項填目前欄、生成選項填新欄，註冊表單無一般目標）。Meta／Google／Android 實機未驗證。詳見 `HANDOFF.md` 未發布節。
+- 0.7.1 未發行（2026-12-26）：Rust browser 模組 14 個 `non_snake_case` warnings 已改 snake_case 清除（內部識別字，協定不變，Ubuntu cargo check／test 無 warnings）；新增編輯寬限期設定（`editGrace`，預設關閉，可選 5、10、30、60 分鐘，解鎖或驗證後起算，寬限內新增與編輯免再驗證，刪除與匯入 CSV 仍必驗）。`npm test` 39 項、介面測試 45 項、cargo 46 項通過。Mac 建置與實機未驗證。詳見 `HANDOFF.md` 未發布節。
 - 0.7.0（2026-12-25 發行）：擴充功能 1.1.7 與 Android 自動填入新增「填入亂數密碼」（註冊／變更密碼表單填新密碼與確認欄，填入後提示儲存；一般登入 current-password 拒絕）；手動儲存在非登入頁或未啟用網站改開空白帳密對話框；亂數稽核修正配對碼取模偏差。`npm test` 37 項、介面測試 44 項、cargo 46 項、Android JUnit 24 項通過。APK 版本碼 7000，8,049,107 bytes，SHA-256 `c0d210eb456f8a9a0428d911a57dedefd025574f7f9ad3f7b7e581da7bfbecfe`；`.deb` Ubuntu 建置 2,914,238 bytes，SHA-256 `393fc2447097be62996d025cc5d8f04e049dc012e95d3bc8f5ca68f7c8f6a4e9`；macOS `.dmg` 由維護者以固定簽章身分自行建置 10,005,271 bytes，SHA-256 `fd59b8baa14d9410bef0c01b8a0b52c9776faa9fd3cf97c626d6d2b5a15965cd`。F-Droid metadata 更新為 0.7.0（7000）。詳見 `HANDOFF.md` 0.7.0 節。標籤 `0.7.0` 指向 `2b17723`，GitHub Release 已發布且為 Latest；`release.yml` run 51801148950 成功（secret 未設定，publish 未 attach CI adhoc dmg，`.deb` 保留 Ubuntu 版，CI 補 Windows EXE／MSI）；五資產下載核對大小與 SHA-256 與 GitHub digest 一致：APK 8,049,107 `c0d210eb…ecfe`、dmg 10,005,271 `fd59b8ba…5cd`、deb 2,914,238 `393fc244…4e9`、EXE 2,052,352 `c9d4f47c…437`、MSI 3,026,944 `bea26c3e…b21`。
 - 0.6.9（2026-12-25 發行，標籤提交 `ae24b55`）：擴充功能 1.1.6 手動儲存此網站密碼、填入／儲存完成後隱藏視窗回到瀏覽器、區網同步候選位址、macOS 固定簽章（Mac 實測成功）。APK 版本碼 6009，8,028,627 bytes，SHA-256 `477ac724…ade1`；`.deb` Ubuntu 建置 2,907,064 bytes，SHA-256 `06380868…daa`。Release 為 Latest，`release.yml` run 51795153838 成功（publish 保留既有同名資產，`.deb` 為 Ubuntu 版），五資產下載核對一致；F-Droid metadata 更新為 0.6.9（6009）。詳見 `HANDOFF.md` 0.6.9 節。
 - 0.6.8（2026-12-25 發行，標籤提交 `3977686`）：桌面擴充功能 1.1.5 支援兩步驟登入填入免選第二次、點圖示直接填入、其他帳號填入（網站不符警示確認），桌面生物辨識優先解鎖；1.1.3 與 1.1.4 已於 Mac 實測成功，1.1.5 Mac 實機未驗證。APK 版本碼 6008，7,991,763 bytes，SHA-256 `e6131626…fd78`。Release 為 Latest，`release.yml` run 51763600180 成功，五資產下載核對一致；F-Droid metadata 更新為 0.6.8（6008）。詳見 `HANDOFF.md` 0.6.8 節。
