@@ -55,7 +55,7 @@ ArgoVault（原名 PyPasswords）是原 Python 命令列程式 `PyPasswords.py` 
 
 ### 安全設計
 
-- 解鎖後記憶體只保留清單中繼資料；查看密碼、編輯、新增、刪除、匯入 CSV、變更主碼、轉換格式都要再輸入一次主碼。「查看密碼前需再次輸入主碼」可在設定中關閉，此時解鎖後會保留不可匯出的金鑰直到鎖定，其餘操作仍須輸入主碼。  
+- 解鎖後記憶體只保留清單中繼資料；查看密碼、編輯、新增、刪除、匯入 CSV、變更主碼、轉換格式都要再輸入一次主碼。「查看密碼前需再次輸入主碼」可在設定中關閉，此時解鎖後會保留不可匯出的金鑰直到鎖定。「編輯寬限期」預設關閉，可選 5、10、30、60 分鐘：解鎖或驗證主碼／生物辨識後起算，寬限內新增與編輯紀錄（含儲存變更）不需再次驗證，期間操作不延長；到期、鎖定、切換設定檔、變更主碼或轉換格式即失效。刪除、匯入 CSV、變更主碼、轉換格式不在寬限內，查看密碼依其專屬設定。  
 - 密碼預設遮罩，顯示後自動隱藏；閒置與切到背景後自動鎖定，時間可在設定中調整。  
 - 寫入時先寫暫存檔並讀回比對，確認已寫入儲存裝置、通過檢查才取代原檔，並保留 `.bak`。  
 - 刪除用 PIN（選用）：刪除資料庫、單筆刪除、多選刪除時須輸入；PIN 以 PBKDF2-SHA256 雜湊儲存。  
@@ -68,7 +68,7 @@ ArgoVault（原名 PyPasswords）是原 Python 命令列程式 `PyPasswords.py` 
 
 ### 設定項目
 
-語言、預設加密格式、解鎖時自動轉換為預設格式、啟用密碼強度檢查、生成密碼預設長度、禁止截圖與螢幕錄影、閒置自動鎖定、切到背景後鎖定、查看密碼顯示時間、查看密碼前是否再次輸入主碼、自動填入的帳號欄位（僅 Android）、複製密碼後提醒清除剪貼簿、刪除用 PIN。設定存於 `settings.json`（另含上次使用的設定檔名稱，解鎖頁會預先選取它），不加密，PIN 只存雜湊。  
+語言、預設加密格式、解鎖時自動轉換為預設格式、啟用密碼強度檢查、生成密碼預設長度、禁止截圖與螢幕錄影、閒置自動鎖定、切到背景後鎖定、查看密碼顯示時間、查看密碼前是否再次輸入主碼、編輯寬限期、自動填入的帳號欄位（僅 Android）、複製密碼後提醒清除剪貼簿、刪除用 PIN。設定存於 `settings.json`（另含上次使用的設定檔名稱，解鎖頁會預先選取它），不加密，PIN 只存雜湊。  
 
 ### 在 Android 登入後儲存密碼
 
@@ -224,7 +224,7 @@ The plaintext is JSON: `{"records":[...]}`. Argon2id is a hand-written JavaScrip
 
 ### Security design
 
-- After unlocking, only list metadata is kept in memory; viewing a password, editing, adding, deleting, importing CSV, changing the master password and converting the format each ask for the master password again. The check before viewing a password can be turned off in Settings; the app then keeps a non-extractable key in memory until it locks, and every other operation still asks for the master password.  
+- After unlocking, only list metadata is kept in memory; viewing a password, editing, adding, deleting, importing CSV, changing the master password and converting the format each ask for the master password again. The check before viewing a password can be turned off in Settings; the app then keeps a non-extractable key in memory until it locks. The edit grace period is off by default and can be set to 5, 10, 30 or 60 minutes: it counts from unlocking or verifying with the master password or biometrics, and within it adding and editing records (including saving changes) needs no further verification; using it does not extend it. It ends on expiry, locking, switching profiles, changing the master password or converting the format. Deleting, importing CSV, changing the master password and converting the format are not covered; revealing a password follows its own setting.  
 - Passwords are masked by default and hidden again automatically; the app locks after idle time or after being in the background, both configurable.  
 - Writes go to a temporary file first, which is read back, compared and confirmed to have reached storage before it replaces the original; the original is kept as `.bak`.  
 - Optional deletion PIN: required to delete a database, a single record or multiple records; stored as a PBKDF2-SHA256 hash.  
@@ -237,7 +237,7 @@ The plaintext is JSON: `{"records":[...]}`. Argon2id is a hand-written JavaScrip
 
 ### Settings
 
-Language, default encryption format, auto-convert to the default format on unlock, password strength check, default generated length, block screenshots and screen recording, idle auto-lock, lock after background, password reveal time, re-entering the master password before revealing a password, the field used as the autofill username (Android only), clipboard reminder after copying, and the deletion PIN. Settings are stored in `settings.json` (which also records the name of the last used profile, preselected on the unlock screen), unencrypted; only a hash of the PIN is stored.  
+Language, default encryption format, auto-convert to the default format on unlock, password strength check, default generated length, block screenshots and screen recording, idle auto-lock, lock after background, password reveal time, re-entering the master password before revealing a password, the edit grace period, the field used as the autofill username (Android only), clipboard reminder after copying, and the deletion PIN. Settings are stored in `settings.json` (which also records the name of the last used profile, preselected on the unlock screen), unencrypted; only a hash of the PIN is stored.  
 
 ### Save a password on Android
 

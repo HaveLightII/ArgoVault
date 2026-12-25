@@ -1,6 +1,6 @@
 # ArgoVault 交接文件
 
-更新於 2026-12-25。最新發行版為 0.7.0（Android 版本碼 7000，擴充功能 1.1.7：填入亂數密碼、手動儲存空白對話框、亂數稽核，見 0.7.0 節）；0.6.9（標籤提交 `ae24b55`，擴充功能 1.1.6：手動儲存此網站密碼、填入／儲存完成後隱藏視窗回到瀏覽器、區網同步候選位址、macOS 固定簽章，見 0.6.9 節）；0.6.8（標籤提交 `3977686`）兩步驟登入填入免選第二次、點圖示直接填入、其他帳號填入、桌面生物辨識優先（見 0.6.8 節）；0.6.7（標籤提交 `3b5ddd6`）0.6.7 修正 0.6.6 桌面版連接瀏覽器失敗（擴充功能圖示子目錄未建立，見 0.6.7 節）。0.6.6 將 App 圖示改為圓滑邊框，瀏覽器擴充功能改用與 App 相同圖示（擴充功能 1.1.2，見 0.6.6 節）。0.6.5 新增外觀設定（跟隨系統／淺色／深色）並補上 Edge 重新載入擴充功能未啟用時的說明（見 0.6.5 節）。0.6.4 讓自動填入全程在浮動選單完成並預設上次選擇的密碼庫（見 0.6.4 節）。Release 附 Android APK、Windows x64 EXE 與 MSI、Apple Silicon `.dmg`、Linux amd64 `.deb`。0.6.2 已修正 Android 背景鎖定缺陷並實機複測。各版內容見第 13 節。0.6.0 含桌面瀏覽器自動填入、Android 多連結、損毀檔救援、備份提醒與 CSV 預覽。Linux 已實機驗證（見 0.6.1 節）；0.6.0 桌面自動填入因擴充功能函數序列化問題失效，0.6.1 已修正，惟 0.6.1 未實機安裝驗證（0.6.2 已於 SM-T500 實機複測，見 0.6.2 節）。2026-12-21 已在 Windows 11 以 0.6.1 EXE 實機驗證（隔離測試設定檔 WinTest061、WinImported061、RescuedTest061，Edge 擴充功能 1.1.1）：安裝啟動、深淺色下拉選單可讀、密碼圓點不超出密碼框、Edge 連接與自動填入、登入儲存、非標準表單拒絕、逐站停用與重新啟用、備份匯出匯入、CSV 預覽與匯入、.bin.damaged 救援與刪除保留檔提示、鎖定與重新解鎖均通過。發現：中斷／重新連接後 Edge 重新載入擴充功能會變成未啟用且圖示消失，重新以「載入解壓縮」選擇同一資料夾可恢復，建議文件提示或流程修正；深淺色模式目前跟隨系統，使用者要求加進設定項。Chrome、單一實例第二次啟動、macOS 瀏覽器連接與填入仍未驗證；測試設定檔與下載資料夾測試檔尚未清理。macOS 瀏覽器實際連接與填入尚未實機驗證；0.6.3 的浮動視窗切換密碼庫與搜尋未綁定紀錄已於 2026-12-21 在 SM-A1760（Android 17）以 adb 實機驗證通過，0.6.4 全程浮動選單與預設上次選擇的密碼庫同日同機驗證通過。原名 PyPasswords（2026-11-11 改名）。本文件不內嵌程式碼，程式以快照檔（第 12 節）一併提供。
+更新於 2026-12-26。最新發行版為 0.7.0（Android 版本碼 7000，擴充功能 1.1.7：填入亂數密碼、手動儲存空白對話框、亂數稽核，見 0.7.0 節）；0.6.9（標籤提交 `ae24b55`，擴充功能 1.1.6：手動儲存此網站密碼、填入／儲存完成後隱藏視窗回到瀏覽器、區網同步候選位址、macOS 固定簽章，見 0.6.9 節）；0.6.8（標籤提交 `3977686`）兩步驟登入填入免選第二次、點圖示直接填入、其他帳號填入、桌面生物辨識優先（見 0.6.8 節）；0.6.7（標籤提交 `3b5ddd6`）0.6.7 修正 0.6.6 桌面版連接瀏覽器失敗（擴充功能圖示子目錄未建立，見 0.6.7 節）。0.6.6 將 App 圖示改為圓滑邊框，瀏覽器擴充功能改用與 App 相同圖示（擴充功能 1.1.2，見 0.6.6 節）。0.6.5 新增外觀設定（跟隨系統／淺色／深色）並補上 Edge 重新載入擴充功能未啟用時的說明（見 0.6.5 節）。0.6.4 讓自動填入全程在浮動選單完成並預設上次選擇的密碼庫（見 0.6.4 節）。Release 附 Android APK、Windows x64 EXE 與 MSI、Apple Silicon `.dmg`、Linux amd64 `.deb`。0.6.2 已修正 Android 背景鎖定缺陷並實機複測。各版內容見第 13 節。0.6.0 含桌面瀏覽器自動填入、Android 多連結、損毀檔救援、備份提醒與 CSV 預覽。Linux 已實機驗證（見 0.6.1 節）；0.6.0 桌面自動填入因擴充功能函數序列化問題失效，0.6.1 已修正，惟 0.6.1 未實機安裝驗證（0.6.2 已於 SM-T500 實機複測，見 0.6.2 節）。2026-12-21 已在 Windows 11 以 0.6.1 EXE 實機驗證（隔離測試設定檔 WinTest061、WinImported061、RescuedTest061，Edge 擴充功能 1.1.1）：安裝啟動、深淺色下拉選單可讀、密碼圓點不超出密碼框、Edge 連接與自動填入、登入儲存、非標準表單拒絕、逐站停用與重新啟用、備份匯出匯入、CSV 預覽與匯入、.bin.damaged 救援與刪除保留檔提示、鎖定與重新解鎖均通過。發現：中斷／重新連接後 Edge 重新載入擴充功能會變成未啟用且圖示消失，重新以「載入解壓縮」選擇同一資料夾可恢復，建議文件提示或流程修正；深淺色模式目前跟隨系統，使用者要求加進設定項。Chrome、單一實例第二次啟動、macOS 瀏覽器連接與填入仍未驗證；測試設定檔與下載資料夾測試檔尚未清理。macOS 瀏覽器實際連接與填入尚未實機驗證；0.6.3 的浮動視窗切換密碼庫與搜尋未綁定紀錄已於 2026-12-21 在 SM-A1760（Android 17）以 adb 實機驗證通過，0.6.4 全程浮動選單與預設上次選擇的密碼庫同日同機驗證通過。原名 PyPasswords（2026-11-11 改名）。本文件不內嵌程式碼，程式以快照檔（第 12 節）一併提供。
 
 ## 1. 專案與目前狀態
 
@@ -90,7 +90,8 @@ GitHub 的錯誤回報與功能建議表單存放在 `.github/ISSUE_TEMPLATE/`�
 | 閒置自動鎖定（`idle`） | 5 分 | 1、3、5、10、30 |
 | 切到背景後鎖定（`bg`） | 1 分 | 30 秒、1、5、15 分；刻意不提供「立即」，因系統檔案對話框會讓 App 進背景 |
 | 查看密碼顯示時間（`rev`） | 30 秒 | 15、30、60 |
-| 查看密碼前需再輸入主碼（`reauth`） | 開 | 關閉時解鎖後保留不可匯出的 `CryptoKey`（`S.ses`），查看密碼不再詢問；新增、編輯、刪除、匯入 CSV、變更主碼、轉換格式一律仍要求；鎖定、轉換、變更主碼、重新開啟此設定、還原預設都會清除 |
+| 查看密碼前需再輸入主碼（`reauth`） | 開 | 關閉時解鎖後保留不可匯出的 `CryptoKey`（`S.ses`），查看密碼不再詢問；刪除、匯入 CSV、變更主碼、轉換格式一律仍要求，新增與編輯依 `editGrace`；鎖定、轉換、變更主碼、還原預設都會清除（寬限期開啟時重新開啟此設定不清金鑰，改由寬限期到期清除） |
+| 編輯寬限期（`editGrace`） | 關閉（0） | 可選 5、10、30、60 分；解鎖、建立設定檔或任一次 `authOpen` 主碼／生物辨識驗證成功起算（`S.authAt`），寬限內新增與編輯（含儲存變更）免再驗證，使用不延長；到期、鎖定、切換設定檔、變更主碼、轉換格式、還原預設即失效；刪除、匯入 CSV 不在寬限內，查看密碼依 `reauth`；瀏覽器填入／儲存與自動填入驗證不計入；已解鎖時才開啟，下一次驗證後開始計時 |
 | 自動填入的帳號欄位（`afUser`） | `accountName` | 或 `linkedAccount`；僅 Android 設定頁顯示 |
 | 複製密碼後提醒清除剪貼簿（`clip`） | 開 | App 不自動清除（使用者決定） |
 | 刪除用 PIN（`pin`） | 未設定 | 4 至 8 位數字，PBKDF2-SHA256 100000 次雜湊；只防誤刪，不保護資料 |
@@ -99,7 +100,7 @@ GitHub 的錯誤回報與功能建議表單存放在 `.github/ISSUE_TEMPLATE/`�
 
 ### 4.3 安全設計（使用者明確要求）
 
-- 解鎖後記憶體只保留清單中繼資料（`id`、`accountType`、`accountName`、`name`）；例外是 `reauth` 關閉時的 `S.ses`。  
+- 解鎖後記憶體只保留清單中繼資料（`id`、`accountType`、`accountName`、`name`）；例外是 `reauth` 關閉或 `editGrace` 開啟時的 `S.ses`（不可匯出的 `CryptoKey`，寬限期到期且 `reauth` 開啟時清除）。  
 - 主碼輸入後立即轉 `Uint8Array` 並清空輸入框，用畢 `fill(0)`；Argon2id 在 Blob Worker 執行，緩衝運算後清零，Worker 用完即終止。JavaScript 無法保證覆寫字串記憶體。  
 - 查看密碼預設遮罩，自動隱藏並倒數；編輯期間只保留不可匯出的 `CryptoKey`，儲存時重新解密最新資料後合併，編輯表單閒置 120 秒取消。  
 - `pagehide` 立即鎖定；進背景立即清除已顯示密碼與編輯表單，超過設定時間整體鎖定。  
@@ -114,7 +115,7 @@ GitHub 的錯誤回報與功能建議表單存放在 `.github/ISSUE_TEMPLATE/`�
 - 新增任何使用者看得到的字串，必須同時加進 `EN` 字典（以中文原句為鍵）；`toast()`、`work()`、`Error.message` 都會經 `t()`；標記 `data-nt` 的元素由 JS 填入，不經 `trDom`，產生時就呼叫 `t()`。  
 - `storeGet` 與 `rawVault` 是同步函式，依賴啟動時載入的 `vaultCache`，不可改成非同步。  
 - `askDlg` 與 `ask` 的 `onclose` 必須寫成 `if(!d.open)`，否則連續兩次使用同一對話框時，前一次延後送出的 `close` 事件會被當成第二次的取消。  
-- `authOpen(reason, soft)`：`soft` 為真（只有查看密碼）、`reauth` 為假且 `S.ses` 與檔頭 `fmt`、`salt` 相符時，直接 `unseal`，否則退回詢問主碼；成功後若 `reauth` 為假就快取金鑰。  
+- `authOpen(reason, mode)`：`mode` 為真（只有查看密碼）且 `reauth` 為假，或 `mode` 為 `"edit"`（新增、編輯）且編輯寬限期未到期，且 `S.ses` 與檔頭 `fmt`、`salt` 相符時，直接 `unseal`，否則退回詢問主碼；驗證成功後更新 `S.authAt` 並在 `sesNeeded()`（`reauth` 關閉或寬限期開啟）時快取金鑰。刪除、匯入 CSV 不傳 `mode`，一律驗證，但成功同樣重新起算寬限期。  
 - `ask(reason, bio)`：`bio` 為真且該設定檔已註冊生物辨識時，`#dlgAuth` 顯示「生物辨識驗證」鈕，成功即以主碼位元組走原流程；只有 `authOpen` 傳 `true`（查看、新增、編輯、刪除、匯入 CSV 皆可用，啟用生物辨識與變更主碼不用）。失敗訊息顯示在對話框內 `#aErr`（對話框在 top layer，`toast` 會被蓋住）；驗證後主碼無法開庫則停用註冊。  
 - 解鎖流程為 `doUnlock(name, pw, fromBio)`（主碼與生物辨識共用）；生物辨識解鎖後無法開庫（主碼已變）會自動停用該設定檔的註冊。  
 - Android 生物辨識預設（`bioFirst()`：有 `PwBio`、非桌面 shim、狀態 `ok`）：`bioAuto()` 在解鎖頁選定的設定檔已註冊時直接呼叫 `bioUnlock()`（與「生物辨識解鎖」鈕共用）。觸發點只有三處：主程式啟動、主程式回到前景（`visibilitychange`）、自動填入畫面啟動；手動鎖定與切換設定檔都不觸發。防護：`bioBusy`（進行中）、`bioAt`（驗證視窗關閉後 1.5 秒內不重跳）、`bioHold`（由本頁開啟檔案選擇器或儲存對話框，回來時略過一次）、有對話框或 `#busy` 時不跳。`ask()` 在 `#aBio` 可用時同樣自動點按，取消後才聚焦主碼欄。`presentSiteSave()` 在 `#dlgSiteSave` 出現時，若預選設定檔已註冊、帳號欄非空且沒有進行中的驗證（`bioBusy`），直接呼叫 `saveSiteLogin(true)`（與「使用生物辨識儲存」鈕共用）；只在對話框出現時跳一次，切換設定檔不跳，以生物辨識嘗試而未完成儲存時聚焦主碼欄。
@@ -585,7 +586,7 @@ tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.h
 
 ## 0.6.7 修正連接瀏覽器失敗（2026-12-21 發行）
 
-- 使用者在 macOS 實測 0.6.6「連接瀏覽器」失敗，提示「無法連接瀏覽器，請確認 App 安裝位置與使用者目錄權限」。根因：0.6.6 擴充功能檔案清單新增 `icons/icon*.png` 子目錄路徑，但 `install()` 只建立擴充功能根目錄，`writePrivate` 在不存在的 `icons/` 目錄建立暫存檔失敗，連接中止；所有桌面平台皆受影響，與權限無關。修正：寫入每個檔案前建立父目錄，安裝邏輯抽為 `installIn` 並新增迴歸測試 `installWritesExtensionIcons`。
+- 使用者在 macOS 實測 0.6.6「連接瀏覽器」失敗，提示「無法連接瀏覽器，請確認 App 安裝位置與使用者目錄權限」。根因：0.6.6 擴充功能檔案清單新增 `icons/icon*.png` 子目錄路徑，但 `install()` 只建立擴充功能根目錄，`writePrivate` 在不存在的 `icons/` 目錄建立暫存檔失敗，連接中止；所有桌面平台皆受影響，與權限無關。修正：寫入每個檔案前建立父目錄，安裝邏輯抽為 `install_in` 並新增迴歸測試 `install_writes_extension_icons`（原名 `installIn`、`installWritesExtensionIcons`，2026-12-26 改 snake_case 消除 warnings）。
 - 測試：Rust 迴歸測試通過；`npm test` 24 項通過（Node 24）；CI run 50823753078 成功；`node scripts/check-versions.mjs 0.6.7` 通過。
 - 版號更新至 0.6.7（Android 版本碼 6007，Fastlane 兩語系 `6007.txt`）。APK 本機建置 arm64-v8a，7,991,763 bytes，SHA-256 `9e474f9565da3e1ed20f3cee3d38953e0c45f870b31e0826981666098986a37f`，簽署憑證與前版相同。標籤 `0.6.7` 指向 `3b5ddd68cef4c0275a148e446a5bbb3cfe3817d1`，GitHub Release 已發布且為 Latest；`release.yml` run 50824952599 成功。五個資產已下載核對大小與 SHA-256。F-Droid metadata 已更新為 0.6.7（6007）與標籤 commit。`0.6.6` 標籤未移動。
 - macOS 實機驗證（2026-12-22，使用者回報）：安裝 0.6.7 後重新連接瀏覽器可正常使用。
@@ -626,7 +627,7 @@ tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.h
 ### 填入／儲存完成後回到瀏覽器（2026-12-25）
 
 - 行為：擴充功能填入或儲存（手動儲存與提交後儲存皆同）完成、取消或逾時後，若請求進來前使用者並未在用 App（主視窗未聚焦、隱藏或最小化，或 App 剛啟動 20 秒內、多半是被擴充功能冷啟動叫起），App 隱藏主視窗，前景回到瀏覽器；請求進來前使用者正在用 App（可見、聚焦、未最小化）則不隱藏，不打斷原本操作。兩步驟登入第一步完成同樣隱藏，第二步請求再叫回。
-- 只隱藏視窗、不結束程序：原生通訊主機與單一實例鎖都在本程序，結束會讓下一次請求重新冷啟動。叫回方式：macOS 點 Dock 圖示（`RunEvent::Reopen` 無可見視窗時 `instance::focus`）、Windows／Linux 再啟動一次（第二個實例送 focus）、或下一次擴充功能請求。判定在 Rust `browser::shouldReturn`，請求進來 `focus` 之前以 `instance::windowState` 記下視窗狀態存入 ticket，`finish` 送出回覆後依判定 `instance::hide`；中斷連接的 `cancelCurrent` 不隱藏（使用者正在 App 內操作）。
+- 只隱藏視窗、不結束程序：原生通訊主機與單一實例鎖都在本程序，結束會讓下一次請求重新冷啟動。叫回方式：macOS 點 Dock 圖示（`RunEvent::Reopen` 無可見視窗時 `instance::focus`）、Windows／Linux 再啟動一次（第二個實例送 focus）、或下一次擴充功能請求。判定在 Rust `browser::should_return`，請求進來 `focus` 之前以 `instance::windowState` 記下視窗狀態存入 ticket，`finish` 送出回覆後依判定 `instance::hide`；中斷連接的 `cancel_current` 不隱藏（使用者正在 App 內操作）。
 - 解鎖狀態：填入／儲存對話框的解鎖不改變主保管庫狀態（`opened` 用畢即 `drop`）；主保管庫若原本已解鎖，隱藏觸發既有「切到背景後鎖定」計時（預設 1 分），不立即鎖定、也不降低安全。
 - 測試：Rust `cargo test browser::` 6 項通過（含 `returnsToBrowserUnlessAppInUse` 判定組合）；`npm test` 30 項通過（Node 24）。擴充功能未改版（仍 1.1.6）。
 - 尚未實機驗證：Mac 更新建置後，瀏覽器前景填入完成視窗隱藏並回到 Chrome、App 冷啟動填入完成隱藏、正在用 App 時儲存請求完成不隱藏、隱藏後點 Dock 圖示叫回；Windows／Linux 隱藏與叫回。未發布新版。
@@ -672,6 +673,13 @@ tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.h
 - Android 同步：`currentPasswordIndex` 與桌面同規則，一般 dataset 只填目前欄、生成 dataset 只填新欄，兩者以焦點欄位並存（點目前欄出一般選項、點新欄出生成選項）；註冊表單無一般目標，不再把已存密碼填入新欄。未標示欄標籤後備同步（目前／新措辭）。Android 未實機驗證。
 - 測試：新增迴歸測試「change-password forms fill only the current field」（Meta 未標示三欄、標示三欄加帳號、Google 分步單欄與新欄對、註冊不誤判、未標示無標籤三欄拒絕、one-time-code 混雜拒絕、亂數仍只填新欄、擷取不讀舊密碼）與 Android `currentPasswordIndex` 2 項；`npm test` 39 項、介面測試 44 項、Android JUnit 26 項全過（Node 24、JDK 17）。擴充功能升至 1.1.9。
 - 尚未實機驗證：Mac Chrome Meta 帳號中心變更密碼彈窗填目前欄、Google 變更密碼分步填入；Android 變更密碼表單兩選項。未發布。
+
+### 未發布：Rust warnings 清除與編輯寬限期（2026-12-26）
+
+- Warnings：Mac 建置 14 個 `non_snake_case` warnings 來自 `src-tauri/src/browser/mod.rs`、`install.rs` 的 camelCase 內部識別字（其餘 Rust 模組有 `#![allow(non_snake_case)]`，browser 模組沒有）。已全數改 snake_case（`valid_origin`、`parse_request`、`return_to_browser`、`should_return`、`cancel_current`、`remove_file`、`host_manifests`、`extension_dir`、`status_in`、`install_in`、`disconnect_in`、`disconnect_with`、`require_inbox`，含 6 個測試函數），皆為內部識別字、無序列化欄位，協定不變；JS／前端維持 camelCase。Ubuntu `cargo check --lib` 與 `cargo test --lib` 無 warnings，Mac 建置 warnings 預期歸零（未實機驗證）。
+- 編輯寬限期（`cfg.editGrace`）：設定「安全」新增選項，預設關閉，可選 5、10、30、60 分鐘。計時起點為解鎖（主碼或生物辨識）、建立設定檔，或任一次 `authOpen` 主碼／生物辨識驗證成功（`S.authAt`）；寬限內新增與編輯紀錄（含儲存變更）免再驗證，使用不延長。到期（`checkTimeouts` 清除 `S.ses`）、鎖定（含閒置與背景鎖定）、切換設定檔、變更主碼、轉換格式、還原預設即失效；縮短寬限至已到期或同時關閉寬限與查看免驗時立即清金鑰。涵蓋操作僅新增與編輯；刪除（單筆與多選，另有 PIN）、匯入 CSV、變更主碼、轉換格式維持必驗（變更主碼與轉換在各自對話框輸入主碼）；查看密碼仍由 `reauth` 決定；匯出備份與區網分享傳送的是加密檔，維持現行不驗證行為，不在寬限期範圍。瀏覽器填入／儲存與 Android 自動填入的驗證不計入寬限期（不建立主畫面 `S`）。已解鎖時才開啟寬限期，下一次驗證後開始計時。開啟後解鎖金鑰（不可匯出的 `CryptoKey`）保留在記憶體直到鎖定或失效，設定介面已明示。
+- 測試：介面測試新增「編輯寬限期」1 項（預設關閉與選項、已解鎖開啟後第一次仍驗證、寬限內新增與編輯免驗證、刪除仍驗證、到期恢復驗證、重開持久化與解鎖起算、鎖定後重新解鎖、關閉立即恢復驗證）；`npm test` 39 項、介面測試 45 項、`cargo test --lib` 46 項全過（Node 24）。Android 無變更，未跑 JUnit。
+- 尚未實機驗證：Mac 重新建置 warnings 歸零、設定介面與寬限期實際操作（桌面與 Android）。未發布。
 
 ## 參考資料
 

@@ -20,7 +20,7 @@ const HOST: &str = "com.havelight.argovault";
 const TTL: Duration = Duration::from_secs(90);
 
 fn invalid() -> io::Error { io::Error::other("invalid browser message") }
-fn validOrigin(url: &str) -> bool {
+fn valid_origin(url: &str) -> bool {
     tauri::Url::parse(url).is_ok_and(|u| u.scheme() == "https" && u.origin().ascii_serialization() == url)
 }
 
@@ -33,7 +33,7 @@ impl Login {
         // capturable form (or a site that is not enabled): only the origin
         // is carried over and the user types the credentials in the app
         // dialog, which refuses to save an empty password.
-        validOrigin(&self.url) && self.user.len() <= 16384 && self.password.len() <= 32768
+        valid_origin(&self.url) && self.user.len() <= 16384 && self.password.len() <= 32768
     }
 }
 
@@ -44,7 +44,7 @@ struct NativeRequest {
     user: Option<String>, password: Option<String>, step: Option<String>,
 }
 enum Parsed { Save(Login), Fill(String, Option<String>), Generate(String) }
-fn parseRequest(bytes: &[u8]) -> Option<Parsed> {
+fn parse_request(bytes: &[u8]) -> Option<Parsed> {
     let req: NativeRequest = serde_json::from_slice(bytes).ok()?;
     match req.kind.as_deref() {
         None | Some("save") => {
@@ -52,7 +52,7 @@ fn parseRequest(bytes: &[u8]) -> Option<Parsed> {
             login.valid().then_some(Parsed::Save(login))
         }
         Some("fill") => {
-            if req.user.is_some() || req.password.is_some() || !validOrigin(&req.url) { return None; }
+            if req.user.is_some() || req.password.is_some() || !valid_origin(&req.url) { return None; }
             // step 只描述表單型態（user／password／both），供兩步驟登入第二步
             // 沿用第一步所選紀錄；未知值一律拒絕，缺省相容舊版擴充功能。
             if !matches!(req.step.as_deref(), None | Some("user" | "password" | "both")) { return None; }
@@ -63,7 +63,7 @@ fn parseRequest(bytes: &[u8]) -> Option<Parsed> {
         // credential travels from the extension to the app.
         Some("generate") => {
             if req.user.is_some() || req.password.is_some() || req.step.is_some()
-                || !validOrigin(&req.url) { return None; }
+                || !valid_origin(&req.url) { return None; }
             Some(Parsed::Generate(req.url))
         }
         _ => None,
@@ -90,7 +90,7 @@ impl Credential {
 struct Ticket {
     id: String, kind: &'static str, url: String, step: Option<String>,
     login: Option<Login>, reply: Option<mpsc::Sender<Option<Credential>>>, until: Instant,
-    returnToBrowser: bool,
+    return_to_browser: bool,
 }
 struct Inbox {
     ticket: Mutex<Option<Ticket>>,
@@ -104,7 +104,7 @@ impl Default for Inbox {
 // 使用者正在用 App（可見、聚焦、未最小化）就不打斷；瀏覽器在前景、
 // App 隱藏或最小化時隱藏。summoned 為 App 剛啟動不久（多半是被擴充
 // 功能冷啟動叫起，視窗雖聚焦但使用者並未在使用），同樣隱藏。
-fn shouldReturn(visible: bool, focused: bool, minimized: bool, summoned: bool) -> bool {
+fn should_return(visible: bool, focused: bool, minimized: bool, summoned: bool) -> bool {
     summoned || !(visible && focused && !minimized)
 }
 
@@ -146,7 +146,7 @@ fn finish(app: &AppHandle, id: &str, credential: Option<Credential>) -> bool {
             // 只隱藏視窗、不結束程序：原生通訊主機與單一實例鎖都在本程序，
             // 結束會讓下一次擴充功能請求重新冷啟動。主保管庫的解鎖狀態
             // 依既有「切到背景後鎖定」設定處理，隱藏不降低安全。
-            if ticket.returnToBrowser { hide(app); }
+            if ticket.return_to_browser { hide(app); }
             true
         }
         None => false,
@@ -156,7 +156,7 @@ fn finish(app: &AppHandle, id: &str, credential: Option<Credential>) -> bool {
 #[tauri::command]
 pub fn browser_finish(app: AppHandle, id: String) { finish(&app, &id, None); }
 
-pub(crate) fn cancelCurrent(app: &AppHandle) {
+pub(crate) fn cancel_current(app: &AppHandle) {
     let Some(state) = app.try_state::<Inbox>() else { return; };
     let mut slot = state.ticket.lock().unwrap();
     if let Some(ticket) = slot.take() {
@@ -208,14 +208,14 @@ fn present(app: &AppHandle, parsed: Parsed) -> Vec<u8> {
     let inbox = app.state::<Inbox>();
     let (visible, focused, minimized) = windowState(app);
     let summoned = inbox.started.elapsed() < Duration::from_secs(20);
-    let returnToBrowser = shouldReturn(visible, focused, minimized, summoned);
+    let return_to_browser = should_return(visible, focused, minimized, summoned);
     {
         let mut slot = inbox.ticket.lock().unwrap();
         if slot.as_ref().is_some_and(|t| t.until > Instant::now()) { return vec![0]; }
         if let Some(old) = slot.take() {
             if let Some(reply) = old.reply { let _ = reply.send(None); }
         }
-        *slot = Some(Ticket { id: id.clone(), kind, url, step, login, reply, until: Instant::now() + TTL, returnToBrowser });
+        *slot = Some(Ticket { id: id.clone(), kind, url, step, login, reply, until: Instant::now() + TTL, return_to_browser });
     }
     focus(app);
     let _ = app.emit_to("main", "browser-pending", ());
@@ -236,7 +236,7 @@ pub fn listen(app: AppHandle, instance: Instance) {
     app.manage(Inbox::default());
     let handle = app.clone();
     server.serve(&app, instance, move |bytes: &[u8]| {
-        parseRequest(bytes).map_or(vec![0], |parsed| present(&handle, parsed))
+        parse_request(bytes).map_or(vec![0], |parsed| present(&handle, parsed))
     });
 }
 
@@ -306,7 +306,7 @@ pub fn handle_native_launch() -> bool {
     } else {
         match frameRead(&mut io::stdin().lock()) {
             Ok(mut bytes) => {
-                let result = parseRequest(&bytes).and_then(|parsed| {
+                let result = parse_request(&bytes).and_then(|parsed| {
                     let reply = forward(&bytes, &parsed).ok()?;
                     match &parsed {
                         Parsed::Save(_) => {
@@ -336,18 +336,18 @@ pub fn handle_native_launch() -> bool {
 mod tests {
     use super::*;
     #[test]
-    fn parsesSaveAndFillRequests() {
-        assert!(matches!(parseRequest(br#"{"url":"https://example.com","user":"u","password":"p"}"#), Some(Parsed::Save(_))));
-        assert!(matches!(parseRequest(br#"{"kind":"save","url":"https://example.com","user":"u","password":"p"}"#), Some(Parsed::Save(_))));
-        assert!(matches!(parseRequest(br#"{"kind":"fill","url":"https://example.com:8443"}"#), Some(Parsed::Fill(_, None))));
-        assert!(matches!(parseRequest(br#"{"kind":"fill","url":"https://example.com","step":"password"}"#), Some(Parsed::Fill(_, Some(step))) if step == "password"));
-        assert!(matches!(parseRequest(br#"{"kind":"generate","url":"https://example.com"}"#), Some(Parsed::Generate(_))));
+    fn parses_save_and_fill_requests() {
+        assert!(matches!(parse_request(br#"{"url":"https://example.com","user":"u","password":"p"}"#), Some(Parsed::Save(_))));
+        assert!(matches!(parse_request(br#"{"kind":"save","url":"https://example.com","user":"u","password":"p"}"#), Some(Parsed::Save(_))));
+        assert!(matches!(parse_request(br#"{"kind":"fill","url":"https://example.com:8443"}"#), Some(Parsed::Fill(_, None))));
+        assert!(matches!(parse_request(br#"{"kind":"fill","url":"https://example.com","step":"password"}"#), Some(Parsed::Fill(_, Some(step))) if step == "password"));
+        assert!(matches!(parse_request(br#"{"kind":"generate","url":"https://example.com"}"#), Some(Parsed::Generate(_))));
         // Manual save without a capturable form carries only the origin;
         // the app dialog collects the credentials and rejects empty ones.
-        assert!(matches!(parseRequest(br#"{"kind":"save","url":"https://example.com","user":"","password":""}"#), Some(Parsed::Save(_))));
+        assert!(matches!(parse_request(br#"{"kind":"save","url":"https://example.com","user":"","password":""}"#), Some(Parsed::Save(_))));
     }
     #[test]
-    fn rejectsUnsafeBrowserRequests() {
+    fn rejects_unsafe_browser_requests() {
         for bytes in [
             br#"{"kind":"fill","url":"http://example.com"}"#.as_slice(),
             br#"{"kind":"fill","url":"https://example.com/login"}"#.as_slice(),
@@ -359,21 +359,21 @@ mod tests {
             br#"{"kind":"generate","url":"https://example.com","password":"p"}"#.as_slice(),
             br#"{"kind":"generate","url":"https://example.com","user":"u"}"#.as_slice(),
             br#"{"kind":"generate","url":"https://example.com","step":"both"}"#.as_slice(),
-        ] { assert!(parseRequest(bytes).is_none()); }
+        ] { assert!(parse_request(bytes).is_none()); }
     }
     #[test]
-    fn returnsToBrowserUnlessAppInUse() {
+    fn returns_to_browser_unless_app_in_use() {
         // 使用者正在用 App：不隱藏。
-        assert!(!shouldReturn(true, true, false, false));
+        assert!(!should_return(true, true, false, false));
         // 瀏覽器在前景（App 未聚焦）、隱藏或最小化：完成後隱藏。
-        assert!(shouldReturn(true, false, false, false));
-        assert!(shouldReturn(false, false, false, false));
-        assert!(shouldReturn(true, true, true, false));
+        assert!(should_return(true, false, false, false));
+        assert!(should_return(false, false, false, false));
+        assert!(should_return(true, true, true, false));
         // 被擴充功能冷啟動叫起：視窗雖聚焦仍隱藏。
-        assert!(shouldReturn(true, true, false, true));
+        assert!(should_return(true, true, false, true));
     }
     #[test]
-    fn credentialMustMatchOrigin() {
+    fn credential_must_match_origin() {
         let credential = Credential { ok: true, url: Some("https://example.com".into()), user: Some("u".into()), password: Some("p".into()) };
         assert!(credential.valid("https://example.com"));
         assert!(!credential.valid("https://other.example.com"));

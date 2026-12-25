@@ -350,6 +350,84 @@ await step("編輯紀錄（含再連續儲存）", async () => {
   assert((await ids()).includes(id1), "ID 變了");
 });
 
+await step("編輯寬限期：開啟後新增與編輯免驗證，刪除仍驗證，到期與關閉失效，設定持久化", async () => {
+  const graceOpts = async () => page.$$eval("#sEditGrace option", els => els.map(e => e.value));
+  await page.click("#bSet");
+  await page.locator("#dlgSet[open]").waitFor();
+  assert((await page.inputValue("#sEditGrace")) === "0", "編輯寬限期預設不是關閉");
+  assert(JSON.stringify(await graceOpts()) === JSON.stringify(["0", "5", "10", "30", "60"]), "寬限期選項不符");
+  await page.selectOption("#sEditGrace", "5");
+  await page.selectOption("#sIdle", "30");
+  await page.click("#sClose");
+  await page.locator("#dlgSet[open]").waitFor({ state: "detached" });
+  // 已解鎖時才開啟：第一次編輯仍須驗證，驗證後開始計時
+  await select(id1);
+  await page.click('#dt [data-a="edit"]');
+  await answerAuth();
+  await page.locator("#e_accountName").waitFor();
+  await page.click('#dt .fa [data-a="cancel"]');
+  // 寬限內編輯免驗證
+  await page.click('#dt [data-a="edit"]');
+  await page.locator("#e_accountName").waitFor();
+  assert(!(await page.locator("#dlgAuth[open]").count()), "寬限內編輯不應跳驗證");
+  await page.click('#dt .fa [data-a="cancel"]');
+  // 寬限內新增免驗證
+  await page.click("#bNew");
+  await page.locator("#e_accountName").waitFor();
+  assert(!(await page.locator("#dlgAuth[open]").count()), "寬限內新增不應跳驗證");
+  await page.click('#dt .fa [data-a="cancel"]');
+  // 刪除不在寬限內
+  const victim = (await ids()).find(i => i !== id1);
+  await select(victim);
+  await page.click('#dt [data-a="del"]');
+  await page.locator("#dlgAsk[open]").waitFor();
+  await page.click("#askOk");
+  await page.locator("#dlgAuth[open]").waitFor();
+  await page.click("#aNo");
+  await page.locator("#dlgAuth[open]").waitFor({ state: "detached" });
+  assert((await ids()).includes(victim), "取消刪除後紀錄消失");
+  // 到期後編輯恢復驗證（閒置已設 30 分鐘，不會先鎖定）
+  await page.evaluate(() => {
+    const realNow = Date.now.bind(Date);
+    window.__nowOff = 301000; window.__realNow = realNow;
+    Date.now = () => realNow() + window.__nowOff;
+  });
+  await select(id1);
+  await page.click('#dt [data-a="edit"]');
+  await answerAuth();
+  await page.locator("#e_accountName").waitFor();
+  await page.click('#dt .fa [data-a="cancel"]');
+  await page.evaluate(() => { Date.now = window.__realNow; });
+  // 設定持久化：重開後仍為 5 分鐘，解鎖起算寬限
+  await reboot();
+  await unlock();
+  await page.click("#bSet");
+  await page.locator("#dlgSet[open]").waitFor();
+  assert((await page.inputValue("#sEditGrace")) === "5", "編輯寬限期未持久化");
+  await page.click("#sClose");
+  await page.locator("#dlgSet[open]").waitFor({ state: "detached" });
+  await select(id1);
+  await page.click('#dt [data-a="edit"]');
+  await page.locator("#e_accountName").waitFor();
+  assert(!(await page.locator("#dlgAuth[open]").count()), "解鎖後寬限內編輯不應跳驗證");
+  await page.click('#dt .fa [data-a="cancel"]');
+  // 鎖定失效：鎖定後須重新解鎖（新驗證重新起算），關閉寬限後立即恢復驗證
+  await page.click("#bLock");
+  await page.waitForFunction(() => !document.querySelector("#gate").hidden && document.querySelector("#vault").hidden);
+  await unlock();
+  await page.click("#bSet");
+  await page.locator("#dlgSet[open]").waitFor();
+  await page.selectOption("#sEditGrace", "0");
+  await page.selectOption("#sIdle", "5");
+  await page.click("#sClose");
+  await page.locator("#dlgSet[open]").waitFor({ state: "detached" });
+  await select(id1);
+  await page.click('#dt [data-a="edit"]');
+  await answerAuth();
+  await page.locator("#e_accountName").waitFor();
+  await page.click('#dt .fa [data-a="cancel"]');
+});
+
 await step("複製密碼（clipboardManager.writeText）", async () => {
   await page.click('#dt [data-a="rev"]');
   await answerAuth();
