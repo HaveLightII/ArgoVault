@@ -664,6 +664,15 @@ tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.h
 - 測試：新增迴歸測試「double sign-in forms pick the focused or uncovered group only」（FB 遮罩選彈窗組、聚焦優先、Scratch 四種隱藏方式排除、兩組可見無聚焦拒絕且不寫入、擷取只讀選定組、註冊組旁登入組不干擾）；`npm test` 38 項、介面測試 44 項全過（Node 24）。擴充功能升至 1.1.8。
 - 尚未實機驗證：Mac Chrome FB 相片頁彈窗填入與頂欄填入（先點欄位）、Scratch 登入下拉填入。未發布。
 
+### 未發布：變更密碼頁舊密碼填入（擴充功能 1.1.9，2026-12-25）
+
+- 問題：Meta 帳號中心變更密碼彈窗（accountscenter.facebook.com/password_and_security/password/change，目前／新／再次輸入新密碼三欄）與 Google 密碼變更頁，一般填入要求恰好一個密碼欄而判非標準表單，舊密碼無法填入；填入亂數密碼只填新欄。
+- 分類（`browser-extension/fill.js`）：變更密碼組為目前欄在首、其後新密碼加確認欄（共 2 至 3 欄）。目前欄以 `current-password` 標示，或未標示時以標籤文字（目前的密碼／舊密碼／current 等）判定；新欄以 `new-password` 或新密碼／再次輸入等標籤，或目前欄已錨定時其後未標示欄。標籤僅作未標示欄的後備且只認明確目前／新措辭，註冊表單（new 加確認、無目前措辭）不誤判，未標示無標籤三欄維持拒絕。一般填入只填目前欄（帳號欄符合時一併填），新欄不動、不送出，popup 明示；手動儲存擷取不讀變更組（不把舊密碼存回），新欄同值時仍擷取新密碼。選組規則（聚焦、未遮蓋）與安全邊界（origin、其他帳號警示、one-time-code 混雜拒絕）不變。
+- Google 結構假設（未實測）：myaccount.google.com 變更密碼為分步流程，先驗證目前密碼單欄（`current-password`，一般填入可填）、再新密碼兩欄（`new-password`，一般填入拒絕、改用填入亂數密碼）；若實際為同頁三欄，變更組分類同樣涵蓋。
+- Android 同步：`currentPasswordIndex` 與桌面同規則，一般 dataset 只填目前欄、生成 dataset 只填新欄，兩者以焦點欄位並存（點目前欄出一般選項、點新欄出生成選項）；註冊表單無一般目標，不再把已存密碼填入新欄。未標示欄標籤後備同步（目前／新措辭）。Android 未實機驗證。
+- 測試：新增迴歸測試「change-password forms fill only the current field」（Meta 未標示三欄、標示三欄加帳號、Google 分步單欄與新欄對、註冊不誤判、未標示無標籤三欄拒絕、one-time-code 混雜拒絕、亂數仍只填新欄、擷取不讀舊密碼）與 Android `currentPasswordIndex` 2 項；`npm test` 39 項、介面測試 44 項、Android JUnit 26 項全過（Node 24、JDK 17）。擴充功能升至 1.1.9。
+- 尚未實機驗證：Mac Chrome Meta 帳號中心變更密碼彈窗填目前欄、Google 變更密碼分步填入；Android 變更密碼表單兩選項。未發布。
+
 ## 參考資料
 
 - Apple. (n.d.). *SecureEnclave*. Apple Developer Documentation. https://developer.apple.com/documentation/cryptokit/secureenclave  

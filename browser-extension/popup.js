@@ -104,11 +104,14 @@
       }
       const filled = await pageCall("fill", result.user, result.password);
       status.textContent = filled?.ok
-        ? msg("已填入，請核對後自行送出。", "Filled. Check the fields, then submit yourself.")
+        ? filled.change
+          ? msg("已填入目前密碼欄，新密碼欄未動。填好新密碼後自行送出。",
+              "Filled the current-password field only; the new-password fields were left untouched.")
+          : msg("已填入，請核對後自行送出。", "Filled. Check the fields, then submit yourself.")
         : filled?.reason === "user"
           ? msg("所選紀錄沒有帳號，未填入。", "The chosen record has no username, so nothing was filled.")
           : msg("表單已變更，未填入。", "The form changed, so nothing was filled.");
-      if (filled?.ok) setTimeout(() => window.close(), 700);
+      if (filled?.ok) setTimeout(() => window.close(), filled.change ? 2500 : 700);
     } catch {
       status.textContent = msg("無法填入。請確認 ArgoVault 已連接瀏覽器，且此網站已啟用。",
         "Could not fill. Make sure ArgoVault is connected to the browser and this site is enabled.");

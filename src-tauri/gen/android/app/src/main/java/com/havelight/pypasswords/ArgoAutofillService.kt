@@ -39,11 +39,29 @@ internal fun generateTargetIndexes(kinds: List<String>): List<Int>? {
   val plains = kinds.indices.filter { kinds[it] == "plain" }
   val targets = when {
     news.isNotEmpty() -> if (currents.size > 1) return null else (news + plains).sorted()
+    // Change-password form with unmarked new/confirmation fields: the
+    // marked or current-labelled first field anchors the reading.
+    currents.size == 1 && currents[0] == 0 && plains.isNotEmpty() -> plains
     currents.isNotEmpty() -> return null
     plains.size == 2 -> plains
     else -> return null
   }
   return targets.takeIf { it.size in 1..2 }
+}
+
+// General fill target on a change-password form: the single current field
+// when new/confirmation targets follow it, mirroring the extension. A lone
+// current or plain field is the stepped sign-in / verify-current step. A
+// registration form (new fields, no current) has no general target, so the
+// saved password is never filled into a new-password field. The two
+// datasets coexist by focus: general covers the current field, generate
+// covers the new fields.
+internal fun currentPasswordIndex(kinds: List<String>): Int? {
+  if (kinds.isEmpty() || kinds.size > 3 || "otp" in kinds) return null
+  val currents = kinds.indices.filter { kinds[it] == "current" }
+  if (kinds.size == 1) return if (kinds[0] == "current" || kinds[0] == "plain") 0 else null
+  if (currents.size != 1 || currents[0] != 0) return null
+  return currents[0].takeIf { generateTargetIndexes(kinds) != null }
 }
 
 @RequiresApi(Build.VERSION_CODES.O)
@@ -121,11 +139,20 @@ class ArgoAutofillService : AutofillService() {
     return htmlAttr(n, "type")?.equals("password", true) == true
   }
 
+  // Unmarked change-password fields (Meta Accounts Center) are labelled
+  // 目前的密碼 / 新密碼 / 再次輸入新密碼; label wording is only a fallback
+  // and current wording wins, mirroring the extension.
+  private val currentWords = Regex("目前|現有|舊密碼|原密碼|current|old[-_ ]?password|existing", RegexOption.IGNORE_CASE)
+  private val newWords = Regex("新密碼|再次輸入|確認密碼|new[-_ ]?password|confirm|repeat", RegexOption.IGNORE_CASE)
+
   private fun isNewPassword(n: AssistStructure.ViewNode) =
-    autocomplete(n, "new-password") || n.autofillHints?.any { it == "newPassword" } == true
+    autocomplete(n, "new-password") || n.autofillHints?.any { it == "newPassword" } == true ||
+      (!isCurrentPassword(n) && labels(n).any(newWords::containsMatchIn))
 
   private fun isCurrentPassword(n: AssistStructure.ViewNode) =
-    autocomplete(n, "current-password") || n.autofillHints?.any { it == "currentPassword" } == true
+    autocomplete(n, "current-password") || n.autofillHints?.any { it == "currentPassword" } == true ||
+      (!autocomplete(n, "new-password") && labels(n).any(currentWords::containsMatchIn) &&
+        labels(n).none(newWords::containsMatchIn))
 
   private fun isOtp(n: AssistStructure.ViewNode) =
     autocomplete(n, "one-time-code") || n.autofillHints?.any { it == "smsOTP" } == true
@@ -227,7 +254,10 @@ class ArgoAutofillService : AutofillService() {
     fun sender(intent: Intent) = PendingIntent
       .getActivity(this, random.nextInt() and 0x7fffffff, intent, flags)
       .intentSender
-    val sender = sender(authIntent("fill", pw, null))
+    // On a change-password form the general dataset fills only the current
+    // field; on a registration form it has no target and is not offered.
+    val fillField = currentPasswordIndex(kinds)?.let { passwords[it] }
+    val sender = sender(authIntent("fill", fillField ?: pw, null))
 
     val zh = resources.configuration.locales.get(0).language == "zh"
     val pres = RemoteViews(packageName, R.layout.autofill_item)
@@ -238,11 +268,14 @@ class ArgoAutofillService : AutofillService() {
       else -> "Unlock to fill credentials"
     }
     pres.setTextViewText(R.id.afSub, subtitle)
-    val ds = Dataset.Builder()
-    ds.setValue(pw.id, null, pres)
-    if (user != null) ds.setValue(user.id, null, pres)
-    ds.setAuthentication(sender)
-    val response = FillResponse.Builder().addDataset(ds.build())
+    val response = FillResponse.Builder()
+    if (fillField != null) {
+      val ds = Dataset.Builder()
+      ds.setValue(fillField.id, null, pres)
+      if (user != null) ds.setValue(user.id, null, pres)
+      ds.setAuthentication(sender)
+      response.addDataset(ds.build())
+    }
     if (offerGenerate && generateTargets != null) {
       val genPres = RemoteViews(packageName, R.layout.autofill_item)
       genPres.setTextViewText(R.id.afTitle, "ArgoVault")
@@ -276,7 +309,7 @@ class ArgoAutofillService : AutofillService() {
         putParcelable("user", user?.id)
       })
     }
-    callback.onSuccess(response.build())
+    callback.onSuccess(runCatching { response.build() }.getOrNull())
   }
 
   @Suppress("DEPRECATION")

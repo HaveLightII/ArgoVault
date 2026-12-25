@@ -28,4 +28,22 @@ class GenerateTargetsTest {
   @Test fun unmarkedPairIsRegistration() {
     assertEquals(listOf(0, 1), generateTargetIndexes(listOf("plain", "plain")))
   }
+
+  @Test fun changePasswordGeneralFillTargetsCurrentOnly() {
+    assertEquals(0, currentPasswordIndex(listOf("current", "new", "plain")))
+    assertEquals(0, currentPasswordIndex(listOf("current", "new")))
+    assertEquals(0, currentPasswordIndex(listOf("current", "plain", "plain")))
+    // Stepped verify-current step (Google) and plain sign-in.
+    assertEquals(0, currentPasswordIndex(listOf("current")))
+    assertEquals(0, currentPasswordIndex(listOf("plain")))
+  }
+
+  @Test fun registrationHasNoGeneralFillTarget() {
+    assertNull(currentPasswordIndex(listOf("new", "plain")))
+    assertNull(currentPasswordIndex(listOf("new", "new")))
+    assertNull(currentPasswordIndex(listOf("new")))
+    assertNull(currentPasswordIndex(listOf("plain", "plain")))
+    assertNull(currentPasswordIndex(listOf("current", "otp", "new")))
+    assertNull(currentPasswordIndex(listOf("new", "current")))
+  }
 }

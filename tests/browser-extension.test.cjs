@@ -36,7 +36,7 @@ function worker({ granted = true, enabled = true } = {}) {
 
 test('native host trusts the bundled extension ID', () => {
   assert.ok(source('src-tauri/src/browser/mod.rs').includes('"' + extension + '"'));
-  assert.equal(manifest.version, '1.1.8');
+  assert.equal(manifest.version, '1.1.9');
   assert.deepEqual(manifest.optional_host_permissions, ['https://*/*']);
   assert.equal(manifest.host_permissions, undefined);
 });
@@ -459,4 +459,76 @@ test('double sign-in forms pick the focused or uncovered group only', () => {
   assert.equal(generate('generate', origin, '', 'Generated-9!').ok, true);
   assert.deepEqual([register[1].value, register[2].value], ['Generated-9!', 'Generated-9!']);
   assert.equal(signIn[1].value, '');
+});
+
+test('change-password forms fill only the current field', () => {
+  class FakeInput {
+    constructor(type, autocomplete = '', placeholder = '') {
+      this.type = type; this.autocomplete = autocomplete; this.value = '';
+      this.placeholder = placeholder;
+      this.disabled = false; this.readOnly = false; this.form = null; this.events = [];
+    }
+    getClientRects() { return [{}]; }
+    dispatchEvent(event) { this.events.push(event.type); }
+    focus() { this.focused = true; }
+  }
+  const run = inputs => {
+    const form = { elements: inputs };
+    inputs.forEach(input => { input.form = form; });
+    const context = {
+      HTMLInputElement: FakeInput,
+      Event: class { constructor(type) { this.type = type; } },
+      document: { querySelectorAll: () => inputs },
+      location: { origin }
+    };
+    context.window = context;
+    context.top = context;
+    vm.runInNewContext(source('browser-extension/fill.js'), context);
+    return vm.runInNewContext(`(${context.ArgoVaultFill.page.toString()})`, context);
+  };
+  // Meta Accounts Center: unmarked current / new / confirm, labelled only.
+  const metaCur = new FakeInput('password', '', '目前的密碼（2025年10月6日更新）');
+  const metaNew = new FakeInput('password', '', '新密碼');
+  const metaConfirm = new FakeInput('password', '', '再次輸入新密碼');
+  const meta = run([metaCur, metaNew, metaConfirm]);
+  const metaInfo = meta('inspect', origin);
+  assert.deepEqual([metaInfo.ok, metaInfo.change], [true, true]);
+  assert.equal(meta('fill', origin, 'alice@example.test', 'old-secret').ok, true);
+  assert.deepEqual([metaCur.value, metaNew.value, metaConfirm.value], ['old-secret', '', '']);
+  // Generated fill on the same form still targets new + confirm only.
+  assert.equal(meta('generate', origin, '', 'Generated-7!').ok, true);
+  assert.deepEqual([metaCur.value, metaNew.value, metaConfirm.value],
+    ['old-secret', 'Generated-7!', 'Generated-7!']);
+  // Capture reads the new pair, never the current field alone.
+  assert.equal(meta('capture', origin).password, 'Generated-7!');
+  metaNew.value = ''; metaConfirm.value = '';
+  assert.equal(meta('capture', origin).ok, false);
+  // Marked change form with a username field fills both, new untouched.
+  const user = new FakeInput('email', 'username');
+  const cur = new FakeInput('password', 'current-password');
+  const next = new FakeInput('password', 'new-password');
+  const marked = run([user, cur, next]);
+  assert.equal(marked('fill', origin, 'alice@example.test', 'old-secret').ok, true);
+  assert.deepEqual([user.value, cur.value, next.value], ['alice@example.test', 'old-secret', '']);
+  // Google stepped flow: verify-current single field fills; the new pair
+  // on the next page refuses general fill and is for generated fill.
+  const googleCur = new FakeInput('password', 'current-password');
+  assert.equal(run([googleCur])('fill', origin, '', 'old-secret').ok, true);
+  assert.equal(googleCur.value, 'old-secret');
+  const googleNew = [new FakeInput('password', 'new-password'),
+    new FakeInput('password', 'new-password')];
+  assert.equal(run(googleNew)('inspect', origin).ok, false);
+  assert.equal(run(googleNew)('inspectGenerate', origin).ok, true);
+  // Registration is never read as change-password: new + confirm refuses
+  // general fill, and an unlabelled triple stays refused both ways.
+  const reg = [new FakeInput('email', 'username'),
+    new FakeInput('password', 'new-password'), new FakeInput('password')];
+  assert.equal(run(reg)('inspect', origin).ok, false);
+  const triple = [new FakeInput('password'), new FakeInput('password'), new FakeInput('password')];
+  assert.equal(run(triple)('inspect', origin).ok, false);
+  assert.equal(run(triple)('inspectGenerate', origin).ok, false);
+  // One-time-code mixed into a change form refuses general fill.
+  const otpMixed = [new FakeInput('password', 'current-password'),
+    new FakeInput('password', 'new-password'), new FakeInput('password', 'one-time-code')];
+  assert.equal(run(otpMixed)('inspect', origin).ok, false);
 });

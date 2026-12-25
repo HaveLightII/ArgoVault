@@ -111,19 +111,37 @@ globalThis.ArgoVaultFill = {
     // unmarked password field is ambiguous (login or registration) and is
     // refused, as are one-time-code fields and forms with more than two
     // target fields.
+    // Some change-password forms (Meta Accounts Center) leave the fields
+    // unmarked and only label them (目前的密碼 / 新密碼 / 再次輸入新密碼).
+    // Label text is only a fallback for unmarked fields and only the
+    // explicit current/new wording counts, so a registration form (new +
+    // confirmation, no current wording) is never read as change-password.
+    const labelText = field => [field.getAttribute?.("aria-label"), field.placeholder,
+      field.name, field.id, field.title,
+      ...(field.labels ? [...field.labels].map(label => label.textContent) : [])]
+      .filter(Boolean).join(" ");
+    const currentLabel = field =>
+      /目前|現有|舊密碼|原密碼|current|old[ _-]?password|existing/i.test(labelText(field));
+    const newLabel = field =>
+      /新密碼|再次輸入|確認密碼|new[ _-]?password|confirm|repeat/i.test(labelText(field));
     const classifyGenerateGroup = group => {
       const passwords = group.fields;
       if (!passwords.length || passwords.length > 3) return null;
       if (passwords.some(field => tokens(field).includes("one-time-code"))) return null;
       if (group.scope.some(field => tokens(field).includes("one-time-code"))) return null;
       const news = passwords.filter(field => tokens(field).includes("new-password"));
-      const currents = passwords.filter(field => tokens(field).includes("current-password"));
-      const plains = passwords.filter(field =>
-        !tokens(field).includes("new-password") && !tokens(field).includes("current-password"));
+      const currents = passwords.filter(field => tokens(field).includes("current-password") ||
+        (!tokens(field).includes("new-password") && currentLabel(field) && !newLabel(field)));
+      const plains = passwords.filter(field => !news.includes(field) && !currents.includes(field));
       let targets;
       if (news.length) {
         if (currents.length > 1) return null;
         targets = passwords.filter(field => news.includes(field) || plains.includes(field));
+      } else if (currents.length === 1 && plains.length &&
+          passwords.indexOf(currents[0]) < passwords.indexOf(plains[0])) {
+        // Change-password form whose new/confirmation fields are unmarked:
+        // the marked or current-labelled first field anchors the reading.
+        targets = plains;
       } else if (currents.length) {
         return { reason: "current", fields: passwords, scope: group.scope };
       } else if (plains.length === 2) {
@@ -158,21 +176,39 @@ globalThis.ArgoVaultFill = {
     }
 
     // Login groups: one password field that is neither new-password nor
-    // one-time-code, with no one-time-code field in the same form.
+    // one-time-code, with no one-time-code field in the same form. A
+    // change-password group (current field first, then new/confirmation
+    // fields, marked or current-labelled as in Meta Accounts Center) also
+    // counts for general fill, but only its current field is filled; the
+    // new fields stay untouched for the generated-password action. A
+    // stepped flow (Google: current password alone, then new fields on
+    // the next page) is covered by the single-field case, and a lone
+    // new-password pair stays refused here. Capture never uses a change
+    // group, so the old password is not saved back by mistake.
     const loginGroups = () => passwordGroups().filter(group => {
-      if (group.fields.length !== 1) return false;
-      const pass = group.fields[0];
-      if (tokens(pass).includes("new-password") || tokens(pass).includes("one-time-code")) return false;
       if (group.scope.some(field => tokens(field).includes("one-time-code"))) return false;
-      group.pass = pass;
-      group.username = findUser(group.scope, pass);
+      if (group.fields.length === 1) {
+        const pass = group.fields[0];
+        if (tokens(pass).includes("new-password") || tokens(pass).includes("one-time-code")) return false;
+        if (newLabel(pass) && !currentLabel(pass)) return false;
+        group.pass = pass;
+        group.change = false;
+        group.username = findUser(group.scope, pass);
+        return true;
+      }
+      const classified = classifyGenerateGroup(group);
+      if (!classified?.targets || classified.currents.length !== 1) return false;
+      if (group.fields[0] !== classified.currents[0]) return false;
+      group.pass = classified.currents[0];
+      group.change = true;
+      group.username = findUser(group.scope, group.pass);
       return true;
     });
 
     if (mode === "capture") {
       // Prefer a chosen login group (Facebook / Scratch double sign-in
       // forms); fall back to a registration pair holding the same value.
-      const login = pickGroup(loginGroups());
+      const login = pickGroup(loginGroups().filter(group => !group.change));
       if (login) {
         if (!login.pass.value) return { ok: false, reason: "empty",
           user: login.username ? login.username.value : "" };
@@ -200,11 +236,13 @@ globalThis.ArgoVaultFill = {
       // A password-only group is step two of a two-step sign-in (the
       // username was entered on the previous page), so no username field
       // is required.
-      if (mode === "inspect") return { ok: true, kind: username ? "both" : "password", hasUser: !!username };
+      if (mode === "inspect") return { ok: true, kind: username ? "both" : "password",
+        hasUser: !!username, change: !!login.change };
       if (username && user) setValue(username, user);
       setValue(pass, password);
       pass.focus();
-      return { ok: true, kind: username ? "both" : "password", hasUser: !!username };
+      return { ok: true, kind: username ? "both" : "password",
+        hasUser: !!username, change: !!login.change };
     }
     if (allPasswords.length) return { ok: false, reason: "form" };
 
