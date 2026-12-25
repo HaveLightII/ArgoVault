@@ -36,7 +36,7 @@ function worker({ granted = true, enabled = true } = {}) {
 
 test('native host trusts the bundled extension ID', () => {
   assert.ok(source('src-tauri/src/browser/mod.rs').includes('"' + extension + '"'));
-  assert.equal(manifest.version, '1.1.6');
+  assert.equal(manifest.version, '1.1.7');
   assert.deepEqual(manifest.optional_host_permissions, ['https://*/*']);
   assert.equal(manifest.host_permissions, undefined);
 });
@@ -141,11 +141,14 @@ test('fill page helper accepts one standard password field and rejects ambiguous
   const stepTwoPass = new FakeInput('password', 'current-password'); stepTwoPass.value = 'secret';
   const stepTwo = run([stepTwoPass])('capture', origin);
   assert.deepEqual([stepTwo.ok, stepTwo.kind, stepTwo.user], [true, 'password', '']);
-  assert.equal(run([new FakeInput('password', 'current-password')])('capture', origin).reason, 'empty');
+  const emptyCapture = run([captureUser, new FakeInput('password', 'current-password')])('capture', origin);
+  assert.equal(emptyCapture.reason, 'empty');
+  assert.equal(emptyCapture.user, 'alice@example.test');
   const identifierCapture = new FakeInput('email', 'username'); identifierCapture.value = 'alice@example.test';
   assert.equal(run([identifierCapture])('capture', origin).ok, false);
   const newPassCapture = new FakeInput('password', 'new-password'); newPassCapture.value = 'secret';
-  assert.equal(run([newPassCapture])('capture', origin).ok, false);
+  const newCaptured = run([newPassCapture])('capture', origin);
+  assert.deepEqual([newCaptured.ok, newCaptured.password], [true, 'secret']);
 
   const twoPasswords = run([new FakeInput('password'), new FakeInput('password')]);
   assert.equal(twoPasswords('inspect', origin).ok, false);
@@ -203,7 +206,7 @@ test('fill list offers other accounts behind a mismatch warning', () => {
   assert.ok(html.includes('const matches=allRecs.filter(r=>r.id===req.autoRec.recId'));
 });
 
-test('manual save is an explicit right-click and menu action, never on disabled sites', () => {
+test('manual save is an explicit right-click and menu action', () => {
   const background = source('browser-extension/background.js');
   assert.ok(background.includes('id:"save-site"'));
   assert.ok(background.includes('儲存此網站密碼到ArgoVault'));
@@ -213,21 +216,134 @@ test('manual save is an explicit right-click and menu action, never on disabled 
   const popup = source('browser-extension/popup.js');
   assert.ok(popup.includes('saveButton.onclick = startSave;'));
   assert.ok(popup.includes('pageCall("capture")'));
-  assert.ok(popup.includes('{ kind: "save", url: origin, user: captured.user, password: captured.password }'));
-  // A disabled site reads nothing: both the auto-start and the button are
-  // gated on the site being enabled, with an explicit message.
-  assert.ok(popup.includes('if (params.get("save") === "1")'));
-  assert.ok(popup.includes('未啟用儲存與填入，未擷取密碼'));
-  assert.ok(popup.includes('saveButton.hidden = !enabled;'));
+  // A disabled site reads nothing from the page; the dialog opens blank
+  // with only the origin (covered by the blank-dialog test below).
+  assert.ok(popup.includes('未讀取頁面'));
   // The extension never persists the captured password.
   assert.ok(!popup.includes('storage.local.set({ [origin]: captured'));
+});
+
+test('generated password fills new and confirmation fields, never current-password', () => {
+  class FakeInput {
+    constructor(type, autocomplete = '') {
+      this.type = type; this.autocomplete = autocomplete; this.value = '';
+      this.disabled = false; this.readOnly = false; this.form = null; this.events = [];
+    }
+    getClientRects() { return [{}]; }
+    dispatchEvent(event) { this.events.push(event.type); }
+    focus() { this.focused = true; }
+  }
+  const run = inputs => {
+    const form = { elements: inputs };
+    inputs.forEach(input => { input.form = form; });
+    const context = {
+      HTMLInputElement: FakeInput,
+      Event: class { constructor(type) { this.type = type; } },
+      document: { querySelectorAll: () => inputs },
+      location: { origin }
+    };
+    context.window = context;
+    context.top = context;
+    vm.runInNewContext(source('browser-extension/fill.js'), context);
+    return vm.runInNewContext(`(${context.ArgoVaultFill.page.toString()})`, context);
+  };
+  // Registration: username + new + unmarked confirmation, same value both.
+  const regUser = new FakeInput('email', 'username'); regUser.value = 'alice@example.test';
+  const regNew = new FakeInput('password', 'new-password');
+  const regConfirm = new FakeInput('password');
+  const reg = run([regUser, regNew, regConfirm]);
+  const regInfo = reg('inspectGenerate', origin);
+  assert.deepEqual([regInfo.ok, regInfo.count, regInfo.hasCurrent, regInfo.user],
+    [true, 2, false, 'alice@example.test']);
+  assert.equal(reg('generate', origin, '', 'Generated-1!').ok, true);
+  assert.equal(regNew.value, 'Generated-1!');
+  assert.equal(regConfirm.value, 'Generated-1!');
+  // Change password: current field is left exactly as typed.
+  const cur = new FakeInput('password', 'current-password'); cur.value = 'old-secret';
+  const next = new FakeInput('password', 'new-password');
+  const nextConfirm = new FakeInput('password', 'new-password');
+  const change = run([cur, next, nextConfirm]);
+  const changeInfo = change('inspectGenerate', origin);
+  assert.deepEqual([changeInfo.ok, changeInfo.count, changeInfo.hasCurrent], [true, 2, true]);
+  assert.equal(change('generate', origin, '', 'Generated-2!').ok, true);
+  assert.equal(cur.value, 'old-secret');
+  assert.equal(next.value, 'Generated-2!');
+  assert.equal(nextConfirm.value, 'Generated-2!');
+  // Sign-in form (current only) is refused with its own reason.
+  const login = run([new FakeInput('email', 'username'),
+    new FakeInput('password', 'current-password')]);
+  const loginInfo = login('inspectGenerate', origin);
+  assert.deepEqual([loginInfo.ok, loginInfo.reason], [false, 'current']);
+  // Unmarked pair is a registration form; a single unmarked field and
+  // one-time-code / three-target forms stay refused.
+  const pairA = new FakeInput('password'), pairB = new FakeInput('password');
+  assert.equal(run([pairA, pairB])('generate', origin, '', 'Generated-3!').ok, true);
+  assert.equal(pairA.value, pairB.value);
+  assert.equal(run([new FakeInput('password')])('inspectGenerate', origin).ok, false);
+  assert.equal(run([new FakeInput('password', 'new-password'),
+    new FakeInput('password', 'one-time-code')])('inspectGenerate', origin).ok, false);
+  assert.equal(run([new FakeInput('password', 'new-password'),
+    new FakeInput('password', 'new-password'),
+    new FakeInput('password', 'new-password')])('inspectGenerate', origin).ok, false);
+  // Existing content is reported so the popup can ask before overwriting.
+  const filledNew = new FakeInput('password', 'new-password'); filledNew.value = 'typed';
+  assert.equal(run([filledNew])('inspectGenerate', origin).hasValue, true);
+  // Manual save captures a registration pair only when both fields match.
+  const capA = new FakeInput('password', 'new-password'); capA.value = 'same-1!';
+  const capB = new FakeInput('password'); capB.value = 'same-1!';
+  assert.equal(run([capA, capB])('capture', origin).password, 'same-1!');
+  capB.value = 'different';
+  assert.equal(run([capA, capB])('capture', origin).ok, false);
+});
+
+test('generate menu, app confirmation and save prompt are wired end to end', () => {
+  const background = source('browser-extension/background.js');
+  assert.ok(background.includes('id:"generate-password"'));
+  assert.ok(background.includes('填入亂數密碼'));
+  assert.ok(background.includes('openMenu(tab, "generate")'));
+  const popup = source('browser-extension/popup.js');
+  assert.ok(popup.includes('pageCall("inspectGenerate")'));
+  assert.ok(popup.includes('{ kind: "generate", url: origin }'));
+  assert.ok(popup.includes('pageCall("generate", "", result.password)'));
+  // After filling, the manual-save dialog is opened with the generated
+  // password; a failed save keeps it in memory for an explicit retry.
+  assert.ok(popup.includes('pendingGenerated = { user:'));
+  assert.ok(popup.includes('重試儲存已填入的亂數密碼'));
+  assert.ok(!popup.includes('storage.local.set({ [origin]: pendingGenerated'));
+  // The app confirms the site and generates with its own length setting;
+  // generation does not unlock the vault, saving does.
+  const html = source('src/index.html');
+  assert.ok(html.includes('presentBrowserGenerate(req)'));
+  assert.ok(html.includes('browser_generate_complete'));
+  assert.ok(html.includes('generatePassword(cfg.len)'));
+  const rust = source('src-tauri/src/browser/mod.rs');
+  assert.ok(rust.includes('Some("generate")'));
+  assert.ok(rust.includes('browser_generate_complete'));
+});
+
+test('manual save without a form opens a blank dialog, even on disabled sites', () => {
+  const popup = source('browser-extension/popup.js');
+  // Capture failure and disabled sites fall back to origin-only: the save
+  // request carries empty credentials and nothing is read from the page.
+  assert.ok(popup.includes('const password = captured?.ok'));
+  assert.ok(popup.includes('{ kind: "save", url: origin, user, password }'));
+  assert.ok(popup.includes('此網站未啟用，未讀取頁面'));
+  assert.ok(popup.includes('saveButton.hidden = false;'));
+  assert.ok(popup.includes('if (params.get("save") === "1") startSave();'));
+  // The app dialog has an editable, show/hide password field and refuses
+  // to save while it is empty; biometric auto-save needs a password too.
+  const html = source('src/index.html');
+  assert.ok(html.includes('id="sitePassword"'));
+  assert.ok(html.includes('id="sitePwEye"'));
+  assert.ok(html.includes('密碼不可為空，請自行填入要儲存的密碼'));
+  assert.ok(html.includes('$("#sitePassword").value&&bioHas'));
 });
 
 test('save dialog confirms updates and prefills the remembered two-step username', () => {
   const html = source('src/index.html');
   // Same site + username: identical password is skipped, a changed password
   // is only written after the update confirmation, cancelling saves nothing.
-  assert.ok(html.includes('if(matches.some(r=>r.password===req.password)){closeSiteSave("此帳號與密碼已儲存");return}'));
+  assert.ok(html.includes('if(matches.some(r=>r.password===loginPassword)){closeSiteSave("此帳號與密碼已儲存");return}'));
   assert.ok(html.includes('要更新「{profile}」內 {url} 的帳號「{user}」密碼嗎？'));
   assert.ok(html.includes('if(!yes){closeSiteSave();return}'));
   // Password-only manual save prefills the username remembered from step

@@ -134,11 +134,11 @@ body.saving #siteSource{overflow-wrap:anywhere}
 body.afq .top,body.afq #gate{display:none!important}
 body.afq #busy{background:none}
 body.afq.afGate #gate{display:block!important;align-self:center;margin:0;padding:20px;border-radius:16px;background:var(--bg);box-shadow:0 18px 50px -12px #000a;max-height:calc(100dvh - 80px);overflow:auto}
-body.afq #afp,body.afq #afAsk{align-self:center;margin:0;padding:20px;border-radius:16px;background:var(--bg);box-shadow:0 18px 50px -12px #000a;max-height:calc(100dvh - 80px);overflow:auto}
-body.afq #afp h1,body.afq #afAsk h1,body.afq #gate h1{font-size:22px}
+body.afq #afp,body.afq #afAsk,body.afq #afGen{align-self:center;margin:0;padding:20px;border-radius:16px;background:var(--bg);box-shadow:0 18px 50px -12px #000a;max-height:calc(100dvh - 80px);overflow:auto}
+body.afq #afp h1,body.afq #afAsk h1,body.afq #afGen h1,body.afq #gate h1{font-size:22px}
 body.afq #gate p.lead{margin-bottom:12px}
 #afGateNo{display:none}body.af #afGateNo{display:inline-block}
-#afSrc,#afWarn{white-space:pre-line}#afAsk .btn.full+.btn.full{margin-top:10px}
+#afSrc,#afWarn,#afGenText{white-space:pre-line}#afAsk .btn.full+.btn.full{margin-top:10px}
 .dynrow{display:flex;gap:8px;margin:6px 0}.dynrow input,.dynrow textarea{flex:1;min-height:0}.dynrow .btn{flex:none}
 #damagedBox{margin-top:18px}#damagedBox .dmgrow{border-top:1px solid var(--bd);padding:10px 0}
 #damagedBox .dmgrow .fa{margin-top:8px;flex-wrap:wrap}
@@ -151,7 +151,7 @@ body.afq #afLink{align-self:center;margin:0;padding:20px;border-radius:16px;back
 </style>
 </head>
 <body>
-<script>if(window.PwSave)document.body.className="saving";else if(window.PwAF){document.body.className="af afq";addEventListener("error",()=>{if(!document.querySelector("#afp:not([hidden]),#afAsk:not([hidden]),#afLink:not([hidden])"))document.body.classList.add("afGate")})}</script>
+<script>if(window.PwSave)document.body.className="saving";else if(window.PwAF){document.body.className="af afq";addEventListener("error",()=>{if(!document.querySelector("#afp:not([hidden]),#afAsk:not([hidden]),#afLink:not([hidden]),#afGen:not([hidden])"))document.body.classList.add("afGate")})}</script>
 <header class="top">
  <div class="brand"><b>ArgoVault</b><span class="chip" id="prof" data-nt hidden></span></div>
  <div class="acts"><button class="btn" id="bGen">生成密碼</button><button class="btn" id="bSet">設定</button><button class="btn pri" id="bLock" hidden>鎖定</button></div>
@@ -220,6 +220,15 @@ body.afq #afLink{align-self:center;margin:0;padding:20px;border-radius:16px;back
  </div>
 </section>
 
+<section class="gate" id="afGen" hidden>
+ <h1>填入亂數密碼</h1>
+ <div class="panel">
+  <p class="note" id="afGenText" data-nt></p>
+  <button class="btn pri full" id="afGenYes" type="button">生成並填入</button>
+  <div class="alt"><button class="btn mini" id="afGenNo" type="button">取消</button></div>
+ </div>
+</section>
+
 <section class="vault" id="vault" hidden>
  <aside class="list">
   <div class="bar"><input id="q" type="search" placeholder="搜尋帳號名稱、帳戶類型、姓名或登入帳號" aria-label="搜尋"><button class="btn pri" id="bNew">新增</button></div>
@@ -240,6 +249,7 @@ body.afq #afLink{align-self:center;margin:0;padding:20px;border-radius:16px;back
  <h3 id="siteSaveTitle">儲存登入密碼</h3>
  <p id="siteSource" class="note" data-nt></p>
  <label for="siteUser">登入帳號</label><input id="siteUser" autocomplete="off">
+ <label for="sitePassword">密碼</label><div class="pwl"><input id="sitePassword" type="password" autocomplete="off" enterkeyhint="next"><button class="btn" id="sitePwEye" type="button">顯示</button></div>
  <label for="siteProfile">設定檔</label><select id="siteProfile" data-nt></select>
  <label for="siteMaster">主碼</label><input type="password" id="siteMaster" autocomplete="off" enterkeyhint="go">
  <p id="siteStatus" class="note" role="status" data-nt></p>
@@ -303,6 +313,13 @@ body.afq #afLink{align-self:center;margin:0;padding:20px;border-radius:16px;back
  <div id="browserFillList" data-nt></div>
  <button class="btn gh full" id="browserFillBio" type="button" hidden>使用生物辨識解鎖</button>
  <div class="fa"><button class="btn gh" id="browserFillCancel" type="button">取消</button><span class="sp"></span><button class="btn pri" id="browserFillUnlock" type="button">解鎖並選擇紀錄</button></div>
+</dialog>
+<dialog id="dlgBrowserGenerate" aria-labelledby="browserGenerateTitle">
+ <h3 id="browserGenerateTitle">填入亂數密碼</h3>
+ <p id="browserGenerateSource" class="note" data-nt></p>
+ <p id="browserGenerateText" class="note" data-nt></p>
+ <p id="browserGenerateStatus" class="note" role="status" data-nt></p>
+ <div class="fa"><button class="btn gh" id="browserGenerateCancel" type="button">取消</button><span class="sp"></span><button class="btn pri" id="browserGenerateOk" type="button">生成並填入</button></div>
 </dialog>
 <dialog id="dlgCsv" aria-labelledby="csvTitle">
  <h3 id="csvTitle">CSV 匯入預覽</h3>
@@ -936,6 +953,13 @@ const EN={
 "已中斷連接瀏覽器":"Browser disconnected",
 "已連接瀏覽器，請載入或重新載入擴充功能":"Browser connected. Load or reload the extension.",
 "無法中斷連接瀏覽器":"Could not disconnect the browser",
+"填入亂數密碼":"Fill a generated password","生成並填入":"Generate and fill",
+"密碼不可為空，請自行填入要儲存的密碼":"The password cannot be empty. Type the password to save.",
+"將依生成密碼設定（長度 {n}）生成亂數密碼，填入新密碼與確認欄（同一值），不會自動送出表單，也不會更動目前密碼欄。填入後會開啟儲存對話框；請先完成儲存再送出表單，否則亂數密碼遺失將無法復原。":"A password will be generated with your generator settings (length {n}) and filled into the new-password and confirmation fields with the same value. The form is not submitted automatically and the current password field is not changed. A save dialog follows; finish saving before submitting the form, or the generated password will be lost.",
+"生成請求已失效，請重新提出。":"The generate request expired. Please try again.",
+"請先完成目前的操作，再重新提出生成請求。":"Finish the current action, then request a generated password again.",
+"{by} 要求在此網站填入亂數密碼：{site}。":"{by} is asking to fill a generated password on this site: {site}.",
+"請求來源：{s}\n將依生成密碼設定（長度 {n}）生成亂數密碼，填入密碼與確認欄（同一值），不會更動目前密碼欄。送出表單後，系統會提示儲存到 ArgoVault；請完成儲存，否則亂數密碼遺失將無法復原。":"Requested by: {s}\nA password will be generated with your generator settings (length {n}) and filled into the password and confirmation fields with the same value; the current password field is not changed. After you submit the form, the system will offer to save it to ArgoVault; finish saving, or the generated password will be lost.",
 };
 const t=(k,v)=>{let s=L==="en"&&EN[k]!==undefined?EN[k]:k;return v?s.replace(/\{(\w+)\}/g,(_,n)=>v[n]??""):s};
 const fmtName=f=>t(FMT[f]);
@@ -1427,12 +1451,12 @@ function closeSiteSave(notice=""){
  siteRequest=null;clearTimeout(siteTimer);
  if(req.confirming&&$("#dlgAsk").open)$("#askNo").click();
  req.password="";
- $("#siteMaster").value="";$("#siteUser").value="";$("#siteSource").textContent="";$("#siteStatus").textContent="";
+ $("#siteMaster").value="";$("#siteUser").value="";$("#sitePassword").value="";$("#sitePassword").type="password";$("#sitePwEye").textContent=t("顯示");$("#siteSource").textContent="";$("#siteStatus").textContent="";
  siteDialog.close();finishSiteRequest(req.id,notice);
  if(notice&&!siteChannel)toast(notice);
 }
 function siteControls(busy){
- for(const id of ["siteSubmit","siteBio","siteProfile","siteMaster","siteUser"])$("#"+id).disabled=busy;
+ for(const id of ["siteSubmit","siteBio","siteProfile","siteMaster","siteUser","sitePassword","sitePwEye"])$("#"+id).disabled=busy;
  $("#siteBio").hidden=!bioHas($("#siteProfile").value);
 }
 function receiveSiteSave(message){
@@ -1456,6 +1480,9 @@ function presentSiteSave(req){
  siteRequest=req;
  $("#siteSource").textContent=req.cert?t("App：{label}（{pkg}）",req):req.pkg?t("請確認 {pkg} 提供的網站為 {url}",req):t("網站：{url}",req);
  $("#siteUser").value=req.user||(!req.pkg&&typeof lastFillChoice!=="undefined"&&lastFillChoice&&lastFillChoice.origin===req.url&&Date.now()<lastFillChoice.until?lastFillChoice.user:"");
+ // Prefilled when the form was captured; blank for a manual save from a
+ // page without a capturable form, where the user types it here instead.
+ $("#sitePassword").value=req.password||"";$("#sitePassword").type="password";$("#sitePwEye").textContent=t("顯示");
  $("#siteProfile").replaceChildren(...names.map(name=>new Option(name,name)));
  const preferred=saveApi?cfg.last:S?.profile||$("#uSel").value;
  $("#siteProfile").value=names.includes(preferred)?preferred:names[0];
@@ -1463,7 +1490,10 @@ function presentSiteSave(req){
  siteDialog.showModal();
  siteTimer=setTimeout(()=>{if(!req.writing){closeSiteSave("儲存請求已失效，請重新提交網站表單。")}},90000);
  /* 預選的設定檔已啟用生物辨識時直接跳出驗證，通過即儲存；取消後可改帳號、設定檔或輸入主碼。只在對話框出現時跳一次，切換設定檔不跳 */
- if(bioFirst()&&!bioBusy&&$("#siteUser").value.trim()&&bioHas($("#siteProfile").value)){$("#siteBio").focus();saveSiteLogin(true)}
+ if(bioFirst()&&!bioBusy&&$("#siteUser").value.trim()&&$("#sitePassword").value&&bioHas($("#siteProfile").value)){$("#siteBio").focus();saveSiteLogin(true)}
+ else if(!$("#siteUser").value.trim())$("#siteUser").focus();
+ else if(!$("#sitePassword").value)$("#sitePassword").focus();
+ else $("#siteMaster").focus();
 }
 const appHit=(r,app)=>Array.isArray(r.apps)&&r.apps.some(a=>a.pkg===app.pkg&&a.cert===app.cert);
 function siteOrigin(url){
@@ -1472,9 +1502,10 @@ function siteOrigin(url){
 }
 async function saveSiteLogin(withBio){
  const req=siteRequest,name=$("#siteProfile").value,user=$("#siteUser").value.trim();
- const status=$("#siteStatus");
+ const status=$("#siteStatus"),loginPassword=$("#sitePassword").value;
  if(!req||req.busy)return;
  if(!user){status.textContent=t("帳號名稱不可為空");$("#siteUser").focus();return}
+ if(!loginPassword){status.textContent=t("密碼不可為空，請自行填入要儲存的密碼");$("#sitePassword").focus();return}
  let pw=enc.encode($("#siteMaster").value),opened;
  $("#siteMaster").value="";
  if(!withBio&&!pw.length){$("#siteMaster").focus();return}
@@ -1502,26 +1533,26 @@ async function saveSiteLogin(withBio){
   const userOf=r=>loginUser(r,cfg.afUser)===user;
   const confirm=async m=>{req.confirming=true;const yes=await askYesNo(m);req.confirming=false;return yes};
   const matches=opened.recs.filter(r=>(app?appHit(r,app):origin&&recordUrls(r).some(u=>siteOrigin(u)===origin))&&userOf(r));
-  if(matches.some(r=>r.password===req.password)){closeSiteSave("此帳號與密碼已儲存");return}
+  if(matches.some(r=>r.password===loginPassword)){closeSiteSave("此帳號與密碼已儲存");return}
   if(matches.length>1)throw new Error(app?"有多筆紀錄符合此 App 與帳號，請在保管庫選擇要更新的紀錄。":"有多筆紀錄符合此網站與帳號，請在保管庫選擇要更新的紀錄。");
   let done="已加密儲存",saved;
   if(matches.length){
    const yes=await confirm(app?t("要更新「{profile}」內 {label} 的帳號「{user}」密碼嗎？",{profile:name,label:app.label,user}):t("要更新「{profile}」內 {url} 的帳號「{user}」密碼嗎？",{profile:name,url:req.url,user}));
    if(siteRequest!==req)return;
    if(!yes){closeSiteSave();return}
-   saved=matches[0];saved.password=req.password;
+   saved=matches[0];saved.password=loginPassword;
    if(!saved.username)saved.username=user;
    if(!app)setRecordUrls(saved,[...recordUrls(saved),req.url]);
   }else{
    // 同帳號同密碼的既有紀錄（例如網站版）：詢問是否連結，避免重複。
-   const same=app?opened.recs.filter(r=>userOf(r)&&r.password===req.password):[];
+   const same=app?opened.recs.filter(r=>userOf(r)&&r.password===loginPassword):[];
    let link=false;
    if(same.length===1){
     link=await confirm(t("「{profile}」已有相同帳號與密碼的紀錄「{rec}」。要把 {label} 連結到該紀錄嗎？選「否」會另存一筆新紀錄。",{profile:name,rec:same[0].accountName,label:app.label}));
     if(siteRequest!==req)return;
    }
    if(link){saved=same[0];saved.apps=[...(Array.isArray(same[0].apps)?same[0].apps:[]).filter(a=>!(a.pkg===app.pkg&&a.cert===app.cert)),app];if(!saved.username)saved.username=user;done="已連結 App"}
-   else {saved={id:newId(new Set(opened.recs.map(r=>r.id))),accountType:app?app.label:"",accountName:user,username:user,linkedAccount:"",name:"",notes:[],url:app?"":req.url,...(app?{apps:[app]}:{urls:[req.url]}),password:req.password};opened.recs.push(saved)}
+   else {saved={id:newId(new Set(opened.recs.map(r=>r.id))),accountType:app?app.label:"",accountName:user,username:user,linkedAccount:"",name:"",notes:[],url:app?"":req.url,...(app?{apps:[app]}:{urls:[req.url]}),password:loginPassword};opened.recs.push(saved)}
   }
   status.textContent=t("加密儲存中…");
   const bytes=await seal(opened.fmt,opened.salt,opened.keys,opened.recs);
@@ -1544,6 +1575,7 @@ $("#siteSubmit").onclick=()=>saveSiteLogin(false);
 $("#siteBio").onclick=()=>saveSiteLogin(true);
 $("#siteMaster").onkeydown=e=>{if(isEnter(e)){e.preventDefault();saveSiteLogin(false)}};
 $("#siteCancel").onclick=()=>closeSiteSave();
+$("#sitePwEye").onclick=()=>{const i=$("#sitePassword"),h=i.type==="password";i.type=h?"text":"password";$("#sitePwEye").textContent=t(h?"隱藏":"顯示");i.focus()};
 $("#siteProfile").onchange=()=>{$("#siteMaster").value="";siteControls(false)};
 siteDialog.oncancel=e=>{e.preventDefault();if(!siteRequest?.writing)closeSiteSave()};
 document.addEventListener("visibilitychange",()=>{if(document.hidden&&!siteRequest?.writing)closeSiteSave()});
@@ -1571,7 +1603,7 @@ function closeBrowserFill(notice="",finish=true){
 }
 function presentBrowserFill(req){
  if(browserFill?.id===req.id)return;
- if(browserFill||siteRequest){tauriApi.core.invoke("browser_finish",{id:req.id}).catch(()=>{});return}
+ if(browserFill||siteRequest||browserGenerate){tauriApi.core.invoke("browser_finish",{id:req.id}).catch(()=>{});return}
  const names=profiles();
  if(!names.length||S?.ed||document.querySelector("dialog[open]")||!$("#busy").hidden||document.hidden){
   tauriApi.core.invoke("browser_finish",{id:req.id}).catch(()=>{});
@@ -1712,6 +1744,54 @@ $("#browserFillList").addEventListener("click",async e=>{
 document.addEventListener("visibilitychange",()=>{if(document.hidden&&browserFill)closeBrowserFill()});
 addEventListener("pagehide",()=>closeBrowserFill());
 
+/* ---------- 桌面瀏覽器生成亂數密碼 ----------
+   擴充功能在註冊／變更密碼表單提出請求；App 核對網站後以生成器設定
+   （cfg.len，字元集與「生成密碼」相同）生成並回傳，擴充功能填入新密碼
+   與確認欄後再開啟儲存對話框。生成本身不需解鎖（尚未存入任何紀錄），
+   儲存時才解鎖；取消或逾時不填入、不儲存。 */
+let browserGenerate=null,browserGenerateTimer=null;
+function closeBrowserGenerate(notice="",finish=true){
+ const req=browserGenerate;if(!req)return;
+ browserGenerate=null;clearTimeout(browserGenerateTimer);
+ $("#browserGenerateStatus").textContent="";
+ const d=$("#dlgBrowserGenerate");if(d.open)d.close();
+ if(finish)tauriApi.core.invoke("browser_finish",{id:req.id}).catch(()=>{});
+ if(notice)toast(notice);
+}
+function presentBrowserGenerate(req){
+ if(browserGenerate?.id===req.id)return;
+ if(browserGenerate||browserFill||siteRequest){tauriApi.core.invoke("browser_finish",{id:req.id}).catch(()=>{});return}
+ const names=profiles();
+ if(!names.length||S?.ed||document.querySelector("dialog[open]")||!$("#busy").hidden||document.hidden){
+  tauriApi.core.invoke("browser_finish",{id:req.id}).catch(()=>{});
+  toast(names.length?"請先完成目前的操作，再重新提出生成請求。":"請先建立設定檔，再重新提出生成請求。",1);
+  return;
+ }
+ browserGenerate=req;
+ $("#browserGenerateSource").textContent=t("網站：{url}",req);
+ $("#browserGenerateText").textContent=t("將依生成密碼設定（長度 {n}）生成亂數密碼，填入新密碼與確認欄（同一值），不會自動送出表單，也不會更動目前密碼欄。填入後會開啟儲存對話框；請先完成儲存再送出表單，否則亂數密碼遺失將無法復原。",{n:cfg.len});
+ $("#browserGenerateStatus").textContent="";
+ $("#browserGenerateOk").disabled=false;
+ $("#dlgBrowserGenerate").showModal();
+ browserGenerateTimer=setTimeout(()=>closeBrowserGenerate("生成請求已失效，請重新提出。"),90000);
+ $("#browserGenerateOk").focus();
+}
+$("#browserGenerateOk").onclick=async()=>{
+ const req=browserGenerate;if(!req||req.busy)return;
+ req.busy=true;$("#browserGenerateOk").disabled=true;
+ try{
+  await tauriApi.core.invoke("browser_generate_complete",{id:req.id,password:generatePassword(cfg.len)});
+  closeBrowserGenerate("",false);
+ }catch{
+  req.busy=false;$("#browserGenerateOk").disabled=false;
+  $("#browserGenerateStatus").textContent=t("生成請求已失效，請重新提出。");
+ }
+};
+$("#browserGenerateCancel").onclick=()=>closeBrowserGenerate();
+$("#dlgBrowserGenerate").oncancel=e=>{e.preventDefault();closeBrowserGenerate()};
+document.addEventListener("visibilitychange",()=>{if(document.hidden&&browserGenerate)closeBrowserGenerate()});
+addEventListener("pagehide",()=>closeBrowserGenerate());
+
 /* ---------- 自動填入（僅 AutofillAuthActivity 的 WebView，window.PwAF 存在時啟用） ---------- */
 const afReq=(()=>{try{return afApi?JSON.parse(afApi.request()):null}catch{return null}})()||{domain:"",pkg:""};
 const afApps=r=>Array.isArray(r.apps)?r.apps.filter(a=>a.pkg===afReq.pkg):[];
@@ -1734,7 +1814,7 @@ let afRecs=[],afQuery="",afShown=[],afTimer=null,afCtx=null,afPending=null,afLin
 const afInline=()=>document.body.classList.contains("afq");
 function afShow(){
  if(!afApi)return;
- if(!$("#afp").hidden||!$("#afAsk").hidden||!$("#afLink").hidden)return;
+ if(!$("#afp").hidden||!$("#afAsk").hidden||!$("#afLink").hidden||!$("#afGen").hidden)return;
  afAutoFill=false;
  document.body.classList.add("afq","afGate");
  $("#gate").hidden=false;
@@ -1752,7 +1832,9 @@ let afTrust=!afWeb||(()=>{try{return !!afApi.trusted()}catch{return false}})();
 const afBy=()=>afReq.label?t("{label}（{pkg}）",afReq):afReq.pkg||"";
 function afAsk(go){
  $("#gate").hidden=true;$("#afAsk").hidden=false;
- $("#afAskSrc").textContent=t("{by} 要求填入 {site} 的登入資料。",{by:afBy(),site:afReq.domain});
+ $("#afAskSrc").textContent=afReq.mode==="generate"
+  ?t("{by} 要求在此網站填入亂數密碼：{site}。",{by:afBy(),site:afReq.domain})
+  :t("{by} 要求填入 {site} 的登入資料。",{by:afBy(),site:afReq.domain});
  const can=!!(afReq.pkg&&afReq.cert),err=$("#afAskErr");
  $("#afTrust").hidden=!can;err.textContent=can?"":t("無法取得此 App 的簽章，不能加入信任清單。");err.hidden=can;
  const next=()=>{$("#afAsk").hidden=true;$("#gate").hidden=false;afAskAt=Date.now();go()};
@@ -1760,6 +1842,22 @@ function afAsk(go){
  $("#afOnce").onclick=next;
  $("#afAskNo").onclick=()=>afApi.cancel();
 }
+/* 生成亂數密碼（註冊／變更密碼表單）：不需解鎖即可生成，沿用生成器設定
+   （cfg.len）；填入密碼與確認欄（同一值，Kotlin 端依模式交付），不更動
+   目前密碼欄。儲存沿用既有 SaveInfo 流程：送出表單後系統提示儲存，
+   再經儲存對話框解鎖、更新確認或連結。 */
+function afGenerateShow(){
+ const src=afReq.domain||(afReq.label?t("{label}（{pkg}）",afReq):afReq.pkg)||"";
+ const lines=[t("請求來源：{s}\n將依生成密碼設定（長度 {n}）生成亂數密碼，填入密碼與確認欄（同一值），不會更動目前密碼欄。送出表單後，系統會提示儲存到 ArgoVault；請完成儲存，否則亂數密碼遺失將無法復原。",{s:src,n:cfg.len})];
+ if(afHttp)lines.push(t("此網站使用未加密的 http 連線，密碼可能被同一網路上的其他人看到。"));
+ else if(afPlain)lines.push(t("無法確認此網站使用加密連線（https），請核對網址後再選擇。"));
+ if(!afTrust)lines.push(t("回報者：{by}",{by:afBy()}));
+ $("#afGenText").textContent=lines.join("\n");
+ $("#gate").hidden=true;document.body.classList.remove("afGate");
+ $("#afGen").hidden=false;afArmTimer();$("#afGenYes").focus();
+}
+$("#afGenYes").onclick=()=>{clearTimeout(afTimer);$("#afGen").hidden=true;try{afApi.fill("",generatePassword(cfg.len))}catch{afApi.cancel()}};
+$("#afGenNo").onclick=()=>{clearTimeout(afTimer);afApi.cancel()};
 function afFill(r){
  const user=loginUser(r,cfg.afUser),pass=String(r.password||"");
  afClear();
@@ -1878,8 +1976,8 @@ $("#afLinkYes").onclick=()=>{const r=afPending;$("#afLink").hidden=true;if(r)afL
 $("#afLinkNo").onclick=afLinkCancel;
 /* 就地模式：等待驗證或顯示選單時，點卡片以外的空白處即取消（透明畫面必須隨時有出口）。
    剛按下詢問畫面的按鈕時，卡片已隱藏而指紋視窗還沒出現，連點的第二下會落在空白處，所以 0.8 秒內不算 */
-document.addEventListener("click",e=>{if(afInline()&&Date.now()-afAskAt>800&&(bioBusy||document.body.classList.contains("afGate")||!$("#afp").hidden||!$("#afAsk").hidden||!$("#afLink").hidden)&&e.target.matches("html,body,main")){afClear();afApi.cancel()}});
-document.addEventListener("visibilitychange",()=>{if(afApi&&document.hidden&&(!$("#afp").hidden||!$("#afAsk").hidden||!$("#afLink").hidden)){afClear();afApi.cancel()}});
+document.addEventListener("click",e=>{if(afInline()&&Date.now()-afAskAt>800&&(bioBusy||document.body.classList.contains("afGate")||!$("#afp").hidden||!$("#afAsk").hidden||!$("#afLink").hidden||!$("#afGen").hidden)&&e.target.matches("html,body,main")){afClear();afApi.cancel()}});
+document.addEventListener("visibilitychange",()=>{if(afApi&&document.hidden&&(!$("#afp").hidden||!$("#afAsk").hidden||!$("#afLink").hidden||!$("#afGen").hidden)){afClear();afApi.cancel()}});
 const afSupported=()=>{try{return !!bioApi&&typeof bioApi.afEnabled!=="undefined"}catch{return false}};
 const afOn=()=>{try{return !!bioApi.afEnabled()}catch{return false}};
 async function doUnlock(name,pw,fromBio){
@@ -2444,6 +2542,7 @@ Promise.all([cfgLoad(),bioInit(),storeInit().catch(e=>toast(t("讀取資料庫�
     if(document.hidden)return;
     const req=await tauriApi.core.invoke("browser_claim").catch(()=>null);
     if(req?.kind==="fill")presentBrowserFill(req);
+    else if(req?.kind==="generate")presentBrowserGenerate(req);
     else if(req)presentSiteSave(req);
    };
    await tauriApi.event.listen("browser-pending",claim);
@@ -2460,7 +2559,7 @@ Promise.all([cfgLoad(),bioInit(),storeInit().catch(e=>toast(t("讀取資料庫�
   bioAuto();
  }
  if(afApi){
-  const go=()=>{if(!bioAuto())afShow()},start=()=>afTrust?go():afAsk(go);
+  const go=afReq.mode==="generate"?afGenerateShow:()=>{if(!bioAuto())afShow()},start=()=>afTrust?go():afAsk(go);
   if(!profiles().length){afShow();toast("尚無設定檔，請先建立",1);setTimeout(()=>afApi.cancel(),1800)}
   else if(document.hidden)document.addEventListener("visibilitychange",start,{once:true});
   else start();

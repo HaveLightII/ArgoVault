@@ -87,7 +87,9 @@ abstract class AutofillWindow : AppCompatActivity() {
 @RequiresApi(Build.VERSION_CODES.O)
 class AutofillAuthActivity : AutofillWindow() {
   private var passId: AutofillId? = null
+  private var confirmId: AutofillId? = null
   private var userId: AutofillId? = null
+  private var mode: String = "fill"
 
   @Suppress("DEPRECATION")
   private fun idExtra(name: String): AutofillId? =
@@ -97,7 +99,9 @@ class AutofillAuthActivity : AutofillWindow() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     passId = idExtra("passId")
+    confirmId = idExtra("confirmId")
     userId = idExtra("userId")
+    mode = intent.getStringExtra("mode") ?: "fill"
     if (passId == null) {
       setResult(RESULT_CANCELED)
       finish()
@@ -112,6 +116,9 @@ class AutofillAuthActivity : AutofillWindow() {
       .put("pkg", pkg)
       .put("cert", cert)
       .put("label", intent.getStringExtra("label") ?: "")
+      .put("mode", mode)
+      .put("hasCurrent", intent.getBooleanExtra("hasCurrent", false))
+      .put("targetCount", intent.getIntExtra("targetCount", 1))
 
     val trust = BrowserTrust(BrowserTrust.prefs(this), domain, pkg, cert)
     loadWindow { it.addJavascriptInterface(PwAF(this, req.toString(), trust), "PwAF") }
@@ -133,8 +140,15 @@ class AutofillAuthActivity : AutofillWindow() {
     pres.setTextViewText(android.R.id.text1, "ArgoVault")
     val b = Dataset.Builder()
     b.setValue(pid, AutofillValue.forText(pass), pres)
-    val uid = userId
-    if (uid != null && uid != pid && user.isNotEmpty()) b.setValue(uid, AutofillValue.forText(user), pres)
+    if (mode == "generate") {
+      // Same generated value in the confirmation field; the username and
+      // any current-password field are left exactly as they are.
+      val cid = confirmId
+      if (cid != null && cid != pid) b.setValue(cid, AutofillValue.forText(pass), pres)
+    } else {
+      val uid = userId
+      if (uid != null && uid != pid && user.isNotEmpty()) b.setValue(uid, AutofillValue.forText(user), pres)
+    }
     setResult(RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, b.build()))
     finish()
   }

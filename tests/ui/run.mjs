@@ -91,7 +91,7 @@ const fakeTauri = () => {
     if (cmd === "browser_connect") { browserConnected=true; log.browser.push(cmd); return { available:true, connected:true, path:"/data/browser/extension" }; }
     if (cmd === "browser_disconnect") { browserConnected=false; log.browser.push(cmd); return { available:true, connected:false, path:"/data/browser/extension" }; }
     if (cmd === "browser_claim") { const req=browserRequest; browserRequest=null; return req; }
-    if (cmd === "browser_fill_complete" || cmd === "browser_finish") { log.browser.push([cmd,args]); return null; }
+    if (cmd === "browser_fill_complete" || cmd === "browser_generate_complete" || cmd === "browser_finish") { log.browser.push([cmd,args]); return null; }
     if (cmd === "vault_damaged_delete") {
       const bin=`/data/vault/${args.name}.bin.damaged`, bytes=files.get(bin);
       if (!bytes || await sha(bytes) !== String(args.expected).toLowerCase()) throw "changed";
@@ -575,6 +575,8 @@ await step("手動儲存對話框：新增紀錄，更新須確認、取消不�
   await page.locator("#dlgSiteSave[open]").waitFor();
   assert((await page.locator("#siteSource").innerText()).includes("https://manual.example"), "儲存來源");
   assert((await page.locator("#siteUser").inputValue()) === "manual-user", "帳號帶入");
+  assert((await page.locator("#sitePassword").inputValue()) === "Manual-Pw-1!", "密碼帶入");
+  assert((await page.locator("#sitePassword").getAttribute("type")) === "password", "密碼預設遮罩");
   await page.fill("#siteMaster", PW);
   await clearToast();
   await page.click("#siteSubmit");
@@ -602,6 +604,52 @@ await step("手動儲存對話框：新增紀錄，更新須確認、取消不�
   await page.locator("#dlgSiteSave[open]").waitFor({ state: "detached" });
   await waitToast(/已加密儲存/);
   assert((await ids()).length === before + 1, "確認更新不應新增");
+  // Blank manual save (page without a form): origin only, the user types
+  // the username and password in the dialog; empty password is refused.
+  await sendSave("save-blank", "", "");
+  await page.locator("#dlgSiteSave[open]").waitFor();
+  assert((await page.locator("#siteUser").inputValue()) === "", "空白帳號");
+  assert((await page.locator("#sitePassword").inputValue()) === "", "空白密碼");
+  await page.fill("#siteUser", "blank-user");
+  await page.fill("#siteMaster", PW);
+  await page.click("#siteSubmit");
+  assert((await page.locator("#siteStatus").innerText()).includes("密碼不可為空"), "空密碼拒絕");
+  assert(await page.locator("#dlgSiteSave[open]").count() === 1, "拒絕後對話框仍在");
+  await page.fill("#sitePassword", "Blank-Pw-1!");
+  await page.click("#sitePwEye");
+  assert((await page.locator("#sitePassword").getAttribute("type")) === "text", "顯示密碼");
+  await page.click("#sitePwEye");
+  assert((await page.locator("#sitePassword").getAttribute("type")) === "password", "隱藏密碼");
+  await clearToast();
+  await page.click("#siteSubmit");
+  await page.locator("#dlgSiteSave[open]").waitFor({ state: "detached" });
+  await waitToast(/已加密儲存/);
+  assert((await ids()).length === before + 2, "空白儲存應新增一筆");
+});
+
+await step("桌面瀏覽器生成亂數密碼：核對網站後以生成器設定回傳，取消不生成", async () => {
+  const sendGenerate = id => page.evaluate(id => {
+    window.__fake.setBrowserRequest({ id, kind: "generate", url: "https://register.example" });
+    window.__fake.log.listeners["browser-pending"]();
+  }, id);
+  await sendGenerate("gen-1");
+  await page.locator("#dlgBrowserGenerate[open]").waitFor();
+  assert((await page.locator("#browserGenerateSource").innerText()).includes("https://register.example"), "生成來源");
+  assert((await page.locator("#browserGenerateText").innerText()).includes("長度"), "生成長度說明");
+  await page.click("#browserGenerateCancel");
+  await page.locator("#dlgBrowserGenerate[open]").waitFor({ state: "detached" });
+  let calls = await page.evaluate(() => window.__fake.log.browser);
+  assert(!calls.some(c => Array.isArray(c) && c[0] === "browser_generate_complete"), "取消不生成");
+  await sendGenerate("gen-2");
+  await page.locator("#dlgBrowserGenerate[open]").waitFor();
+  await page.click("#browserGenerateOk");
+  await page.locator("#dlgBrowserGenerate[open]").waitFor({ state: "detached" });
+  calls = await page.evaluate(() => window.__fake.log.browser);
+  const complete = calls.find(c => Array.isArray(c) && c[0] === "browser_generate_complete");
+  assert(complete && complete[1].id === "gen-2", JSON.stringify(calls));
+  const password = complete[1].password;
+  assert(password.length >= 12 && password.length <= 64, "生成長度 " + password.length);
+  assert(/[a-z]/.test(password) && /[A-Z]/.test(password) && /\d/.test(password), "生成字元類別");
 });
 
 await step("設定頁顯示瀏覽器連接狀態並可中斷連接", async () => {
@@ -943,6 +991,28 @@ await step("自動填入：App 請求不詢問；取不到簽章時不可信任�
   await p.click("#afAskNo");
   assert((await afState(p)).cancelled === 1, "取消");
   await p.close();
+});
+
+await step("自動填入：生成亂數密碼卡片不需解鎖，確認後填入、取消即結束", async () => {
+  const p = await afOpen({ domain: "register.example", scheme: "https", mode: "generate", hasCurrent: true, targetCount: 2, ...chrome }, true);
+  await p.locator("#afGen:not([hidden])").waitFor();
+  assert(await p.locator("#gate").isHidden(), "生成不需解鎖");
+  const text = await p.locator("#afGenText").innerText();
+  assert(text.includes("register.example") && text.includes("長度"), "生成說明 " + text);
+  await p.click("#afGenYes");
+  const filled = (await afState(p)).filled;
+  assert(filled && filled[0] === "" && filled[1].length >= 12 && filled[1].length <= 64, "生成填入 " + JSON.stringify(filled));
+  assert(/[a-z]/.test(filled[1]) && /[A-Z]/.test(filled[1]) && /\d/.test(filled[1]), "生成字元類別");
+  await p.close();
+  // Untrusted browser: the trust question comes first, with generate wording.
+  const q = await afOpen({ domain: "register.example", scheme: "https", mode: "generate", hasCurrent: false, targetCount: 2, ...chrome });
+  await q.locator("#afAsk:not([hidden])").waitFor();
+  assert((await q.locator("#afAskSrc").innerText()).includes("亂數密碼"), "詢問內容");
+  await q.click("#afOnce");
+  await q.locator("#afGen:not([hidden])").waitFor();
+  await q.click("#afGenNo");
+  assert((await afState(q)).cancelled === 1, "取消生成");
+  await q.close();
 });
 
 await step("設定頁列出信任的瀏覽器，可全部清除", async () => {

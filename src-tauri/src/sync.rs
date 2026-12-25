@@ -88,6 +88,19 @@ fn fixedNonce(n: u8) -> [u8; 12] {
     v
 }
 
+// Six-digit pairing code from OsRng with rejection sampling: draws at or
+// above the largest multiple of 1_000_000 below 2^32 are discarded, so
+// every code is equally likely (a plain modulo would favour low codes).
+fn pairingCodeWith(mut next: impl FnMut() -> u32) -> String {
+    const LIMIT: u32 = (u32::MAX / 1_000_000) * 1_000_000;
+    loop {
+        let draw = next();
+        if draw < LIMIT {
+            return format!("{:06}", draw % 1_000_000);
+        }
+    }
+}
+
 fn bad() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "proto")
 }
@@ -187,7 +200,7 @@ pub fn sync_share_start(name: String, data: Vec<u8>) -> Result<Value, String> {
     let listener = TcpListener::bind(("0.0.0.0", PORT)).or_else(|_| TcpListener::bind(("0.0.0.0", 0))).map_err(|_| "bind")?;
     listener.set_nonblocking(true).map_err(|_| "bind")?;
     let port = listener.local_addr().map_err(|_| "bind")?.port();
-    let code = format!("{:06}", OsRng.next_u32() % 1_000_000);
+    let code = pairingCodeWith(|| OsRng.next_u32());
     let stop = Arc::new(AtomicBool::new(false));
     let state = Arc::new(Mutex::new("waiting"));
     *SHARE.lock().unwrap() = Some(Share { stop: stop.clone(), state: state.clone() });
@@ -358,6 +371,17 @@ mod tests {
         dripper.join().unwrap();
         sync_share_stop();
         eprintln!("slowPeers: idle {e1:?}, drip {e2:?}, pull after idle {e3:?}");
+    }
+
+    #[test]
+    fn pairingCodeRejectsBiasedDraws() {
+        // Draws in the incomplete final block are redrawn, not folded in.
+        let mut draws = [4_294_000_000u32, u32::MAX, 42].into_iter();
+        assert_eq!(pairingCodeWith(|| draws.next().unwrap()), "000042");
+        let mut draws = [4_293_999_999u32].into_iter();
+        assert_eq!(pairingCodeWith(|| draws.next().unwrap()), "999999");
+        let mut draws = [0u32].into_iter();
+        assert_eq!(pairingCodeWith(|| draws.next().unwrap()), "000000");
     }
 
     #[test]

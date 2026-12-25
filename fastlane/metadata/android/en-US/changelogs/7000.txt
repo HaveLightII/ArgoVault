@@ -1,0 +1,1 @@
+Generate and fill a random password into the password and confirmation fields when registering or changing a password, with a save prompt afterwards. The desktop extension can also open the save dialog from non-sign-in pages for you to type the credentials. After upgrading, reconnect the browser and reload the extension.

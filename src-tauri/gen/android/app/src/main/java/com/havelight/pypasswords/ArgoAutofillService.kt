@@ -23,6 +23,28 @@ import androidx.annotation.RequiresApi
 import androidx.webkit.WebViewFeature
 import java.net.URI
 import java.security.MessageDigest
+import java.security.SecureRandom
+
+// Registration / change-password classification for generated passwords,
+// mirroring the browser extension: targets are the new-password field plus
+// its confirmation field (often unmarked), or an unmarked pair. A
+// current-password field is never a target, so a sign-in form (current
+// only) gets no generate option and a change-password form keeps its
+// current password untouched. A single unmarked field is ambiguous and
+// gets no option, as do one-time-code fields and more than two targets.
+internal fun generateTargetIndexes(kinds: List<String>): List<Int>? {
+  if (kinds.isEmpty() || kinds.size > 3 || "otp" in kinds) return null
+  val news = kinds.indices.filter { kinds[it] == "new" }
+  val currents = kinds.indices.filter { kinds[it] == "current" }
+  val plains = kinds.indices.filter { kinds[it] == "plain" }
+  val targets = when {
+    news.isNotEmpty() -> if (currents.size > 1) return null else (news + plains).sorted()
+    currents.isNotEmpty() -> return null
+    plains.size == 2 -> plains
+    else -> return null
+  }
+  return targets.takeIf { it.size in 1..2 }
+}
 
 @RequiresApi(Build.VERSION_CODES.O)
 class ArgoAutofillService : AutofillService() {
@@ -102,6 +124,12 @@ class ArgoAutofillService : AutofillService() {
   private fun isNewPassword(n: AssistStructure.ViewNode) =
     autocomplete(n, "new-password") || n.autofillHints?.any { it == "newPassword" } == true
 
+  private fun isCurrentPassword(n: AssistStructure.ViewNode) =
+    autocomplete(n, "current-password") || n.autofillHints?.any { it == "currentPassword" } == true
+
+  private fun isOtp(n: AssistStructure.ViewNode) =
+    autocomplete(n, "one-time-code") || n.autofillHints?.any { it == "smsOTP" } == true
+
   private fun isUserHint(n: AssistStructure.ViewNode): Boolean {
     val h = n.autofillHints
     if (h?.any { it == View.AUTOFILL_HINT_USERNAME || it == View.AUTOFILL_HINT_EMAIL_ADDRESS } == true) return true
@@ -156,23 +184,50 @@ class ArgoAutofillService : AutofillService() {
       ?: plain.firstOrNull { labels(it.node).any(userWords::containsMatchIn) }
       ?: candidates.takeWhile { inputs.indexOf(it) < inputs.indexOf(pw) }.lastOrNull()?.takeIf { it in plain }
 
+    val passwords = inputs.filter { isPassword(it.node) }
+    val kinds = passwords.map {
+      when {
+        isOtp(it.node) -> "otp"
+        isNewPassword(it.node) -> "new"
+        isCurrentPassword(it.node) -> "current"
+        else -> "plain"
+      }
+    }
+    val generateTargets = generateTargetIndexes(kinds)?.map { passwords[it] }
+    // Only offer generating when the focused field is a target (or the
+    // username field): a dataset that does not cover the focused field
+    // would not be shown reliably, and tapping the new-password field is
+    // the explicit gesture on change-password forms.
+    val offerGenerate = generateTargets != null &&
+      (focused == null || generateTargets.any { it.id == focused.id } ||
+        (user != null && focused.id == user.id))
+
     // 發出請求的 App：App 請求時是登入對象；網站請求時是回報網址的瀏覽器，驗證畫面據此判斷是否為信任的瀏覽器（B1）。
     // 每個 extra 都要設定（即使是空字串）：PendingIntent 可變，fill-in 只能補上原本沒有的 extra。
     val reporter = appInfo(pkg)
     val app = if (pw.domain.isBlank()) reporter else null
-    val intent = Intent(this, AutofillAuthActivity::class.java)
-      .putExtra("domain", pw.domain)
-      .putExtra("cert", reporter?.first.orEmpty())
-      .putExtra("label", reporter?.second.orEmpty())
-      .putExtra("scheme", pw.scheme)
-      .putExtra("pkg", pkg)
-      .putExtra("passId", pw.id)
-    if (user != null) intent.putExtra("userId", user.id)
+    fun authIntent(mode: String, pass: Field, confirm: Field?): Intent {
+      val intent = Intent(this, AutofillAuthActivity::class.java)
+        .putExtra("domain", pw.domain)
+        .putExtra("cert", reporter?.first.orEmpty())
+        .putExtra("label", reporter?.second.orEmpty())
+        .putExtra("scheme", pw.scheme)
+        .putExtra("pkg", pkg)
+        .putExtra("mode", mode)
+        .putExtra("hasCurrent", "current" in kinds)
+        .putExtra("targetCount", if (mode == "generate") generateTargets?.size ?: 0 else 1)
+        .putExtra("passId", pass.id)
+      if (confirm != null) intent.putExtra("confirmId", confirm.id)
+      if (user != null) intent.putExtra("userId", user.id)
+      return intent
+    }
     val flags = PendingIntent.FLAG_CANCEL_CURRENT or
       (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
-    val sender = PendingIntent
-      .getActivity(this, (System.nanoTime() and 0x7fffffff).toInt(), intent, flags)
+    val random = SecureRandom()
+    fun sender(intent: Intent) = PendingIntent
+      .getActivity(this, random.nextInt() and 0x7fffffff, intent, flags)
       .intentSender
+    val sender = sender(authIntent("fill", pw, null))
 
     val zh = resources.configuration.locales.get(0).language == "zh"
     val pres = RemoteViews(packageName, R.layout.autofill_item)
@@ -188,8 +243,21 @@ class ArgoAutofillService : AutofillService() {
     if (user != null) ds.setValue(user.id, null, pres)
     ds.setAuthentication(sender)
     val response = FillResponse.Builder().addDataset(ds.build())
-    val passwords = inputs.filter { isPassword(it.node) }
-    val saveField = passwords.firstOrNull { isNewPassword(it.node) } ?: passwords.singleOrNull()
+    if (offerGenerate && generateTargets != null) {
+      val genPres = RemoteViews(packageName, R.layout.autofill_item)
+      genPres.setTextViewText(R.id.afTitle, "ArgoVault")
+      genPres.setTextViewText(R.id.afSub,
+        if (zh) "生成亂數密碼並填入" else "Generate and fill a password")
+      val genDs = Dataset.Builder()
+      for (target in generateTargets) genDs.setValue(target.id, null, genPres)
+      genDs.setAuthentication(sender(authIntent("generate", generateTargets[0], generateTargets.getOrNull(1))))
+      response.addDataset(genDs.build())
+    }
+    // Saving after submit keeps working for generated passwords: the save
+    // field is the new-password target (also for an unmarked pair, which
+    // previously got no SaveInfo at all).
+    val saveField = generateTargets?.firstOrNull()
+      ?: passwords.firstOrNull { isNewPassword(it.node) } ?: passwords.singleOrNull()
     val url = if (pw.domain.isBlank()) null else saveField?.let { website(it) }
     if (saveField != null && (url != null || app != null) && (focused == null || focused.form === pw.form)
       && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {

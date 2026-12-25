@@ -29,8 +29,11 @@ fn validOrigin(url: &str) -> bool {
 pub struct Login { url: String, user: String, password: String }
 impl Login {
     fn valid(&self) -> bool {
-        validOrigin(&self.url) && self.user.len() <= 16384
-            && !self.password.is_empty() && self.password.len() <= 32768
+        // An empty password is a manual save from a page without a
+        // capturable form (or a site that is not enabled): only the origin
+        // is carried over and the user types the credentials in the app
+        // dialog, which refuses to save an empty password.
+        validOrigin(&self.url) && self.user.len() <= 16384 && self.password.len() <= 32768
     }
 }
 
@@ -40,7 +43,7 @@ struct NativeRequest {
     kind: Option<String>, url: String,
     user: Option<String>, password: Option<String>, step: Option<String>,
 }
-enum Parsed { Save(Login), Fill(String, Option<String>) }
+enum Parsed { Save(Login), Fill(String, Option<String>), Generate(String) }
 fn parseRequest(bytes: &[u8]) -> Option<Parsed> {
     let req: NativeRequest = serde_json::from_slice(bytes).ok()?;
     match req.kind.as_deref() {
@@ -54,6 +57,14 @@ fn parseRequest(bytes: &[u8]) -> Option<Parsed> {
             // 沿用第一步所選紀錄；未知值一律拒絕，缺省相容舊版擴充功能。
             if !matches!(req.step.as_deref(), None | Some("user" | "password" | "both")) { return None; }
             Some(Parsed::Fill(req.url, req.step))
+        }
+        // Generated password for a registration / change-password form: the
+        // app confirms the site and generates with its own settings; no
+        // credential travels from the extension to the app.
+        Some("generate") => {
+            if req.user.is_some() || req.password.is_some() || req.step.is_some()
+                || !validOrigin(&req.url) { return None; }
+            Some(Parsed::Generate(req.url))
         }
         _ => None,
     }
@@ -153,18 +164,30 @@ pub(crate) fn cancelCurrent(app: &AppHandle) {
     }
 }
 
-#[tauri::command]
-pub fn browser_fill_complete(app: AppHandle, id: String, user: String, password: String) -> Result<(), String> {
+fn complete(app: &AppHandle, id: &str, kind: &str, user: String, password: String) -> Result<(), String> {
     let url = {
         let state = app.try_state::<Inbox>().ok_or("unavailable")?;
         let slot = state.ticket.lock().unwrap();
         slot.as_ref()
-            .filter(|t| t.id == id && t.kind == "fill" && t.until > Instant::now())
+            .filter(|t| t.id == id && t.kind == kind && t.until > Instant::now())
             .map(|t| t.url.clone()).ok_or("expired")?
     };
     let credential = Credential { ok: true, url: Some(url.clone()), user: Some(user), password: Some(password) };
     if !credential.valid(&url) { return Err("invalid".into()); }
-    if finish(&app, &id, Some(credential)) { Ok(()) } else { Err("expired".into()) }
+    if finish(app, id, Some(credential)) { Ok(()) } else { Err("expired".into()) }
+}
+
+#[tauri::command]
+pub fn browser_fill_complete(app: AppHandle, id: String, user: String, password: String) -> Result<(), String> {
+    complete(&app, &id, "fill", user, password)
+}
+
+#[tauri::command]
+pub fn browser_generate_complete(app: AppHandle, id: String, password: String) -> Result<(), String> {
+    // The generator length setting is clamped to 12..=64 in the frontend;
+    // anything else is not a password this app generated.
+    if !(12..=64).contains(&password.chars().count()) { return Err("invalid".into()); }
+    complete(&app, &id, "generate", String::new(), password)
 }
 
 fn present(app: &AppHandle, parsed: Parsed) -> Vec<u8> {
@@ -174,6 +197,10 @@ fn present(app: &AppHandle, parsed: Parsed) -> Vec<u8> {
         Parsed::Fill(url, step) => {
             let (sender, receiver) = mpsc::channel();
             ("fill", url, step, None, Some(sender), Some(receiver))
+        }
+        Parsed::Generate(url) => {
+            let (sender, receiver) = mpsc::channel();
+            ("generate", url, None, None, Some(sender), Some(receiver))
         }
     };
     // focus 之前先記下視窗狀態，完成後據此決定是否回到瀏覽器。視窗查詢
@@ -253,7 +280,7 @@ fn forward(bytes: &[u8], parsed: &Parsed) -> io::Result<Vec<u8>> {
         Err(std::fs::TryLockError::Error(e)) => return Err(e),
     };
     let wait = match parsed {
-        Parsed::Fill(..) => TTL + Duration::from_secs(15),
+        Parsed::Fill(..) | Parsed::Generate(_) => TTL + Duration::from_secs(15),
         Parsed::Save(_) => Duration::from_secs(5),
     };
     let until = Instant::now() + Duration::from_secs(15);
@@ -287,7 +314,7 @@ pub fn handle_native_launch() -> bool {
                             else if reply == [0] { Some(br#"{"ok":false}"#.to_vec()) }
                             else { serde_json::from_slice::<Credential>(&reply).ok().map(|_| reply) }
                         }
-                        Parsed::Fill(url, _) => {
+                        Parsed::Fill(url, _) | Parsed::Generate(url) => {
                             let credential: Credential = serde_json::from_slice(&reply).ok()?;
                             if credential.ok && !credential.valid(url) {
                                 Some(br#"{"ok":false}"#.to_vec())
@@ -314,6 +341,10 @@ mod tests {
         assert!(matches!(parseRequest(br#"{"kind":"save","url":"https://example.com","user":"u","password":"p"}"#), Some(Parsed::Save(_))));
         assert!(matches!(parseRequest(br#"{"kind":"fill","url":"https://example.com:8443"}"#), Some(Parsed::Fill(_, None))));
         assert!(matches!(parseRequest(br#"{"kind":"fill","url":"https://example.com","step":"password"}"#), Some(Parsed::Fill(_, Some(step))) if step == "password"));
+        assert!(matches!(parseRequest(br#"{"kind":"generate","url":"https://example.com"}"#), Some(Parsed::Generate(_))));
+        // Manual save without a capturable form carries only the origin;
+        // the app dialog collects the credentials and rejects empty ones.
+        assert!(matches!(parseRequest(br#"{"kind":"save","url":"https://example.com","user":"","password":""}"#), Some(Parsed::Save(_))));
     }
     #[test]
     fn rejectsUnsafeBrowserRequests() {
@@ -323,7 +354,11 @@ mod tests {
             br#"{"kind":"fill","url":"https://example.com","password":"p"}"#.as_slice(),
             br#"{"kind":"list","url":"https://example.com"}"#.as_slice(),
             br#"{"kind":"fill","url":"https://example.com","step":"admin"}"#.as_slice(),
-            br#"{"kind":"save","url":"https://example.com","user":"u","password":""}"#.as_slice(),
+            br#"{"kind":"generate","url":"http://example.com"}"#.as_slice(),
+            br#"{"kind":"generate","url":"https://example.com/login"}"#.as_slice(),
+            br#"{"kind":"generate","url":"https://example.com","password":"p"}"#.as_slice(),
+            br#"{"kind":"generate","url":"https://example.com","user":"u"}"#.as_slice(),
+            br#"{"kind":"generate","url":"https://example.com","step":"both"}"#.as_slice(),
         ] { assert!(parseRequest(bytes).is_none()); }
     }
     #[test]

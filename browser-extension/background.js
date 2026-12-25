@@ -56,6 +56,10 @@ chrome.runtime.onInstalled.addListener(async () => {
     title:zh ? "儲存此網站密碼到ArgoVault" : "Save this site's password to ArgoVault"
   });
   chrome.contextMenus.create({
+    id:"generate-password", contexts:["action"],
+    title:zh ? "填入亂數密碼" : "Fill a generated password"
+  });
+  chrome.contextMenus.create({
     id:"site-settings", contexts:["action"],
     title:zh ? "ArgoVault 網站設定" : "ArgoVault site settings"
   });
@@ -64,4 +68,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === "site-settings") openMenu(tab, "menu");
   // Manual save: only this explicit click reads the page's password field.
   if (info.menuItemId === "save-site") openMenu(tab, "save");
+  // Generated password: only this explicit click starts the flow; the app
+  // confirms the site and length before anything is filled.
+  if (info.menuItemId === "generate-password") openMenu(tab, "generate");
 });
