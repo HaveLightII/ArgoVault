@@ -11,10 +11,10 @@ const extensionId = [...createHash('sha256').update(Buffer.from(manifest.key, 'b
   .digest('hex').slice(0, 32)].map(n => String.fromCharCode(97 + parseInt(n, 16))).join('');
 const extension = 'chrome-extension://' + extensionId + '/';
 const origin = 'https://login.example.test:8443';
-const page = { id: extensionId, tab: { id: 3 }, frameId: 0, origin, url: origin + '/login' };
+const page = { id: extensionId, tab: { id: 3, url: origin + '/login' }, frameId: 0, origin, url: origin + '/login' };
 const form = { type: 'submit', user: 'sample-user', password: 'example-password' };
 
-function worker({ granted = true, enabled = true } = {}) {
+function worker({ granted = true, enabled = true, enabledSites = null } = {}) {
   let onMessage;
   const windows = [];
   const chrome = {
@@ -25,7 +25,7 @@ function worker({ granted = true, enabled = true } = {}) {
     contextMenus: { create() {}, onClicked: { addListener() {} } },
     action: { onClicked: { addListener() {} } },
     windows: { create: async window => { windows.push(window); } },
-    storage: { local: { get: async () => ({ [origin]: enabled }) } },
+    storage: { local: { get: async key => ({ [key]: enabled && (enabledSites ? enabledSites.includes(key) : key === origin) }) } },
     permissions: { contains: async () => granted }
   };
   vm.runInNewContext(source('browser-extension/background.js'), {
@@ -36,14 +36,18 @@ function worker({ granted = true, enabled = true } = {}) {
 
 test('native host trusts the bundled extension ID', () => {
   assert.ok(source('src-tauri/src/browser/mod.rs').includes('"' + extension + '"'));
-  assert.equal(manifest.version, '1.2.1');
+  assert.equal(manifest.version, '1.2.2');
   assert.deepEqual(manifest.optional_host_permissions, ['https://*/*']);
   assert.equal(manifest.host_permissions, undefined);
 });
 
-test('a save requires the enabled top-level HTTPS origin and current site permission', async () => {
+test('a save requires the enabled HTTPS origin and current site permission', async () => {
   for (const [sender, settings] of [
-    [{ ...page, frameId: 1 }, {}],
+    // Embedded frame whose top site is not enabled, or whose top URL is
+    // not visible (no host permission for it), is refused.
+    [{ ...page, frameId: 1, tab: { id: 3, url: 'https://forum.example.test/thread' } },
+      { enabledSites: [origin] }],
+    [{ ...page, frameId: 1, tab: { id: 3 } }, {}],
     [{ ...page, id: 'other' }, {}],
     [{ ...page, origin: 'https://different.example.test' }, {}],
     [{ ...page, url: 'http://login.example.test', origin: 'http://login.example.test' }, {}],
@@ -92,7 +96,7 @@ test('fill page helper accepts one standard password field and rejects ambiguous
       HTMLInputElement: FakeInput,
       Event: class { constructor(type) { this.type = type; } },
       document: { querySelectorAll: () => inputs },
-      location: { origin }
+      location: { origin, protocol: 'https:' }
     };
     context.window = context;
     context.top = context;
@@ -210,7 +214,7 @@ test('fill list offers other accounts behind a mismatch warning', () => {
   assert.ok(html.includes('data-browser-fill-other'));
   // A record set for another website is only filled after the warning is
   // confirmed; cancelling fills nothing.
-  assert.ok(html.includes('const yes=await askYesNo(t("警告：目前網站是 {url}'));
+  assert.ok(html.includes(':t("警告：目前網站是 {url}'));
   assert.ok(html.includes('if(yes)completeBrowserFill(req,rec,true);'));
   // After an other-account fill, the app offers to link the current
   // website onto the record; only consent writes, and returning to the
@@ -232,7 +236,7 @@ test('manual save is an explicit right-click and menu action', () => {
   assert.ok(background.includes('chrome.action.onClicked.addListener(tab => openMenu(tab, ""));'));
   const popup = source('browser-extension/popup.js');
   assert.ok(popup.includes('saveButton.onclick = startSave;'));
-  assert.ok(popup.includes('pageCall("capture")'));
+  assert.ok(popup.includes('pageCall("capture", picked.chosen)'));
   // A disabled site reads nothing from the page; the dialog opens blank
   // with only the origin (covered by the blank-dialog test below).
   assert.ok(popup.includes('未讀取頁面'));
@@ -257,7 +261,7 @@ test('generated password fills new and confirmation fields, never current-passwo
       HTMLInputElement: FakeInput,
       Event: class { constructor(type) { this.type = type; } },
       document: { querySelectorAll: () => inputs },
-      location: { origin }
+      location: { origin, protocol: 'https:' }
     };
     context.window = context;
     context.top = context;
@@ -271,8 +275,9 @@ test('generated password fills new and confirmation fields, never current-passwo
   const reg = run([regUser, regNew, regConfirm]);
   const regInfo = reg('inspectGenerate', origin);
   assert.deepEqual([regInfo.ok, regInfo.count, regInfo.hasCurrent, regInfo.user],
-    [true, 2, false, 'alice@example.test']);
-  assert.equal(reg('generate', origin, '', 'Generated-1!').ok, true);
+    [true, 2, false, undefined]);
+  const regFilled = reg('generate', origin, '', 'Generated-1!');
+  assert.deepEqual([regFilled.ok, regFilled.user], [true, 'alice@example.test']);
   assert.equal(regNew.value, 'Generated-1!');
   assert.equal(regConfirm.value, 'Generated-1!');
   // Change password: current field is left exactly as typed.
@@ -319,9 +324,9 @@ test('generate menu, app confirmation and save prompt are wired end to end', () 
   assert.ok(background.includes('填入亂數密碼'));
   assert.ok(background.includes('openMenu(tab, "generate")'));
   const popup = source('browser-extension/popup.js');
-  assert.ok(popup.includes('pageCall("inspectGenerate")'));
-  assert.ok(popup.includes('{ kind: "generate", url: origin }'));
-  assert.ok(popup.includes('pageCall("generate", "", result.password)'));
+  assert.ok(popup.includes('chooseInspected("inspectGenerate")'));
+  assert.ok(popup.includes('{ kind: "generate", url: chosen.origin, ...topUrlFor(chosen) }'));
+  assert.ok(popup.includes('pageCall("generate", chosen, "", result.password)'));
   // After filling, the manual-save dialog is opened with the generated
   // password; a failed save keeps it in memory for an explicit retry.
   assert.ok(popup.includes('pendingGenerated = { user:'));
@@ -347,7 +352,7 @@ test('manual save without a form opens a blank dialog, even on disabled sites', 
   // Capture failure and disabled sites fall back to origin-only: the save
   // request carries empty credentials and nothing is read from the page.
   assert.ok(popup.includes('const password = captured?.ok'));
-  assert.ok(popup.includes('{ kind: "save", url: origin, user, password }'));
+  assert.ok(popup.includes('{ kind: "save", url: saveSite, ...saveTop, user, password }'));
   assert.ok(popup.includes('此網站未啟用，未讀取頁面'));
   assert.ok(popup.includes('saveButton.hidden = false;'));
   assert.ok(popup.includes('if (params.get("save") === "1") startSave();'));
@@ -403,7 +408,7 @@ test('double sign-in forms pick the focused or uncovered group only', () => {
           x >= input.rect.left && x < input.rect.right &&
           y >= input.rect.top && y < input.rect.bottom) || { overlay: true }
       },
-      location: { origin },
+      location: { origin, protocol: 'https:' },
       innerWidth: 1200, innerHeight: 800
     };
     context.window = context;
@@ -482,7 +487,7 @@ test('double sign-in forms pick the focused or uncovered group only', () => {
   assert.equal(signIn[1].value, '');
 });
 
-test('sign-in modal beside a search box fills; cross-origin frame is refused explicitly', () => {
+test('sign-in modal beside a search box fills; embedded frame is reported as a candidate', () => {
   class FakeInput {
     constructor(type, autocomplete = '', placeholder = '', rect = { left: 10, top: 10, width: 200, height: 40 }) {
       this.type = type; this.autocomplete = autocomplete; this.placeholder = placeholder;
@@ -518,7 +523,7 @@ test('sign-in modal beside a search box fills; cross-origin frame is refused exp
           x >= input.rect.left && x < input.rect.right &&
           y >= input.rect.top && y < input.rect.bottom) || { overlay: true }
       },
-      location: { origin },
+      location: { origin, protocol: 'https:' },
       innerWidth: 1400, innerHeight: 900
     };
     context.window = context;
@@ -543,22 +548,23 @@ test('sign-in modal beside a search box fills; cross-origin frame is refused exp
   assert.deepEqual([account.value, password.value, search.value], ['baha-user', 'secret', '']);
 
   // The same modal embedded as a cross-origin frame (account site login
-  // page inside the forum page): no password field in the top frame, and
-  // the refusal names the frame origin instead of a generic form error.
+  // page inside the forum page): the top frame holds no password field
+  // and reports the large embedded frame as a candidate for enabling;
+  // nothing is filled from the top frame.
   const frameSearch = new FakeInput('text', '', '搜尋此哈啦板', { left: 400, top: 10, width: 500, height: 36 });
   const loginFrame = new FakeFrame('https://user.gamer.com.tw/login.php',
     { left: 400, top: 200, width: 560, height: 680 });
   const framed = run([frameSearch], [loginFrame]);
-  const refused = framed('inspect', origin);
-  assert.deepEqual([refused.ok, refused.reason, refused.frameOrigin],
-    [false, 'frame', 'https://user.gamer.com.tw']);
-  assert.equal(framed('fill', origin, 'baha-user', 'secret').reason, 'frame');
+  const refused = framed('inspect', null);
+  assert.deepEqual([refused.ok, refused.reason, [...refused.frames]],
+    [false, 'form', ['https://user.gamer.com.tw']]);
+  assert.equal(framed('fill', origin, 'baha-user', 'secret').ok, false);
   assert.equal(frameSearch.value, '');
 
   // A small ad frame alone is not reported as an embedded sign-in form.
   const ad = new FakeFrame('https://ads.example.test/banner',
     { left: 10, top: 10, width: 300, height: 250 });
-  assert.equal(run([frameSearch], [ad])('inspect', origin).reason, 'form');
+  assert.deepEqual([...run([frameSearch], [ad])('inspect', null).frames], []);
 });
 
 test('change-password forms fill only the current field', () => {
@@ -579,7 +585,7 @@ test('change-password forms fill only the current field', () => {
       HTMLInputElement: FakeInput,
       Event: class { constructor(type) { this.type = type; } },
       document: { querySelectorAll: () => inputs },
-      location: { origin }
+      location: { origin, protocol: 'https:' }
     };
     context.window = context;
     context.top = context;
@@ -631,4 +637,143 @@ test('change-password forms fill only the current field', () => {
   const otpMixed = [new FakeInput('password', 'current-password'),
     new FakeInput('password', 'new-password'), new FakeInput('password', 'one-time-code')];
   assert.equal(run(otpMixed)('inspect', origin).ok, false);
+});
+
+test('embedded frame fills in its own origin and refuses a mismatched one', () => {
+  class FakeInput {
+    constructor(type, autocomplete = '', placeholder = '') {
+      this.type = type; this.autocomplete = autocomplete; this.placeholder = placeholder;
+      this.value = ''; this.disabled = false; this.readOnly = false; this.form = null;
+    }
+    getClientRects() { return [{ left: 10, top: 10, width: 300, height: 44 }]; }
+    dispatchEvent() {}
+    focus() { this.focused = true; }
+  }
+  const frameOrigin = 'https://user.gamer.com.tw';
+  const account = new FakeInput('text', '', '帳號或手機');
+  const password = new FakeInput('password', '', '密碼');
+  const form = { elements: [account, password] };
+  account.form = form; password.form = form;
+  const context = {
+    HTMLInputElement: FakeInput,
+    Event: class { constructor(type) { this.type = type; } },
+    URL,
+    document: { querySelectorAll: selector => selector === 'iframe' ? [] : [account, password],
+      activeElement: account },
+    location: { origin: frameOrigin, protocol: 'https:' },
+    innerWidth: 560, innerHeight: 680
+  };
+  context.window = context;
+  context.top = { other: true };
+  vm.runInNewContext(source('browser-extension/fill.js'), context);
+  const pageFn = vm.runInNewContext(`(${context.ArgoVaultFill.page.toString()})`, context);
+  const inspected = pageFn('inspect', null);
+  assert.deepEqual([inspected.ok, inspected.kind, inspected.frameOrigin, inspected.top,
+    inspected.focused], [true, 'both', frameOrigin, false, true]);
+  // Filling is keyed by the frame origin; the top site origin is refused
+  // inside the frame, so credentials cannot cross into another origin.
+  assert.equal(pageFn('fill', 'https://forum.gamer.com.tw', 'mallory', 'x').reason, 'origin');
+  assert.deepEqual([account.value, password.value], ['', '']);
+  assert.equal(pageFn('fill', frameOrigin, 'baha-user', 'secret').ok, true);
+  assert.deepEqual([account.value, password.value], ['baha-user', 'secret']);
+  // Capture inspection reports shape only, never the password value.
+  const shape = pageFn('inspectCapture', null);
+  assert.deepEqual([shape.ok, shape.kind, shape.hasPassword, shape.password],
+    [true, 'both', true, undefined]);
+  assert.equal(pageFn('capture', frameOrigin).password, 'secret');
+});
+
+test('chooseFrame picks one enabled frame and asks before enabling others', () => {
+  const context = { URL };
+  vm.runInNewContext(source('browser-extension/fill.js'), context);
+  const choose = context.ArgoVaultFill.chooseFrame;
+  const top = 'https://forum.example.test';
+  const frame = 'https://user.example.test';
+  const entry = (frameId, frameOrigin, extra = {}) => ({ frameId,
+    result: { ok: true, kind: 'both', frameOrigin, frameWidth: 560, frameHeight: 680,
+      focused: false, frames: [], ...extra } });
+  const topMiss = { frameId: 0, result: { ok: false, reason: 'form', frameOrigin: top,
+    focused: false, frames: [frame] } };
+
+  // Cross-origin frame, both origins enabled: the frame is chosen and
+  // records are matched against the frame origin.
+  assert.equal(choose([topMiss, entry(4, frame)], top, [top, frame]).chosen.origin, frame);
+  // Same-origin embedded frame (account site embedding its own login).
+  assert.equal(choose([topMiss, entry(4, top)], top, [top]).chosen.frameId, 4);
+  // Frame origin not enabled yet: ask to enable it, choose nothing.
+  assert.deepEqual([...choose([topMiss], top, [top]).needEnable], [frame]);
+  assert.deepEqual([...choose([topMiss, entry(4, frame)], top, [top]).needEnable], [frame]);
+  // Top form wins over an embedded form; a focused embedded field wins
+  // over the top form; a password form wins over an identifier-only top.
+  assert.equal(choose([entry(0, top), entry(4, frame)], top, [top, frame]).chosen.frameId, 0);
+  assert.equal(choose([entry(0, top), entry(4, frame, { focused: true })],
+    top, [top, frame]).chosen.frameId, 4);
+  assert.equal(choose([entry(0, top, { kind: 'user' }), entry(4, frame)],
+    top, [top, frame]).chosen.frameId, 4);
+  // Two equally plausible embedded frames are ambiguous until focused.
+  const other = 'https://other.example.test';
+  assert.equal(choose([topMiss, entry(4, frame), entry(5, other)],
+    top, [top, frame, other]).ambiguous, true);
+  assert.equal(choose([topMiss, entry(4, frame), entry(5, other, { focused: true })],
+    top, [top, frame, other]).chosen.frameId, 5);
+  // A tiny ad-sized frame never counts unless its field is focused.
+  const ad = entry(6, 'https://ads.example.test', { frameWidth: 300, frameHeight: 90 });
+  assert.equal(choose([topMiss, ad], top, [top, 'https://ads.example.test']).chosen, undefined);
+  assert.equal(choose([topMiss, entry(6, 'https://ads.example.test',
+    { frameWidth: 300, frameHeight: 90, focused: true })],
+    top, [top, 'https://ads.example.test']).chosen.frameId, 6);
+  // Capture prefers a frame holding a password over an empty top form.
+  const emptyTop = entry(0, top, { kind: 'empty', hasPassword: false });
+  const filledFrame = entry(4, frame, { hasPassword: true });
+  assert.equal(choose([emptyTop, filledFrame], top, [top, frame], true).chosen.frameId, 4);
+});
+
+test('submit capture from an embedded frame requires both origins enabled', async () => {
+  const frameOrigin = 'https://user.example.test';
+  const topOrigin = 'https://forum.example.test';
+  const sender = { id: extensionId, frameId: 4, origin: frameOrigin,
+    url: frameOrigin + '/login', tab: { id: 3, url: topOrigin + '/thread' } };
+  const instance = worker({ enabledSites: [frameOrigin, topOrigin] });
+  await instance.send(form, sender);
+  assert.equal(instance.windows.length, 1);
+  const url = new URL(instance.windows[0].url);
+  const received = await instance.send({ type: 'claim', id: url.hash.slice(1) },
+    { url: url.href });
+  assert.deepEqual([received.url, received.topUrl], [frameOrigin, topOrigin]);
+  for (const enabledSites of [[frameOrigin], [topOrigin], []]) {
+    const refused = worker({ enabledSites });
+    await refused.send(form, sender);
+    assert.equal(refused.windows.length, 0);
+  }
+});
+
+test('popup inspects all frames, fills the chosen frame and prompts to enable', () => {
+  const popup = source('browser-extension/popup.js');
+  assert.ok(popup.includes('target: { tabId: tab.id, allFrames: true }'));
+  assert.ok(popup.includes('target: { tabId: tab.id, frameIds: [chosen.frameId] }'));
+  assert.ok(popup.includes('args: [mode, chosen.origin, user, password]'));
+  assert.ok(popup.includes('showFramePrompt(picked.needEnable, startFill)'));
+  assert.ok(popup.includes('showFramePrompt(picked.needEnable, startSave)'));
+  assert.ok(popup.includes('showFramePrompt(picked.needEnable, startGenerate)'));
+  assert.ok(popup.includes('啟用頁框網站'));
+  assert.ok(popup.includes('{ kind: "fill", url: chosen.origin, ...topUrlFor(chosen), step: inspected.kind }'));
+  assert.ok(popup.includes('chooseInspected("inspectCapture", true)'));
+  // Enabling requests only that host's optional permission and watches
+  // every frame of the origin; no standing all-sites permission.
+  assert.ok(popup.includes('chrome.permissions.request({ origins: [patternFor(site)] })'));
+  assert.ok(popup.includes('runAt: "document_start", allFrames: true'));
+  assert.equal(manifest.host_permissions, undefined);
+  assert.deepEqual(manifest.optional_host_permissions, ['https://*/*']);
+  const background = source('browser-extension/background.js');
+  assert.ok(background.includes('allFrames:true'));
+  assert.ok(!background.includes('sender.frameId !== 0'));
+  const content = source('browser-extension/content.js');
+  assert.ok(!content.includes('window.top !== window'));
+  // The app shows frame and top origins and matches records by frame.
+  const html = source('src/index.html');
+  assert.ok(html.includes('網站：{url}（嵌入於 {topUrl}）'));
+  assert.ok(html.includes('登入表單在 {url} 的嵌入頁框內，頂層網站是 {topUrl}'));
+  const rust = source('src-tauri/src/browser/mod.rs');
+  assert.ok(rust.includes('valid_top_url'));
+  assert.ok(rust.includes('rename = "topUrl"'));
 });

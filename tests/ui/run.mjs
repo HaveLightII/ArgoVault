@@ -692,6 +692,25 @@ await step("桌面瀏覽器填入：符合紀錄優先，其他帳號須警示�
   assert(completes.length === 3, JSON.stringify(calls));
 });
 
+await step("嵌入頁框填入：來源顯示頁框與頂層網站，紀錄以頁框網站比對", async () => {
+  await page.evaluate(() => {
+    window.__fake.setBrowserRequest({ id: "fill-frame", kind: "fill",
+      url: "https://two.example", topUrl: "https://forum.example" });
+    window.__fake.log.listeners["browser-pending"]();
+  });
+  await page.locator("#dlgBrowserFill[open]").waitFor();
+  const source = await page.locator("#browserFillSource").innerText();
+  assert(source.includes("https://two.example") && source.includes("https://forum.example"),
+    "頁框與頂層來源：" + source);
+  await page.fill("#browserFillMaster", PW);
+  await page.click("#browserFillUnlock");
+  await page.locator("[data-browser-fill]").first().waitFor();
+  const matching = await page.locator("[data-browser-fill]").allInnerTexts();
+  assert(matching.some(text => text.includes("model-login")), "以頁框網站比對：" + matching.join(" / "));
+  await page.click("#browserFillCancel");
+  await page.locator("#dlgBrowserFill[open]").waitFor({ state: "detached" });
+});
+
 await step("手動儲存對話框：新增紀錄，更新須確認、取消不覆蓋", async () => {
   const before = (await ids()).length;
   const sendSave = (id, user, password) => page.evaluate(([id, user, password]) => {

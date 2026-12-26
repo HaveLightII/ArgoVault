@@ -11,18 +11,22 @@
   const deadline = login.expires;
   setTimeout(expired, deadline - Date.now());
   addEventListener("pagehide", clear, {once:true});
-  el("source").textContent = login.url;
+  el("source").textContent = login.topUrl
+    ? msg(login.url + "（嵌入於 " + login.topUrl + "）", login.url + " (embedded in " + login.topUrl + ")")
+    : login.url;
   el("user").textContent = login.user;
   button.disabled = false;
   button.onclick = async () => {
     if (!login || Date.now() >= deadline) return expired();
     button.disabled = true;
     try {
-      const {url,user,password} = login;
-      if (!(await chrome.storage.local.get(url))[url] ||
-          !await chrome.permissions.contains({origins:["https://"+new URL(url).hostname+"/*"]})) return expired();
+      const {url,user,password,topUrl} = login;
+      const siteEnabled = async site =>
+        (await chrome.storage.local.get(site))[site] &&
+        await chrome.permissions.contains({origins:["https://"+new URL(site).hostname+"/*"]});
+      if (!await siteEnabled(url) || (login.topUrl && !await siteEnabled(login.topUrl))) return expired();
       if (!login || Date.now() >= deadline) return expired();
-      const result = await chrome.runtime.sendNativeMessage("com.havelight.argovault", {kind:"save",url,user,password});
+      const result = await chrome.runtime.sendNativeMessage("com.havelight.argovault", {kind:"save",url,...(topUrl?{topUrl}:{}),user,password});
       if (!result?.ok) throw new Error();
       clear(); window.close();
     } catch {

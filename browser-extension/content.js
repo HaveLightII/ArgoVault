@@ -1,6 +1,9 @@
-// Installed only for hosts the user enabled. Match the exact origin as well (including the port).
+// Installed only for hosts the user enabled, in every frame of that
+// origin (allFrames), so a sign-in form embedded in another site is
+// watched too. Match the exact origin as well (including the port); the
+// background additionally requires the top site to be enabled.
 (() => {
-  if (window.top !== window || globalThis.argoVaultWatching) return;
+  if (globalThis.argoVaultWatching) return;
   globalThis.argoVaultWatching = true;
   const origin = location.origin;
   let enabled = false;

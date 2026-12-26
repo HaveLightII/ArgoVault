@@ -1,10 +1,63 @@
-// Shared by the popup and tests. page is serialized into the top frame by
-// chrome.scripting.executeScript, so it must not close over popup state and
-// must stay a function expression: object method shorthand does not survive
-// Function.prototype.toString serialization as a callable expression.
+// Shared by the popup and tests. page is serialized into every frame the
+// extension may access by chrome.scripting.executeScript, so it must not
+// close over popup state and must stay a function expression: object method
+// shorthand does not survive Function.prototype.toString serialization as a
+// callable expression. Inspection passes origin=null and each frame reports
+// its own origin; filling, capture and generation pass the chosen frame's
+// origin and run only in that frame (frameIds), where the origin is checked
+// again before anything is read or written.
 globalThis.ArgoVaultFill = {
+  // Pick exactly one frame from inspection entries ({frameId, result}) of
+  // every accessible frame. Only frames whose origin the user enabled (and
+  // still permits) are usable; the record lookup is keyed by that frame
+  // origin, never by the top site. A frame holding the focused field wins,
+  // then a password form over an identifier-only step, then the top frame
+  // over embedded frames. Several equally plausible embedded frames are
+  // ambiguous and refused until the user clicks the intended field. A tiny
+  // embedded frame (tracking pixel, hidden widget) never counts unless its
+  // field is focused, so ad frames are not filled by accident. When no
+  // usable frame exists, needEnable lists embedded origins that look like
+  // a sign-in frame (seen from the parent, or inspected but not enabled)
+  // for the popup to ask the user to enable first.
+  chooseFrame: function (entries, topOrigin, enabledOrigins, preferPassword) {
+    const enabled = new Set(enabledOrigins || []);
+    const validOrigin = value => {
+      try { const url = new URL(value); return url.protocol === "https:" && url.origin === value; }
+      catch { return false; }
+    };
+    const inspected = (entries || [])
+      .filter(entry => entry && entry.result && validOrigin(entry.result.frameOrigin))
+      .map(entry => ({ frameId: entry.frameId, origin: entry.result.frameOrigin,
+        top: entry.frameId === 0, inspected: entry.result }));
+    const usable = inspected.filter(item => item.inspected.ok && enabled.has(item.origin) &&
+      (item.top || item.inspected.focused ||
+        !(item.inspected.frameWidth && item.inspected.frameHeight) ||
+        (item.inspected.frameWidth >= 200 && item.inspected.frameHeight >= 200)));
+    const focused = usable.filter(item => item.inspected.focused);
+    if (focused.length === 1) return { chosen: focused[0] };
+    if (focused.length > 1) return { ambiguous: true };
+    let pool = usable;
+    if (preferPassword && pool.some(item => item.inspected.hasPassword))
+      pool = pool.filter(item => item.inspected.hasPassword);
+    const strong = pool.filter(item => item.inspected.kind !== "user" &&
+      item.inspected.kind !== "empty");
+    if (strong.length) pool = strong;
+    const top = pool.filter(item => item.top);
+    if (top.length === 1) return { chosen: top[0] };
+    if (pool.length === 1) return { chosen: pool[0] };
+    if (pool.length > 1) return { ambiguous: true };
+    const needEnable = new Set();
+    for (const item of inspected)
+      if (item.inspected.ok && !enabled.has(item.origin)) needEnable.add(item.origin);
+    for (const entry of entries || [])
+      for (const frameOrigin of entry?.result?.frames || [])
+        if (validOrigin(frameOrigin) && frameOrigin !== topOrigin && !enabled.has(frameOrigin))
+          needEnable.add(frameOrigin);
+    return { needEnable: [...needEnable].slice(0, 4) };
+  },
   page: function (mode, origin, user, password) {
-    if (window.top !== window || location.origin !== origin) return { ok: false, reason: "origin" };
+    if (location.protocol !== "https:" || (origin && location.origin !== origin))
+      return { ok: false, reason: "origin", frameOrigin: location.origin };
     // A field counts as visible only when it is rendered with a real size
     // and is not hidden by CSS. Sites such as Scratch keep a second sign-in
     // form in the DOM (header dropdown plus a mobile modal) with one of
@@ -168,14 +221,20 @@ globalThis.ArgoVaultFill = {
       return classified.length && classified.every(item => item.reason === "current") ? classified[0] : null;
     };
 
-    // Some sites embed the sign-in form in a frame from another origin
-    // (for example a forum page whose member sign-in modal is the account
-    // site's login page in an iframe). Filling never crosses origins: the
-    // top frame holds no password field, so report the frame and its
-    // origin explicitly instead of a generic form refusal, and let the
-    // user open that origin's own login page. Only a large visible frame
-    // counts, so small ad frames do not trigger this.
-    const frameRefusal = () => {
+    // Some sites embed the sign-in form in a frame, possibly from another
+    // origin (for example a forum page whose member sign-in modal is the
+    // account site's login page in an iframe, or the account site itself
+    // embedding its own login frame). The popup inspects every frame it
+    // may access; a frame whose origin is not enabled yet cannot be
+    // inspected (activeTab does not reach cross-origin subframes), so each
+    // frame also reports the large visible embedded frames it can see.
+    // Only a large visible frame counts, so small ad frames do not trigger
+    // an enable prompt. The popup asks the user to enable that origin,
+    // then inspects and fills inside the frame itself, keyed by the frame
+    // origin; credentials never cross into a frame of another origin.
+    const frameCandidates = () => {
+      if (typeof URL !== "function") return [];
+      const origins = [];
       for (const frame of document.querySelectorAll("iframe")) {
         let url;
         try { url = new URL(frame.src); } catch { continue; }
@@ -184,27 +243,38 @@ globalThis.ArgoVaultFill = {
         if (!rect || rect.width < 200 || rect.height < 200 || !visible(frame)) continue;
         const hint = /login|signin|sign-in|auth|登入/i.test(url.href + " " + (frame.title || ""));
         if (!hint && (rect.width < 320 || rect.height < 320)) continue;
-        return { ok: false, reason: "frame", frameOrigin: url.origin };
+        if (!origins.includes(url.origin)) origins.push(url.origin);
       }
-      return null;
+      return origins.slice(0, 8);
     };
+    // Every result carries this frame's own origin and shape so the popup
+    // can pick exactly one frame. focused means the focused element is a
+    // visible input in this frame (the popup window takes window focus, so
+    // document.hasFocus is not reliable here; activeElement survives).
+    const done = result => ({ ...result, frameOrigin: location.origin,
+      top: window.top === window,
+      focused: document.activeElement instanceof HTMLInputElement && visible(document.activeElement),
+      frameWidth: window.innerWidth || 0, frameHeight: window.innerHeight || 0,
+      frames: frameCandidates() });
 
     if (mode === "inspectGenerate" || mode === "generate") {
       const found = classifyGenerate();
-      if (!found?.targets) return { ok: false, reason: found?.reason || "form",
-        ...(found ? {} : frameRefusal() || {}) };
+      if (!found?.targets) return done({ ok: false, reason: found?.reason || "form" });
+      // Inspection runs in every accessible frame, so it must not carry
+      // field values; the username is read back only by the targeted
+      // generate call in the chosen, enabled frame.
       const info = { ok: true, kind: "generate", count: found.targets.length,
         hasCurrent: found.currents.length > 0,
         hasValue: found.targets.some(field => field.value),
-        hasUser: !!found.username, user: found.username ? found.username.value : "" };
-      if (mode === "inspectGenerate") return info;
-      if (!password) return { ok: false, reason: "empty" };
+        hasUser: !!found.username };
+      if (mode === "inspectGenerate") return done(info);
+      if (!password) return done({ ok: false, reason: "empty" });
       // Fill the password and confirmation fields with the same value.
       // The form is never submitted; the user checks and submits it.
       for (const field of found.targets) setValue(field, password);
       if (found.username && !found.username.value) found.username.focus();
       else found.targets[0].focus();
-      return info;
+      return done({ ...info, user: found.username ? found.username.value : "" });
     }
 
     // Login groups: one password field that is neither new-password nor
@@ -237,29 +307,35 @@ globalThis.ArgoVaultFill = {
       return true;
     });
 
-    if (mode === "capture") {
+    if (mode === "capture" || mode === "inspectCapture") {
       // Prefer a chosen login group (Facebook / Scratch double sign-in
       // forms); fall back to a registration pair holding the same value.
+      // inspectCapture reports only the shape (no values) so the popup can
+      // pick one frame before reading any password from it.
+      const finishCapture = result => mode === "capture" ? done(result)
+        : done(result.ok ? { ok: true, kind: result.kind, hasPassword: true }
+          : result.reason === "empty" ? { ok: true, kind: "empty", hasPassword: false }
+          : result);
       const login = pickGroup(loginGroups().filter(group => !group.change));
       if (login) {
-        if (!login.pass.value) return { ok: false, reason: "empty",
-          user: login.username ? login.username.value : "" };
-        return { ok: true, kind: login.username ? "both" : "password",
-          user: login.username ? login.username.value : "", password: login.pass.value };
+        if (!login.pass.value) return finishCapture({ ok: false, reason: "empty",
+          user: login.username ? login.username.value : "" });
+        return finishCapture({ ok: true, kind: login.username ? "both" : "password",
+          user: login.username ? login.username.value : "", password: login.pass.value });
       }
       const found = classifyGenerate();
       if (found?.targets && found.targets[0].value &&
           found.targets.every(field => field.value === found.targets[0].value)) {
-        return { ok: true, kind: "generate",
+        return finishCapture({ ok: true, kind: "generate",
           user: found.username ? found.username.value : "",
-          password: found.targets[0].value };
+          password: found.targets[0].value });
       }
-      if (found?.targets) return { ok: false, reason: "empty",
-        user: found.username ? found.username.value : "" };
+      if (found?.targets) return finishCapture({ ok: false, reason: "empty",
+        user: found.username ? found.username.value : "" });
       const identifier = userCandidates(fields).filter(field =>
         tokens(field).includes("username") || tokens(field).includes("email"));
-      if (identifier.length === 1) return { ok: false, reason: "empty", user: identifier[0].value };
-      return frameRefusal() || { ok: false, reason: "form" };
+      if (identifier.length === 1) return finishCapture({ ok: false, reason: "empty", user: identifier[0].value });
+      return finishCapture({ ok: false, reason: "form" });
     }
 
     const login = pickGroup(loginGroups());
@@ -268,15 +344,15 @@ globalThis.ArgoVaultFill = {
       // A password-only group is step two of a two-step sign-in (the
       // username was entered on the previous page), so no username field
       // is required.
-      if (mode === "inspect") return { ok: true, kind: username ? "both" : "password",
-        hasUser: !!username, change: !!login.change };
+      if (mode === "inspect") return done({ ok: true, kind: username ? "both" : "password",
+        hasUser: !!username, change: !!login.change });
       if (username && user) setValue(username, user);
       setValue(pass, password);
       pass.focus();
-      return { ok: true, kind: username ? "both" : "password",
-        hasUser: !!username, change: !!login.change };
+      return done({ ok: true, kind: username ? "both" : "password",
+        hasUser: !!username, change: !!login.change });
     }
-    if (allPasswords.length) return { ok: false, reason: "form" };
+    if (allPasswords.length) return done({ ok: false, reason: "form" });
 
     // Identifier-only page: step one of a two-step sign-in (for example
     // Google). Require a text-like field that explicitly declares itself
@@ -284,7 +360,7 @@ globalThis.ArgoVaultFill = {
     // stay rejected. Several such groups are picked like login groups.
     if (fields.some(field => tokens(field).includes("one-time-code") ||
         tokens(field).includes("new-password"))) {
-      return { ok: false, reason: "form" };
+      return done({ ok: false, reason: "form" });
     }
     const identifierGroups = [];
     for (const field of userCandidates(fields).filter(item =>
@@ -300,12 +376,12 @@ globalThis.ArgoVaultFill = {
       group.fields.length === 1 && userCandidates(group.scope).length === 1 &&
       !group.scope.some(field => field.type === "password" ||
         tokens(field).includes("one-time-code"))));
-    if (!identifier) return frameRefusal() || { ok: false, reason: "form" };
+    if (!identifier) return done({ ok: false, reason: "form" });
     const username = identifier.fields[0];
-    if (mode === "inspect") return { ok: true, kind: "user", hasUser: true };
-    if (!user) return { ok: false, reason: "user" };
+    if (mode === "inspect") return done({ ok: true, kind: "user", hasUser: true });
+    if (!user) return done({ ok: false, reason: "user" });
     setValue(username, user);
     username.focus();
-    return { ok: true, kind: "user", hasUser: true };
+    return done({ ok: true, kind: "user", hasUser: true });
   }
 };

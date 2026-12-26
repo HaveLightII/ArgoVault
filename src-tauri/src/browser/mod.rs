@@ -20,6 +20,11 @@ const HOST: &str = "com.havelight.argovault";
 const TTL: Duration = Duration::from_secs(90);
 
 fn invalid() -> io::Error { io::Error::other("invalid browser message") }
+// An embedded-frame marker is only meaningful across origins: the top
+// site must itself be a bare HTTPS origin different from the frame origin.
+fn valid_top_url(url: &str, top_url: Option<&str>) -> bool {
+    top_url.is_none_or(|top| top != url && valid_origin(top))
+}
 fn valid_origin(url: &str) -> bool {
     tauri::Url::parse(url).is_ok_and(|u| u.scheme() == "https" && u.origin().ascii_serialization() == url)
 }
@@ -27,7 +32,13 @@ fn valid_origin(url: &str) -> bool {
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Login {
-    url: String, user: String, password: String,
+    url: String,
+    // Set only when the form lives in an embedded frame of another origin:
+    // url is the frame origin records are matched and saved against, and
+    // top_url is the embedding site, shown alongside for the user to check.
+    #[serde(default, rename = "topUrl", skip_serializing_if = "Option::is_none")]
+    top_url: Option<String>,
+    user: String, password: String,
     // True only for the save that follows filling a generated password:
     // the dialog then offers updating an existing account instead of
     // auto-saving (possibly as a duplicate) after biometric unlock.
@@ -40,7 +51,8 @@ impl Login {
         // capturable form (or a site that is not enabled): only the origin
         // is carried over and the user types the credentials in the app
         // dialog, which refuses to save an empty password.
-        valid_origin(&self.url) && self.user.len() <= 16384 && self.password.len() <= 32768
+        valid_origin(&self.url) && valid_top_url(&self.url, self.top_url.as_deref())
+            && self.user.len() <= 16384 && self.password.len() <= 32768
     }
 }
 
@@ -48,31 +60,38 @@ impl Login {
 #[serde(deny_unknown_fields)]
 struct NativeRequest {
     kind: Option<String>, url: String,
+    #[serde(rename = "topUrl")]
+    top_url: Option<String>,
     user: Option<String>, password: Option<String>, step: Option<String>,
     generated: Option<bool>,
 }
-enum Parsed { Save(Login), Fill(String, Option<String>), Generate(String) }
+enum Parsed {
+    Save(Login),
+    Fill(String, Option<String>, Option<String>),
+    Generate(String, Option<String>),
+}
 fn parse_request(bytes: &[u8]) -> Option<Parsed> {
     let req: NativeRequest = serde_json::from_slice(bytes).ok()?;
     match req.kind.as_deref() {
         None | Some("save") => {
-            let login = Login { url: req.url, user: req.user?, password: req.password?, generated: req.generated.unwrap_or(false) };
+            let login = Login { url: req.url, top_url: req.top_url, user: req.user?, password: req.password?, generated: req.generated.unwrap_or(false) };
             login.valid().then_some(Parsed::Save(login))
         }
         Some("fill") => {
-            if req.user.is_some() || req.password.is_some() || req.generated.is_some() || !valid_origin(&req.url) { return None; }
+            if req.user.is_some() || req.password.is_some() || req.generated.is_some()
+                || !valid_origin(&req.url) || !valid_top_url(&req.url, req.top_url.as_deref()) { return None; }
             // step 只描述表單型態（user／password／both），供兩步驟登入第二步
             // 沿用第一步所選紀錄；未知值一律拒絕，缺省相容舊版擴充功能。
             if !matches!(req.step.as_deref(), None | Some("user" | "password" | "both")) { return None; }
-            Some(Parsed::Fill(req.url, req.step))
+            Some(Parsed::Fill(req.url, req.step, req.top_url))
         }
         // Generated password for a registration / change-password form: the
         // app confirms the site and generates with its own settings; no
         // credential travels from the extension to the app.
         Some("generate") => {
             if req.user.is_some() || req.password.is_some() || req.step.is_some() || req.generated.is_some()
-                || !valid_origin(&req.url) { return None; }
-            Some(Parsed::Generate(req.url))
+                || !valid_origin(&req.url) || !valid_top_url(&req.url, req.top_url.as_deref()) { return None; }
+            Some(Parsed::Generate(req.url, req.top_url))
         }
         _ => None,
     }
@@ -96,7 +115,7 @@ impl Credential {
 }
 
 struct Ticket {
-    id: String, kind: &'static str, url: String, step: Option<String>,
+    id: String, kind: &'static str, url: String, top_url: Option<String>, step: Option<String>,
     login: Option<Login>, reply: Option<mpsc::Sender<Option<Credential>>>, until: Instant,
     return_to_browser: bool,
 }
@@ -137,6 +156,8 @@ fn should_return(visible: bool, focused: bool, minimized: bool, summoned: bool) 
 #[derive(Serialize)]
 pub struct Request {
     id: String, kind: &'static str, url: String,
+    #[serde(rename = "topUrl", skip_serializing_if = "Option::is_none")]
+    top_url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")] step: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")] user: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")] password: Option<String>,
@@ -156,7 +177,8 @@ pub fn browser_claim(app: AppHandle) -> Option<Request> {
     let login = ticket.login.take();
     if ticket.kind == "save" && login.is_none() { return None; }
     Some(Request {
-        id: ticket.id.clone(), kind: ticket.kind, url: ticket.url.clone(), step: ticket.step.clone(),
+        id: ticket.id.clone(), kind: ticket.kind, url: ticket.url.clone(),
+        top_url: ticket.top_url.clone(), step: ticket.step.clone(),
         generated: login.as_ref().is_some_and(|l| l.generated),
         user: login.as_ref().map(|l| l.user.clone()), password: login.map(|l| l.password),
     })
@@ -241,15 +263,15 @@ pub fn browser_generate_complete(app: AppHandle, id: String, password: String) -
 
 fn present(app: &AppHandle, parsed: Parsed) -> Vec<u8> {
     let id = format!("{:016x}{:016x}", OsRng.next_u64(), OsRng.next_u64());
-    let (kind, url, step, login, reply, receiver) = match parsed {
-        Parsed::Save(login) => ("save", login.url.clone(), None, Some(login), None, None),
-        Parsed::Fill(url, step) => {
+    let (kind, url, top_url, step, login, reply, receiver) = match parsed {
+        Parsed::Save(login) => ("save", login.url.clone(), login.top_url.clone(), None, Some(login), None, None),
+        Parsed::Fill(url, step, top_url) => {
             let (sender, receiver) = mpsc::channel();
-            ("fill", url, step, None, Some(sender), Some(receiver))
+            ("fill", url, top_url, step, None, Some(sender), Some(receiver))
         }
-        Parsed::Generate(url) => {
+        Parsed::Generate(url, top_url) => {
             let (sender, receiver) = mpsc::channel();
-            ("generate", url, None, None, Some(sender), Some(receiver))
+            ("generate", url, top_url, None, None, Some(sender), Some(receiver))
         }
     };
     // focus 之前先記下視窗狀態，完成後據此決定是否回到瀏覽器。視窗查詢
@@ -264,7 +286,7 @@ fn present(app: &AppHandle, parsed: Parsed) -> Vec<u8> {
         if let Some(old) = slot.take() {
             if let Some(reply) = old.reply { let _ = reply.send(None); }
         }
-        *slot = Some(Ticket { id: id.clone(), kind, url, step, login, reply, until: Instant::now() + TTL, return_to_browser });
+        *slot = Some(Ticket { id: id.clone(), kind, url, top_url, step, login, reply, until: Instant::now() + TTL, return_to_browser });
     }
     focus(app);
     let _ = app.emit_to("main", "browser-pending", ());
@@ -329,7 +351,7 @@ fn forward(bytes: &[u8], parsed: &Parsed) -> io::Result<Vec<u8>> {
         Err(std::fs::TryLockError::Error(e)) => return Err(e),
     };
     let wait = match parsed {
-        Parsed::Fill(..) | Parsed::Generate(_) => TTL + Duration::from_secs(15),
+        Parsed::Fill(..) | Parsed::Generate(..) => TTL + Duration::from_secs(15),
         Parsed::Save(_) => Duration::from_secs(5),
     };
     let until = Instant::now() + Duration::from_secs(15);
@@ -363,7 +385,7 @@ pub fn handle_native_launch() -> bool {
                             else if reply == [0] { Some(br#"{"ok":false}"#.to_vec()) }
                             else { serde_json::from_slice::<Credential>(&reply).ok().map(|_| reply) }
                         }
-                        Parsed::Fill(url, _) | Parsed::Generate(url) => {
+                        Parsed::Fill(url, _, _) | Parsed::Generate(url, _) => {
                             let credential: Credential = serde_json::from_slice(&reply).ok()?;
                             if credential.ok && !credential.valid(url) {
                                 Some(br#"{"ok":false}"#.to_vec())
@@ -388,9 +410,17 @@ mod tests {
     fn parses_save_and_fill_requests() {
         assert!(matches!(parse_request(br#"{"url":"https://example.com","user":"u","password":"p"}"#), Some(Parsed::Save(_))));
         assert!(matches!(parse_request(br#"{"kind":"save","url":"https://example.com","user":"u","password":"p"}"#), Some(Parsed::Save(_))));
-        assert!(matches!(parse_request(br#"{"kind":"fill","url":"https://example.com:8443"}"#), Some(Parsed::Fill(_, None))));
-        assert!(matches!(parse_request(br#"{"kind":"fill","url":"https://example.com","step":"password"}"#), Some(Parsed::Fill(_, Some(step))) if step == "password"));
-        assert!(matches!(parse_request(br#"{"kind":"generate","url":"https://example.com"}"#), Some(Parsed::Generate(_))));
+        assert!(matches!(parse_request(br#"{"kind":"fill","url":"https://example.com:8443"}"#), Some(Parsed::Fill(_, None, None))));
+        assert!(matches!(parse_request(br#"{"kind":"fill","url":"https://example.com","step":"password"}"#), Some(Parsed::Fill(_, Some(step), None)) if step == "password"));
+        assert!(matches!(parse_request(br#"{"kind":"generate","url":"https://example.com"}"#), Some(Parsed::Generate(_, None))));
+        // Embedded-frame requests carry the frame origin as url and the
+        // embedding site as topUrl, for fill, generate and save alike.
+        assert!(matches!(parse_request(br#"{"kind":"fill","url":"https://user.example.com","topUrl":"https://forum.example.com","step":"both"}"#),
+            Some(Parsed::Fill(url, _, Some(top))) if url == "https://user.example.com" && top == "https://forum.example.com"));
+        assert!(matches!(parse_request(br#"{"kind":"generate","url":"https://user.example.com","topUrl":"https://forum.example.com"}"#),
+            Some(Parsed::Generate(_, Some(top))) if top == "https://forum.example.com"));
+        assert!(matches!(parse_request(br#"{"kind":"save","url":"https://user.example.com","topUrl":"https://forum.example.com","user":"u","password":"p"}"#),
+            Some(Parsed::Save(login)) if login.top_url.as_deref() == Some("https://forum.example.com")));
         // Manual save without a capturable form carries only the origin;
         // the app dialog collects the credentials and rejects empty ones.
         assert!(matches!(parse_request(br#"{"kind":"save","url":"https://example.com","user":"","password":""}"#), Some(Parsed::Save(_))));
@@ -415,6 +445,12 @@ mod tests {
             br#"{"kind":"generate","url":"https://example.com","step":"both"}"#.as_slice(),
             br#"{"kind":"fill","url":"https://example.com","generated":true}"#.as_slice(),
             br#"{"kind":"generate","url":"https://example.com","generated":true}"#.as_slice(),
+            // A frame marker must be a different bare HTTPS origin.
+            br#"{"kind":"fill","url":"https://example.com","topUrl":"https://example.com"}"#.as_slice(),
+            br#"{"kind":"fill","url":"https://example.com","topUrl":"http://forum.example.com"}"#.as_slice(),
+            br#"{"kind":"fill","url":"https://example.com","topUrl":"https://forum.example.com/login"}"#.as_slice(),
+            br#"{"kind":"generate","url":"https://example.com","topUrl":"https://example.com"}"#.as_slice(),
+            br#"{"kind":"save","url":"https://example.com","topUrl":"https://example.com","user":"u","password":"p"}"#.as_slice(),
         ] { assert!(parse_request(bytes).is_none()); }
     }
     #[test]

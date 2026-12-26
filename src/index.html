@@ -903,6 +903,7 @@ const EN={
 "搜尋帳號名稱、帳戶類型、姓名或登入帳號":"Search account name, type, name or login username",
 "填入登入資料":"Fill sign-in",
 "網站：{url}":"Website: {url}",
+"網站：{url}（嵌入於 {topUrl}）":"Website: {url} (embedded in {topUrl})",
 "設定檔":"Profile",
 "主碼":"Master password",
 "使用生物辨識解鎖":"Unlock with biometrics",
@@ -917,6 +918,9 @@ const EN={
 "搜尋其他帳號":"Search other accounts",
 "（未設定網站）":"(no website set)",
 "警告：目前網站是 {url}，所選紀錄「{name}」設定的網站是 {sites}，兩者不一致。仍要填入嗎？請先確認這不是仿冒網站。":"Warning: the current website is {url}, but the chosen record \u201c{name}\u201d is set for {sites}. Fill anyway? Make sure this is not a look-alike site first.",
+"警告：登入表單在 {url} 的嵌入頁框內，頂層網站是 {topUrl}，所選紀錄「{name}」設定的網站是 {sites}，與頁框網站不一致。仍要填入嗎？請先確認這不是仿冒網站。":"Warning: the sign-in form is in an embedded frame from {url} inside {topUrl}, but the chosen record \u201c{name}\u201d is set for {sites}, which does not match the frame site. Fill anyway? Make sure this is not a look-alike site first.",
+"已填入。是否將頁框網站 {url} 新增為紀錄「{name}」的網站連結？連結後，下次在此頁框網站會優先顯示這筆紀錄。":"Filled. Add the frame website {url} as a website link on the record \u201c{name}\u201d? Next time on this frame website, this record will be listed first.",
+"警告：目前頁框網站是 {url}（嵌入於 {topUrl}），所選紀錄設定的網站是 {sites}，兩者不一致。請先確認這不是仿冒網站。\n":"Warning: the current frame website is {url} (embedded in {topUrl}), but the chosen record is set for {sites}. Make sure this is not a look-alike site first.\n",
 "填入請求已失效，請重新提出。":"The fill request expired. Start it again.",
 "請先完成目前的操作，再重新提出填入請求。":"Finish the current action, then start the fill request again.",
 "請先建立設定檔，再重新提出填入請求。":"Create a profile first, then start the fill request again.",
@@ -1498,6 +1502,9 @@ function receiveSiteSave(message){
  if(message.data==="pending"){if(!document.hidden)siteChannel.postMessage("claim");return}
  presentSiteSave(JSON.parse(message.data));
 }
+/* 嵌入頁框請求：req.url 為頁框來源（紀錄比對與儲存以此為準），
+   req.topUrl 為頂層網站，兩者一併顯示供核對。 */
+const browserSource=req=>req.topUrl?t("網站：{url}（嵌入於 {topUrl}）",req):t("網站：{url}",req);
 function presentSiteSave(req){
  if(siteRequest?.writing){
   if(req.id)finishSiteRequest(req.id);
@@ -1514,7 +1521,7 @@ function presentSiteSave(req){
  }
  req.opened=null;req.raw=null;req.openedProfile="";req.showExisting=false;req.existingQuery="";req.existingPending=false;
  siteRequest=req;
- $("#siteSource").textContent=req.cert?t("App：{label}（{pkg}）",req):req.pkg?t("請確認 {pkg} 提供的網站為 {url}",req):t("網站：{url}",req);
+ $("#siteSource").textContent=req.cert?t("App：{label}（{pkg}）",req):req.pkg?t("請確認 {pkg} 提供的網站為 {url}",req):browserSource(req);
  $("#siteUser").value=req.user||(!req.pkg&&typeof lastFillChoice!=="undefined"&&lastFillChoice&&lastFillChoice.origin===req.url&&Date.now()<lastFillChoice.until?lastFillChoice.user:"");
  // Prefilled when the form was captured; blank for a manual save from a
  // page without a capturable form, where the user types it here instead.
@@ -1652,6 +1659,7 @@ async function updateExistingAccount(rec){
  if(rec.password===loginPassword){status.textContent=t("所選紀錄已是這個密碼，不需更新。");return}
  const app=siteApp(req),sites=recordUrls(rec).join("、")||t("（未設定網站）"),apps=appNames(rec)||t("（未設定 App）");
  const warn=siteMatches(req,rec)?"":app?t("警告：目前 App 是 {label}（{pkg}），所選紀錄連結的 App 是 {apps}，兩者不一致。請先確認這是可信來源。\n",{label:app.label,pkg:app.pkg,apps})
+  :req.topUrl?t("警告：目前頁框網站是 {url}（嵌入於 {topUrl}），所選紀錄設定的網站是 {sites}，兩者不一致。請先確認這不是仿冒網站。\n",{url:req.url,topUrl:req.topUrl,sites})
   :t("警告：目前網站是 {url}，所選紀錄設定的網站是 {sites}，兩者不一致。請先確認這不是仿冒網站。\n",{url:req.url,sites});
  const detail=app?t("要以目前密碼更新「{profile}」的紀錄「{name}」嗎？\n帳號：{user}\nApp：{apps}\n更新後舊密碼不會保留，帳號與 App 連結不變。",{profile:name,name:rec.accountName||t("（未命名）"),user:loginUser(rec,cfg.afUser),apps})
   :t("要以目前密碼更新「{profile}」的紀錄「{name}」嗎？\n帳號：{user}\n網站：{sites}\n更新後舊密碼不會保留，帳號與網站連結不變。",{profile:name,name:rec.accountName||t("（未命名）"),user:loginUser(rec,cfg.afUser),sites});
@@ -1777,7 +1785,7 @@ function presentBrowserFill(req){
  const remembered=req.step==="password"&&lastFillChoice&&lastFillChoice.origin===req.url&&Date.now()<lastFillChoice.until&&names.includes(lastFillChoice.profile)?lastFillChoice:null;
  if(lastFillChoice&&Date.now()>=lastFillChoice.until)lastFillChoice=null;
  browserFill={...req,opened:null,recs:[],others:[],showOthers:false,query:"",autoRec:remembered};
- $("#browserFillSource").textContent=t("網站：{url}",req);
+ $("#browserFillSource").textContent=browserSource(req);
  $("#browserFillProfile").replaceChildren(...names.map(name=>new Option(name,name)));
  const preferred=remembered?remembered.profile:S?.profile||cfg.last||$("#uSel").value;
  $("#browserFillProfile").value=names.includes(preferred)?preferred:names[0];
@@ -1876,7 +1884,9 @@ async function completeBrowserFill(req,rec,other=false){
  }
  if(!offerLink)return;
  try{
-  const yes=await askYesNo(t("已填入。是否將目前網站 {url} 新增為紀錄「{name}」的網站連結？連結後，下次在此網站會優先顯示這筆紀錄。",{url:req.url,name:rec.accountName||t("（未命名）")}));
+  const yes=await askYesNo(req.topUrl
+   ?t("已填入。是否將頁框網站 {url} 新增為紀錄「{name}」的網站連結？連結後，下次在此頁框網站會優先顯示這筆紀錄。",{url:req.url,name:rec.accountName||t("（未命名）")})
+   :t("已填入。是否將目前網站 {url} 新增為紀錄「{name}」的網站連結？連結後，下次在此網站會優先顯示這筆紀錄。",{url:req.url,name:rec.accountName||t("（未命名）")}));
   if(yes){
    setRecordUrls(rec,[...recordUrls(rec),req.url]);
    try{
@@ -1929,7 +1939,9 @@ $("#browserFillList").addEventListener("click",async e=>{
   // confirmation, so a look-alike site cannot silently receive it.
   req.busy=true;browserFillControls(true);
   const sites=recordUrls(rec).join("、")||t("（未設定網站）");
-  const yes=await askYesNo(t("警告：目前網站是 {url}，所選紀錄「{name}」設定的網站是 {sites}，兩者不一致。仍要填入嗎？請先確認這不是仿冒網站。",{url:req.url,name:rec.accountName||t("（未命名）"),sites}));
+  const yes=await askYesNo(req.topUrl
+   ?t("警告：登入表單在 {url} 的嵌入頁框內，頂層網站是 {topUrl}，所選紀錄「{name}」設定的網站是 {sites}，與頁框網站不一致。仍要填入嗎？請先確認這不是仿冒網站。",{url:req.url,topUrl:req.topUrl,name:rec.accountName||t("（未命名）"),sites})
+   :t("警告：目前網站是 {url}，所選紀錄「{name}」設定的網站是 {sites}，兩者不一致。仍要填入嗎？請先確認這不是仿冒網站。",{url:req.url,name:rec.accountName||t("（未命名）"),sites}));
   if(browserFill!==req)return;
   req.busy=false;browserFillControls(false);
   if(yes)completeBrowserFill(req,rec,true);
@@ -1966,7 +1978,7 @@ function presentBrowserGenerate(req){
   return;
  }
  browserGenerate=req;
- $("#browserGenerateSource").textContent=t("網站：{url}",req);
+ $("#browserGenerateSource").textContent=browserSource(req);
  $("#browserGenerateText").textContent=t("將依生成密碼設定（長度 {n}）生成亂數密碼，填入新密碼與確認欄（同一值），不會自動送出表單，也不會更動目前密碼欄。填入後會開啟儲存對話框；請先完成儲存再送出表單，否則亂數密碼遺失將無法復原。",{n:cfg.len});
  $("#browserGenerateStatus").textContent="";
  $("#browserGenerateOk").disabled=false;
