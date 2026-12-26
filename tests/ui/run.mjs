@@ -606,6 +606,28 @@ await step("桌面瀏覽器填入：符合紀錄優先，其他帳號須警示�
   // Other accounts are behind a toggle with search; choosing one warns about
   // the website mismatch, and cancelling fills nothing.
   await page.click("[data-browser-fill-others]");
+  // Zhuyin composition must not rebuild the search input (that breaks the
+  // composition apart); filtering happens on compositionend. A real IME
+  // cannot run headless, so composition events are dispatched directly.
+  await page.evaluate(() => {
+    const search = document.querySelector("[data-browser-fill-search]");
+    search.focus();
+    search.dataset.composing = "1";
+    search.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    search.value = "ㄅㄨ";
+    search.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+  });
+  assert(await page.evaluate(() =>
+    document.querySelector("[data-browser-fill-search]")?.dataset.composing === "1"),
+    "組字期間搜尋欄被重建");
+  assert((await page.locator("[data-browser-fill-other]").count()) > 1, "組字期間不應過濾");
+  await page.evaluate(() => {
+    const search = document.querySelector("[data-browser-fill-search]");
+    search.value = "bw-user";
+    search.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "bw-user" }));
+  });
+  await page.locator("[data-browser-fill-other]").waitFor();
+  assert((await page.locator("[data-browser-fill-other]").count()) === 1, "組字結束後過濾其他帳號");
   await page.fill("[data-browser-fill-search]", "bw-user");
   await page.locator("[data-browser-fill-other]").waitFor();
   assert((await page.locator("[data-browser-fill-other]").count()) === 1, "搜尋其他帳號");
@@ -830,6 +852,24 @@ await step("儲存對話框選擇既有帳號更新：亂數密碼、搜尋、�
   // Matching-site records come first; search covers every record.
   const listed = await page.locator("[data-site-existing]").allInnerTexts();
   assert(listed[0].includes("manual-user") || listed[0].includes("blank-user"), "符合網站優先：" + listed.join(" | "));
+  // Same composition guard on the existing-account search.
+  await page.evaluate(() => {
+    const search = document.querySelector("[data-site-existing-search]");
+    search.focus();
+    search.dataset.composing = "1";
+    search.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    search.value = "ㄅㄨ";
+    search.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+  });
+  assert(await page.evaluate(() =>
+    document.querySelector("[data-site-existing-search]")?.dataset.composing === "1"),
+    "組字期間既有帳號搜尋欄被重建");
+  await page.evaluate(() => {
+    const search = document.querySelector("[data-site-existing-search]");
+    search.value = "bw-user";
+    search.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "bw-user" }));
+  });
+  assert((await page.locator("[data-site-existing]").count()) === 1, "組字結束後過濾既有帳號");
   await page.fill("[data-site-existing-search]", "bw-user");
   assert((await page.locator("[data-site-existing]").count()) === 1, "搜尋既有帳號");
   await page.fill("[data-site-existing-search]", "");

@@ -1725,7 +1725,9 @@ async function saveSiteLogin(withBio){
 $("#siteSubmit").onclick=()=>saveSiteLogin(false);
 $("#siteBio").onclick=()=>{const req=siteRequest;if(req?.existingPending){req.existingPending=false;chooseExistingAccount(true)}else saveSiteLogin(true)};
 $("#siteExisting").onclick=()=>chooseExistingAccount(false);
-$("#siteExistingList").addEventListener("input",e=>{
+/* 注音等 IME 組字期間不重繪清單：renderExistingList 會重建搜尋欄本身，
+   組字中的輸入欄被移除會讓組字解體。組字結束（compositionend）後才過濾。 */
+const siteExistingSearch=e=>{
  const req=siteRequest;
  if(!req||!e.target.matches("[data-site-existing-search]"))return;
  req.existingQuery=e.target.value;
@@ -1733,7 +1735,9 @@ $("#siteExistingList").addEventListener("input",e=>{
  renderExistingList();
  const search=$("#siteExistingList [data-site-existing-search]");
  if(search){search.focus();search.setSelectionRange(pos,pos)}
-});
+};
+$("#siteExistingList").addEventListener("input",e=>{if(!e.isComposing)siteExistingSearch(e)});
+$("#siteExistingList").addEventListener("compositionend",siteExistingSearch);
 $("#siteExistingList").addEventListener("click",e=>{
  const req=siteRequest;if(!req||req.busy)return;
  const b=e.target.closest("[data-site-existing]");if(!b)return;
@@ -1920,7 +1924,8 @@ function renderBrowserFillList(){
  }
  $("#browserFillList").innerHTML=html;
 }
-$("#browserFillList").addEventListener("input",e=>{
+/* 同 siteExistingSearch：組字期間不重繪，避免重建搜尋欄使注音組字解體 */
+const browserFillSearch=e=>{
  const req=browserFill;
  if(!req||!e.target.matches("[data-browser-fill-search]"))return;
  req.query=e.target.value;
@@ -1928,7 +1933,9 @@ $("#browserFillList").addEventListener("input",e=>{
  renderBrowserFillList();
  const search=$("#browserFillList [data-browser-fill-search]");
  if(search){search.focus();search.setSelectionRange(pos,pos)}
-});
+};
+$("#browserFillList").addEventListener("input",e=>{if(!e.isComposing)browserFillSearch(e)});
+$("#browserFillList").addEventListener("compositionend",browserFillSearch);
 $("#browserFillList").addEventListener("click",async e=>{
  const req=browserFill;if(!req||req.busy)return;
  if(e.target.closest("[data-browser-fill-others]")){req.showOthers=!req.showOthers;renderBrowserFillList();return}
@@ -2169,7 +2176,10 @@ $("#afUl").addEventListener("click",e=>{
  const b=e.target.closest("[data-i]");if(!b)return;
  const r=afShown[+b.dataset.i];if(r)afChoose(r);
 });
-$("#afQ").addEventListener("input",e=>{afQuery=e.target.value;afDraw();afArmTimer()});
+/* afQ 是靜態輸入欄、afDraw 只重繪清單，組字不會解體；仍等組字結束才過濾，
+   避免以未完成的注音拼音過濾清單 */
+$("#afQ").addEventListener("input",e=>{if(e.isComposing)return;afQuery=e.target.value;afDraw();afArmTimer()});
+$("#afQ").addEventListener("compositionend",e=>{afQuery=e.target.value;afDraw();afArmTimer()});
 /* 浮動視窗內切換密碼庫：先清除目前設定檔的解鎖狀態與紀錄，再回解鎖頁以新設定檔主碼或生物辨識解鎖 */
 $("#afProfSel").addEventListener("change",e=>{
  const name=e.target.value;
@@ -2277,7 +2287,9 @@ $("#bCreate").onclick=async()=>{
   if(keys){bioRemove(name);$("#cName").value="";S={profile:name,meta:[],sel:null,mode:"view",rev:null,ed:null,multi:null,ses:sesNeeded()?{fmt,salt,keys}:null,authAt:Date.now()};enter();cfgLast(name);toast("設定檔已建立")}
  }finally{pw.fill(0)}
 };
-$("#q").oninput=renderList;
+/* 主清單搜尋同理：組字結束才過濾 */
+$("#q").addEventListener("input",e=>{if(!e.isComposing)renderList()});
+$("#q").addEventListener("compositionend",renderList);
 $("#ul").onclick=e=>{
  const b=e.target.closest(".it");if(!b||!S)return;
  if(S.multi){const id=b.dataset.id;if(S.multi.has(id))S.multi.delete(id);else S.multi.add(id);renderList()}

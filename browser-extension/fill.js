@@ -6,19 +6,40 @@
 // its own origin; filling, capture and generation pass the chosen frame's
 // origin and run only in that frame (frameIds), where the origin is checked
 // again before anything is read or written.
+//
+// Form recognition is scored, not a checklist (the approach mainstream
+// password managers document: autocomplete tokens are the strongest signal,
+// then field type, name/id, labels, placeholders, form structure and field
+// order; 1Password's compatible-website-design guide lists the same cues,
+// and Bitwarden's open-source qualification service combines type,
+// autocomplete, keyword lists and page context, excluding search, captcha
+// and one-time-code fields). Every visible field earns points for each role
+// (username, current password, new password, one-time code) from those
+// cues plus visibility, coverage, focus and proximity to the password
+// anchor. Competing readings of the page (sign-in, registration,
+// change-password, identifier-only step, one-time-code step) are scored as
+// hypotheses; the best one is used only when it clears a threshold and
+// leads the runner-up by a margin, otherwise nothing is filled and a
+// specific reason is reported. Hard boundaries stay hard: the origin must
+// match and be enabled (checked by the popup and again here), a
+// one-time-code or captcha field is never a fill target, a new-password
+// field is never filled with the saved password outside the
+// change-password reading (which fills only the current field), and
+// search boxes are never taken as the username.
 globalThis.ArgoVaultFill = {
   // Pick exactly one frame from inspection entries ({frameId, result}) of
   // every accessible frame. Only frames whose origin the user enabled (and
   // still permits) are usable; the record lookup is keyed by that frame
   // origin, never by the top site. A frame holding the focused field wins,
-  // then a password form over an identifier-only step, then the top frame
-  // over embedded frames. Several equally plausible embedded frames are
-  // ambiguous and refused until the user clicks the intended field. A tiny
-  // embedded frame (tracking pixel, hidden widget) never counts unless its
-  // field is focused, so ad frames are not filled by accident. When no
-  // usable frame exists, needEnable lists embedded origins that look like
-  // a sign-in frame (seen from the parent, or inspected but not enabled)
-  // for the popup to ask the user to enable first.
+  // then a password form over an identifier-only step, then a clearly
+  // higher-scoring form, then the top frame over embedded frames. Several
+  // equally plausible embedded frames are ambiguous and refused until the
+  // user clicks the intended field. A tiny embedded frame (tracking pixel,
+  // hidden widget) never counts unless its field is focused, so ad frames
+  // are not filled by accident. When no usable frame exists, needEnable
+  // lists embedded origins that look like a sign-in frame (seen from the
+  // parent, or inspected but not enabled) for the popup to ask the user to
+  // enable first.
   chooseFrame: function (entries, topOrigin, enabledOrigins, preferPassword) {
     const enabled = new Set(enabledOrigins || []);
     const validOrigin = value => {
@@ -42,6 +63,11 @@ globalThis.ArgoVaultFill = {
     const strong = pool.filter(item => item.inspected.kind !== "user" &&
       item.inspected.kind !== "empty");
     if (strong.length) pool = strong;
+    if (pool.length > 1 && pool.every(item => typeof item.inspected.score === "number")) {
+      const ranked = [...pool].sort((a, b) => b.inspected.score - a.inspected.score);
+      if (ranked[0].inspected.score - ranked[1].inspected.score >= 25)
+        return { chosen: ranked[0] };
+    }
     const top = pool.filter(item => item.top);
     if (top.length === 1) return { chosen: top[0] };
     if (pool.length === 1) return { chosen: pool[0] };
@@ -62,9 +88,12 @@ globalThis.ArgoVaultFill = {
     // and is not hidden by CSS. Sites such as Scratch keep a second sign-in
     // form in the DOM (header dropdown plus a mobile modal) with one of
     // them hidden by display, visibility, opacity or off-screen placement;
-    // getClientRects alone still reports a box for some of those.
+    // getClientRects alone still reports a box for some of those. Hidden
+    // fields are excluded outright; off-screen or covered fields stay in
+    // the running with a heavy score penalty instead of disqualifying the
+    // whole page.
     const rectOf = field => {
-      const rects = field.getClientRects();
+      const rects = field.getClientRects ? field.getClientRects() : [];
       for (const rect of rects) {
         if ((rect.width === undefined || rect.width > 0) &&
             (rect.height === undefined || rect.height > 0)) return rect;
@@ -92,134 +121,297 @@ globalThis.ArgoVaultFill = {
     };
     // Uncovered means the field itself is the topmost element at its
     // centre, so a form dimmed under a modal overlay (Facebook photo page:
-    // header sign-in form plus a modal sign-in form) does not count.
+    // header sign-in form plus a modal sign-in form) scores far below the
+    // modal form. A label or icon inside the field's own row, or the shadow
+    // host of a field inside a shadow root, still counts as uncovered.
     const uncovered = field => {
       if (!inViewport(field)) return false;
       const rect = rectOf(field);
       if (!rect || rect.left === undefined || typeof document.elementFromPoint !== "function") return true;
       const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
-      return !!hit && (hit === field || field.contains?.(hit));
+      if (!hit) return false;
+      if (hit === field || field.contains?.(hit) || hit.contains?.(field)) return true;
+      if (hit.shadowRoot && hit.shadowRoot.contains?.(field)) return true;
+      const row = field.parentElement;
+      return !!row && row.contains?.(hit) && !hit.querySelector?.("input");
     };
-    const tokens = field => field.autocomplete.split(/\s+/);
-    const fields = [...document.querySelectorAll("input")].filter(field =>
+    // Inputs may live in open shadow roots (web-component sign-in widgets);
+    // walk them recursively. Closed shadow roots stay unreachable, as they
+    // are for every password manager.
+    const collectInputs = () => {
+      const found = [], seen = new Set();
+      const walk = root => {
+        for (const field of root.querySelectorAll?.("input") || []) {
+          if (!seen.has(field)) { seen.add(field); found.push(field); }
+        }
+        for (const node of root.querySelectorAll?.("*") || [])
+          if (node.shadowRoot) walk(node.shadowRoot);
+      };
+      walk(document);
+      return found;
+    };
+    const deepActive = () => {
+      let node = document.activeElement;
+      while (node?.shadowRoot?.activeElement) node = node.shadowRoot.activeElement;
+      return node;
+    };
+    const active = deepActive();
+    const fields = collectInputs().filter(field =>
       field instanceof HTMLInputElement && visible(field));
+    const indexOf = field => fields.indexOf(field);
+    const tokens = field => String(field.autocomplete || "").toLowerCase().split(/\s+/).filter(Boolean);
     const setValue = (field, value) => {
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
       if (setter) setter.call(field, value); else field.value = value;
-      field.dispatchEvent(new Event("input", { bubbles: true }));
-      field.dispatchEvent(new Event("change", { bubbles: true }));
+      field.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+      field.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
     };
-    const labelText = field => [field.getAttribute?.("aria-label"), field.placeholder,
-      field.name, field.id, field.title,
-      ...(field.labels ? [...field.labels].map(label => label.textContent) : [])]
-      .filter(Boolean).join(" ");
-    // A site search box (for example the forum header search behind a
-    // sign-in modal) is never the username field, even when it is a plain
-    // text input sitting before the password field in DOM order.
-    const searchLike = field => field.type === "search" ||
-      /search|搜尋|搜索/i.test(labelText(field));
-    const userCandidates = scope => scope.filter(field =>
-      ["email", "text", "tel"].includes(field.type) && !searchLike(field) &&
-      !/cc-|search|one-time-code/.test(field.autocomplete));
-    const findUser = (scope, anchor) => {
-      const users = userCandidates(scope);
-      const before = scope.slice(0, scope.indexOf(anchor)).reverse()
-        .filter(field => users.includes(field));
-      return users.find(field => tokens(field).includes("username"))
-        || users.find(field => field.type === "email")
-        // Prefer an account-labelled field (帳號或手機 and the like) over
-        // whatever text field merely happens to precede the password.
-        || before.find(field => /帳號|手機|信箱|username|account|user|login|e-?mail/i.test(labelText(field)))
-        || before[0];
-    };
-    const scopeOf = field => field.form ? [...field.form.elements].filter(item =>
-      item instanceof HTMLInputElement && visible(item)) : fields;
-    const allPasswords = fields.filter(field => field.type === "password");
-
-    // Pages can carry several sign-in forms at once (Facebook photo page:
-    // header form plus modal form; Scratch: header dropdown plus mobile
-    // modal). Group password fields by their form and pick exactly one
-    // group: the group holding the focused field first, then the only
-    // group whose fields are uncovered in the viewport. When several
-    // groups are equally plausible the page is ambiguous and stays
-    // refused; the user can click the intended field and retry. Only the
-    // chosen group is ever filled or captured.
-    const groupKey = field => field.form || null;
-    const pickGroup = groups => {
-      if (!groups.length) return null;
-      if (groups.length === 1) return groups[0];
-      const active = document.activeElement;
-      const focused = groups.filter(group => group.scope.includes(active));
-      if (focused.length === 1) return focused[0];
-      const open = groups.filter(group => group.fields.every(uncovered));
-      return open.length === 1 ? open[0] : null;
-    };
-    const passwordGroups = () => {
-      const groups = [];
-      for (const field of allPasswords) {
-        let group = groups.find(item => item.key === groupKey(field));
-        if (!group) {
-          group = { key: groupKey(field), fields: [], scope: scopeOf(field) };
-          groups.push(group);
-        }
-        group.fields.push(field);
+    // Everything the page says about a field: ARIA, placeholder, name/id,
+    // title, associated labels, and the text of a row container holding
+    // only this field (the 帳號 / 密碼 captions beside the inputs on many
+    // Taiwanese sites are plain text, not <label> elements).
+    const attr = (field, name) => field.getAttribute?.(name) || "";
+    const textCache = new WeakMap();
+    const textOf = field => {
+      if (textCache.has(field)) return textCache.get(field);
+      const parts = [attr(field, "aria-label"), field.placeholder, field.name,
+        field.id, field.title, attr(field, "data-testid"), attr(field, "aria-placeholder")];
+      for (const id of attr(field, "aria-labelledby").split(/\s+/).filter(Boolean))
+        parts.push(document.getElementById?.(id)?.textContent);
+      if (field.labels) for (const label of field.labels) parts.push(label.textContent);
+      for (let node = field.parentElement, depth = 0; node && depth < 3;
+           node = node.parentElement, depth++) {
+        const inputs = node.querySelectorAll?.("input");
+        if (inputs && inputs.length === 1 && node.textContent &&
+            node.textContent.length <= 120) { parts.push(node.textContent); break; }
+        if (inputs && inputs.length > 1) break;
       }
-      return groups;
+      const text = parts.filter(Boolean).join(" ");
+      textCache.set(field, text);
+      return text;
     };
+    const userKw = /user[ _-]?name|account|login|logon|sign[ _-]?in|member|e-?mail|phone|mobile|帳號|帳戶|會員|信箱|電子郵件|手機|電話|使用者|用戶/i;
+    const emailKw = /e-?mail|信箱|電子郵件/i;
+    const passKw = /password|passwd|pwd|pass[ _-]?word|密碼/i;
+    const currentKw = /current|old[ _-]?password|existing|目前|現有|舊密碼|原密碼/i;
+    const newKw = /new[ _-]?password|create[ _-]?password|set[ _-]?password|新密碼|設定密碼|建立密碼/i;
+    const confirmKw = /confirm|repeat|again|確認密碼|再次輸入|重複輸入/i;
+    const otpKw = /one[ _-]?time|otp|totp|2fa|mfa|verification[ _-]?code|authenticator|驗證碼|認證碼|動態密碼|一次性/i;
+    const captchaKw = /captcha|圖形驗證|驗證碼/i;
+    const searchKw = /search|query|keyword|搜尋|搜索|查詢|關鍵字/i;
+    const junkKw = /newsletter|subscribe|coupon|promo|discount|gift[ _-]?card|訂閱|電子報|優惠|折扣/i;
+    const placementCache = new WeakMap();
+    const placement = field => {
+      if (placementCache.has(field)) return placementCache.get(field);
+      let score = 0;
+      if (field === active) score += 25;
+      if (!inViewport(field)) score -= 30;
+      else if (uncovered(field)) score += 12;
+      else score -= 22;
+      const rect = rectOf(field);
+      if (rect && rect.width !== undefined && (rect.width < 40 || rect.height < 12)) score -= 15;
+      placementCache.set(field, score);
+      return score;
+    };
+    const isOtpField = field => tokens(field).includes("one-time-code") ||
+      (otpKw.test(textOf(field)) && !passKw.test(textOf(field).replace(otpKw, "")));
+    const isSearchField = field => field.type === "search" || searchKw.test(textOf(field));
 
-    // Registration / change-password classification for generated passwords,
-    // per form group so a header sign-in form elsewhere on the page does
-    // not block a registration form. Targets are the new-password field
-    // plus its confirmation field (which sites often leave unmarked), or
-    // an unmarked pair of password fields. A current-password field is
-    // never a target: a login form (current only) is refused, and on a
-    // change-password form only the new and confirmation fields are
-    // filled, leaving the current password for the user to type. A single
-    // unmarked password field is ambiguous (login or registration) and is
-    // refused, as are one-time-code fields and forms with more than two
-    // target fields.
-    // Some change-password forms (Meta Accounts Center) leave the fields
-    // unmarked and only label them (目前的密碼 / 新密碼 / 再次輸入新密碼).
-    // Label text is only a fallback for unmarked fields and only the
-    // explicit current/new wording counts, so a registration form (new +
-    // confirmation, no current wording) is never read as change-password.
-    const currentLabel = field =>
-      /目前|現有|舊密碼|原密碼|current|old[ _-]?password|existing/i.test(labelText(field));
-    const newLabel = field =>
-      /新密碼|再次輸入|確認密碼|new[ _-]?password|confirm|repeat/i.test(labelText(field));
-    const classifyGenerateGroup = group => {
-      const passwords = group.fields;
-      if (!passwords.length || passwords.length > 3) return null;
-      if (passwords.some(field => tokens(field).includes("one-time-code"))) return null;
-      if (group.scope.some(field => tokens(field).includes("one-time-code"))) return null;
-      const news = passwords.filter(field => tokens(field).includes("new-password"));
-      const currents = passwords.filter(field => tokens(field).includes("current-password") ||
-        (!tokens(field).includes("new-password") && currentLabel(field) && !newLabel(field)));
-      const plains = passwords.filter(field => !news.includes(field) && !currents.includes(field));
-      let targets;
-      if (news.length) {
-        if (currents.length > 1) return null;
-        targets = passwords.filter(field => news.includes(field) || plains.includes(field));
-      } else if (currents.length === 1 && plains.length &&
-          passwords.indexOf(currents[0]) < passwords.indexOf(plains[0])) {
-        // Change-password form whose new/confirmation fields are unmarked:
-        // the marked or current-labelled first field anchors the reading.
-        targets = plains;
-      } else if (currents.length) {
-        return { reason: "current", fields: passwords, scope: group.scope };
-      } else if (plains.length === 2) {
-        targets = plains;
-      } else return null;
-      if (!targets.length || targets.length > 2) return null;
-      return { targets, currents, fields: targets, scope: group.scope,
-        username: findUser(group.scope, targets[0]) };
+    // Role scores. Autocomplete tokens dominate, then type, then wording;
+    // search/captcha/one-time-code wording is a near-veto for every role.
+    const userScore = (field, anchor) => {
+      if (!["email", "text", "tel", "number"].includes(field.type)) return -999;
+      const text = textOf(field), tokenList = tokens(field);
+      let score = { email: 25, tel: 12, text: 8, number: 4 }[field.type];
+      if (tokenList.includes("username")) score += 55;
+      else if (tokenList.includes("email")) score += 45;
+      else if (tokenList.includes("tel")) score += 20;
+      if (tokenList.includes("off")) score -= 5;
+      if (tokenList.some(token => /one-time-code|current-password|new-password|^cc-/.test(token)))
+        score -= 120;
+      if (userKw.test(text)) score += 35;
+      if (emailKw.test(text)) score += 10;
+      if (passKw.test(text) && !userKw.test(text)) score -= 40;
+      if (isSearchField(field)) score -= 110;
+      if (captchaKw.test(text) || otpKw.test(text)) score -= 110;
+      if (junkKw.test(text)) score -= 60;
+      score += placement(field);
+      if (anchor) {
+        if (field.form && anchor.form) score += field.form === anchor.form ? 18 : -70;
+        else if (!field.form && !anchor.form) score += 6;
+        const distance = indexOf(anchor) - indexOf(field);
+        if (distance > 0) score += Math.max(0, 18 - distance * 4);
+        else score -= 18;
+      }
+      return score;
     };
-    const classifyGenerate = () => {
-      const classified = passwordGroups().map(classifyGenerateGroup).filter(Boolean);
-      const candidates = classified.filter(item => item.targets);
-      if (candidates.length) return pickGroup(candidates);
-      return classified.length && classified.every(item => item.reason === "current") ? classified[0] : null;
+    const passwordScore = (field, role) => {
+      const text = textOf(field), tokenList = tokens(field);
+      let score = 0;
+      if (field.type === "password") score += 50;
+      else if (["text", "tel", "number"].includes(field.type) &&
+          tokenList.some(token => token === "current-password" || token === "new-password"))
+        score += 38;
+      else if (field.type === "text" && passKw.test(text)) score += 14;
+      else return -999;
+      if (tokenList.includes("current-password")) score += role === "current" ? 55 : -55;
+      if (tokenList.includes("new-password")) score += role === "new" ? 42 : -20;
+      if (tokenList.includes("one-time-code")) score -= 200;
+      if (tokenList.includes("off")) score -= 5;
+      if (passKw.test(text)) score += 25;
+      if (currentKw.test(text)) score += role === "current" ? 35 : -25;
+      if (newKw.test(text)) score += role === "new" ? 35 : -25;
+      if (confirmKw.test(text)) score += role === "new" ? 30 : -30;
+      if (otpKw.test(text) || captchaKw.test(text)) score -= 120;
+      if (isSearchField(field)) score -= 110;
+      if (junkKw.test(text)) score -= 60;
+      score += placement(field);
+      return score;
     };
+    const bestUser = anchor => {
+      let best = null, bestScore = -999, secondScore = -999;
+      for (const field of fields) {
+        if (field === anchor) continue;
+        const score = userScore(field, anchor);
+        if (score > bestScore) { secondScore = bestScore; bestScore = score; best = field; }
+        else if (score > secondScore) secondScore = score;
+      }
+      return { field: bestScore >= 35 ? best : null, score: bestScore, secondScore };
+    };
+    // Page context around an anchor: the submit button's wording is the
+    // strongest cue (登入 vs 註冊), container text and the URL path are
+    // weak cues. Links count for less than buttons, so a 登入 card with a
+    // 立即註冊 link still reads as sign-in.
+    const contextScore = (anchor, kind) => {
+      let container = anchor.form || null;
+      if (!container) {
+        for (let node = anchor.parentElement, depth = 0; node && depth < 6;
+             node = node.parentElement, depth++) {
+          const inputs = node.querySelectorAll?.("input");
+          if (inputs && inputs.length > 8) break;
+          container = node;
+          if (inputs && inputs.length >= 2) break;
+        }
+      }
+      let login = 0, register = 0, change = 0;
+      const buttons = container?.querySelectorAll?.("button, input[type=submit], [role=button]") || [];
+      for (const button of buttons) {
+        const text = button.textContent || button.value || "";
+        if (/登入|login|log[ _-]?in|sign[ _-]?in/i.test(text)) login += 40;
+        if (/註冊|register|sign[ _-]?up|create[ _-]?account|建立帳號/i.test(text)) register += 40;
+        if (/變更密碼|修改密碼|change[ _-]?password|update[ _-]?password/i.test(text)) change += 30;
+      }
+      const text = (container?.textContent || "").slice(0, 2000);
+      if (/會員登入|登入|sign[ _-]?in|log[ _-]?in/i.test(text)) login += 12;
+      if (/會員註冊|註冊|sign[ _-]?up|register/i.test(text)) register += 8;
+      if (/變更密碼|修改密碼|change[ _-]?password/i.test(text)) change += 15;
+      const path = location.pathname || "";
+      if (/login|signin|sign-in/i.test(path)) login += 12;
+      if (/register|signup|sign-up|join/i.test(path)) register += 12;
+      if (/change[ _-]?password|password[ _-]?change/i.test(path)) change += 12;
+      return kind === "login" ? login - register
+        : kind === "register" ? register - login : change;
+    };
+    // Password fields that belong to the same cluster as the anchor: same
+    // form, or (formless pages) nearby in DOM order. A distant hidden
+    // registration block elsewhere on the page does not poison the sign-in
+    // cluster, and vice versa.
+    const clusterPasswords = anchor => fields.filter(field => {
+      if (field === anchor || passwordScore(field, "current") <= -900 &&
+          passwordScore(field, "new") <= -900) return false;
+      if (field.type !== "password" && !tokens(field).some(token =>
+          token === "current-password" || token === "new-password")) return false;
+      if (anchor.form || field.form) return field.form === anchor.form;
+      return Math.abs(indexOf(field) - indexOf(anchor)) <= 4;
+    });
+    const otpInCluster = anchor => fields.some(field => field !== anchor &&
+      isOtpField(field) && (anchor.form || field.form
+        ? field.form === anchor.form
+        : Math.abs(indexOf(field) - indexOf(anchor)) <= 4));
+
+    // Hypotheses. Each carries the fields it would fill for the saved
+    // password (login/change) and for a generated password
+    // (register/change), so every mode judges the same readings.
+    const hypotheses = [];
+    const passAnchors = fields.filter(field =>
+      Math.max(passwordScore(field, "current"), passwordScore(field, "new")) > -900);
+    for (const anchor of passAnchors) {
+      const current = passwordScore(anchor, "current");
+      const fresh = passwordScore(anchor, "new");
+      const user = bestUser(anchor);
+      const userPart = user.field ? user.score : 0;
+      const others = clusterPasswords(anchor);
+      const after = others.filter(field => indexOf(field) > indexOf(anchor));
+      const focusedPart = [anchor, user.field, ...others].includes(active) ? 60 : 0;
+      // Unexplained password fields sink a reading, but an off-screen or
+      // covered block (a hidden registration panel) counts for far less
+      // than a visible confirmation field beside the anchor.
+      // A password-typed one-time-code field inside the cluster keeps the
+      // old hard boundary: the whole cluster is refused rather than
+      // guessing which field is safe. A text-typed code field beside a
+      // sign-in pair is simply left untouched.
+      const otpPenalty = otpInCluster(anchor) && fields.some(field =>
+        isOtpField(field) && field.type === "password") ? 150 : 0;
+      const unexplained = explained => others.filter(field => !explained.includes(field))
+        .reduce((sum, field) => sum + (!inViewport(field) ? 10
+          : uncovered(field) ? 60 : 25), 0);
+      const canonical = passAnchors.length === 1 ? 30 : 0;
+      // Sign-in: this anchor is the current password. Extra password
+      // fields in the cluster must be explained by the change reading;
+      // unexplained ones (a confirmation field, a second form merged into
+      // one cluster) sink the sign-in reading.
+      hypotheses.push({ kind: "login", anchor, username: user.field,
+        score: current + userPart + (user.field ? 0 : 25) + canonical + focusedPart +
+          contextScore(anchor, "login") - unexplained([]) - otpPenalty });
+      // Change-password: current anchor first, then one or two new fields
+      // with new-password evidence (token or wording on either side).
+      const newFields = after.filter(field => passwordScore(field, "new") >= 45 &&
+        (inViewport(field) || field === active)).slice(0, 2);
+      const changeEvidence = tokens(anchor).includes("current-password") ||
+        currentKw.test(textOf(anchor)) ||
+        newFields.some(field => tokens(field).includes("new-password") ||
+          newKw.test(textOf(field)) || confirmKw.test(textOf(field)));
+      if (newFields.length && changeEvidence &&
+          current >= 45) {
+        hypotheses.push({ kind: "change", anchor, username: user.field,
+          targets: newFields,
+          score: current + userPart * 0.6 +
+            newFields.reduce((sum, field) => sum + passwordScore(field, "new"), 0) /
+              newFields.length +
+            canonical + focusedPart + contextScore(anchor, "change") + 20 -
+            unexplained(newFields) - otpPenalty });
+      }
+      // Registration: anchor is a new password, optionally with a
+      // confirmation field after it. A lone new field needs register
+      // context to beat the sign-in reading, because some sign-in pages
+      // mark their only password field new-password to deter autofill.
+      const confirm = after.find(field => passwordScore(field, "new") >= 40 &&
+        (inViewport(field) || field === active));
+      hypotheses.push({ kind: "register", anchor, username: user.field,
+        targets: confirm ? [anchor, confirm] : [anchor],
+        score: fresh + (confirm ? passwordScore(confirm, "new") * 0.8 + 30
+          : tokens(anchor).includes("new-password") ? -5 : -30) +
+          userPart * 0.8 + canonical + focusedPart +
+          contextScore(anchor, "register") -
+          unexplained(confirm ? [confirm] : []) - otpPenalty });
+    }
+    // Identifier-only step of a two-step sign-in: no usable password field,
+    // one clearly declared username/email field leading the rest.
+    if (!passAnchors.some(field => Math.max(passwordScore(field, "current"),
+        passwordScore(field, "new")) >= 45)) {
+      const user = bestUser(null);
+      if (user.field && user.score >= 60 && user.score - user.secondScore >= 20 &&
+          !fields.some(isOtpField)) {
+        hypotheses.push({ kind: "user", anchor: user.field, username: user.field,
+          score: user.score + (user.field === active ? 60 : 0) });
+      }
+    }
+    hypotheses.sort((a, b) => b.score - a.score);
+    const best = hypotheses[0] || null;
+    const runnerUp = hypotheses.find(item => item !== best &&
+      (item.anchor !== best?.anchor || item.kind !== best?.kind)) || null;
+    const margin = best && runnerUp ? best.score - runnerUp.score : 999;
+    const decisive = best && best.score >= 90 && margin >= 15;
 
     // Some sites embed the sign-in form in a frame, possibly from another
     // origin (for example a forum page whose member sign-in modal is the
@@ -253,135 +445,126 @@ globalThis.ArgoVaultFill = {
     // document.hasFocus is not reliable here; activeElement survives).
     const done = result => ({ ...result, frameOrigin: location.origin,
       top: window.top === window,
-      focused: document.activeElement instanceof HTMLInputElement && visible(document.activeElement),
+      focused: active instanceof HTMLInputElement && visible(active),
       frameWidth: window.innerWidth || 0, frameHeight: window.innerHeight || 0,
       frames: frameCandidates() });
+    const refuseReason = () => {
+      if (fields.some(isOtpField) && !passAnchors.some(field =>
+          passwordScore(field, "current") >= 45)) return "otp";
+      if (!fields.length || fields.every(isSearchField)) return "form";
+      if (best && margin < 15 && best.score >= 90) return "ambiguous";
+      if (best?.kind === "register") return "register";
+      if (best?.kind === "login" || best?.kind === "change") return "low";
+      return "form";
+    };
 
     if (mode === "inspectGenerate" || mode === "generate") {
-      const found = classifyGenerate();
-      if (!found?.targets) return done({ ok: false, reason: found?.reason || "form" });
+      const generateBest = hypotheses.find(item =>
+        item.kind === "register" || item.kind === "change");
+      if (!generateBest || generateBest !== best || !decisive) {
+        const singlePlain = best?.kind === "login" && !best.username &&
+          !tokens(best.anchor).includes("current-password") &&
+          !currentKw.test(textOf(best.anchor));
+        return done({ ok: false, score: best ? Math.round(best.score) : 0,
+          reason: best?.kind === "login" && decisive
+            ? (singlePlain ? "single" : "current") : refuseReason() });
+      }
+      const targets = generateBest.targets;
       // Inspection runs in every accessible frame, so it must not carry
       // field values; the username is read back only by the targeted
       // generate call in the chosen, enabled frame.
-      const info = { ok: true, kind: "generate", count: found.targets.length,
-        hasCurrent: found.currents.length > 0,
-        hasValue: found.targets.some(field => field.value),
-        hasUser: !!found.username };
+      const info = { ok: true, kind: "generate", count: targets.length,
+        score: Math.round(generateBest.score),
+        hasCurrent: generateBest.kind === "change",
+        hasPassword: true,
+        hasValue: targets.some(field => field.value),
+        hasUser: !!generateBest.username };
       if (mode === "inspectGenerate") return done(info);
       if (!password) return done({ ok: false, reason: "empty" });
       // Fill the password and confirmation fields with the same value.
       // The form is never submitted; the user checks and submits it.
-      for (const field of found.targets) setValue(field, password);
-      if (found.username && !found.username.value) found.username.focus();
-      else found.targets[0].focus();
-      return done({ ...info, user: found.username ? found.username.value : "" });
+      for (const field of targets) setValue(field, password);
+      if (generateBest.username && !generateBest.username.value) generateBest.username.focus();
+      else targets[0].focus();
+      return done({ ...info, user: generateBest.username ? generateBest.username.value : "" });
     }
-
-    // Login groups: one password field that is neither new-password nor
-    // one-time-code, with no one-time-code field in the same form. A
-    // change-password group (current field first, then new/confirmation
-    // fields, marked or current-labelled as in Meta Accounts Center) also
-    // counts for general fill, but only its current field is filled; the
-    // new fields stay untouched for the generated-password action. A
-    // stepped flow (Google: current password alone, then new fields on
-    // the next page) is covered by the single-field case, and a lone
-    // new-password pair stays refused here. Capture never uses a change
-    // group, so the old password is not saved back by mistake.
-    const loginGroups = () => passwordGroups().filter(group => {
-      if (group.scope.some(field => tokens(field).includes("one-time-code"))) return false;
-      if (group.fields.length === 1) {
-        const pass = group.fields[0];
-        if (tokens(pass).includes("new-password") || tokens(pass).includes("one-time-code")) return false;
-        if (newLabel(pass) && !currentLabel(pass)) return false;
-        group.pass = pass;
-        group.change = false;
-        group.username = findUser(group.scope, pass);
-        return true;
-      }
-      const classified = classifyGenerateGroup(group);
-      if (!classified?.targets || classified.currents.length !== 1) return false;
-      if (group.fields[0] !== classified.currents[0]) return false;
-      group.pass = classified.currents[0];
-      group.change = true;
-      group.username = findUser(group.scope, group.pass);
-      return true;
-    });
 
     if (mode === "capture" || mode === "inspectCapture") {
-      // Prefer a chosen login group (Facebook / Scratch double sign-in
-      // forms); fall back to a registration pair holding the same value.
-      // inspectCapture reports only the shape (no values) so the popup can
-      // pick one frame before reading any password from it.
+      // Prefer a decisive sign-in reading; fall back to a registration or
+      // change pair holding the same value. inspectCapture reports only
+      // the shape (no values) so the popup can pick one frame before
+      // reading any password from it.
       const finishCapture = result => mode === "capture" ? done(result)
-        : done(result.ok ? { ok: true, kind: result.kind, hasPassword: true }
-          : result.reason === "empty" ? { ok: true, kind: "empty", hasPassword: false }
+        : done(result.ok ? { ok: true, kind: result.kind, hasPassword: true,
+              score: result.score }
+          : result.reason === "empty" ? { ok: true, kind: "empty",
+              hasPassword: false, score: result.score }
           : result);
-      const login = pickGroup(loginGroups().filter(group => !group.change));
-      if (login) {
-        if (!login.pass.value) return finishCapture({ ok: false, reason: "empty",
-          user: login.username ? login.username.value : "" });
-        return finishCapture({ ok: true, kind: login.username ? "both" : "password",
-          user: login.username ? login.username.value : "", password: login.pass.value });
+      const filled = item => item.kind === "login" ? !!item.anchor.value
+        : item.targets?.length && item.targets[0].value &&
+          item.targets.every(field => field.value === item.targets[0].value);
+      // A filled pair the user just typed beats an empty sign-in form
+      // elsewhere on the page; otherwise the best reading decides.
+      const captureBest = decisive ? best
+        : hypotheses.find(item => filled(item) && item.score >= 90 &&
+            item.score >= (best?.score || 0) - 40) || best;
+      if (captureBest && captureBest.score >= 90 &&
+          (decisive || captureBest !== best || margin >= 15)) {
+        if (captureBest.kind === "login") {
+          if (!captureBest.anchor.value)
+            return finishCapture({ ok: false, reason: "empty",
+              score: Math.round(captureBest.score),
+              user: captureBest.username ? captureBest.username.value : "" });
+          return finishCapture({ ok: true,
+            kind: captureBest.username ? "both" : "password",
+            score: Math.round(captureBest.score),
+            user: captureBest.username ? captureBest.username.value : "",
+            password: captureBest.anchor.value });
+        }
+        if (captureBest.kind === "register" || captureBest.kind === "change") {
+          const targets = captureBest.targets;
+          if (targets[0].value && targets.every(field => field.value === targets[0].value))
+            return finishCapture({ ok: true, kind: "generate",
+              score: Math.round(captureBest.score),
+              user: captureBest.username ? captureBest.username.value : "",
+              password: targets[0].value });
+          return finishCapture({ ok: false, reason: "empty",
+            score: Math.round(captureBest.score),
+            user: captureBest.username ? captureBest.username.value : "" });
+        }
+        if (captureBest.kind === "user")
+          return finishCapture({ ok: false, reason: "empty",
+            score: Math.round(captureBest.score), user: captureBest.username.value });
       }
-      const found = classifyGenerate();
-      if (found?.targets && found.targets[0].value &&
-          found.targets.every(field => field.value === found.targets[0].value)) {
-        return finishCapture({ ok: true, kind: "generate",
-          user: found.username ? found.username.value : "",
-          password: found.targets[0].value });
-      }
-      if (found?.targets) return finishCapture({ ok: false, reason: "empty",
-        user: found.username ? found.username.value : "" });
-      const identifier = userCandidates(fields).filter(field =>
-        tokens(field).includes("username") || tokens(field).includes("email"));
-      if (identifier.length === 1) return finishCapture({ ok: false, reason: "empty", user: identifier[0].value });
-      return finishCapture({ ok: false, reason: "form" });
+      return finishCapture({ ok: false, reason: refuseReason(),
+        score: best ? Math.round(best.score) : 0 });
     }
 
-    const login = pickGroup(loginGroups());
-    if (login) {
-      const { pass, username } = login;
-      // A password-only group is step two of a two-step sign-in (the
-      // username was entered on the previous page), so no username field
-      // is required.
-      if (mode === "inspect") return done({ ok: true, kind: username ? "both" : "password",
-        hasUser: !!username, change: !!login.change });
-      if (username && user) setValue(username, user);
-      setValue(pass, password);
-      pass.focus();
-      return done({ ok: true, kind: username ? "both" : "password",
-        hasUser: !!username, change: !!login.change });
+    // General fill / inspect: sign-in fills username + password (a
+    // password-only reading is step two of a two-step sign-in),
+    // change-password fills only the current field, identifier-only fills
+    // only the username. Registration and one-time-code readings refuse
+    // with their own reason so the popup can say what to do instead.
+    if (best && decisive && (best.kind === "login" || best.kind === "change")) {
+      const info = { ok: true, kind: best.username ? "both" : "password",
+        score: Math.round(best.score), hasUser: !!best.username,
+        hasPassword: true, change: best.kind === "change" };
+      if (mode === "inspect") return done(info);
+      if (best.username && user) setValue(best.username, user);
+      setValue(best.anchor, password);
+      best.anchor.focus();
+      return done(info);
     }
-    if (allPasswords.length) return done({ ok: false, reason: "form" });
-
-    // Identifier-only page: step one of a two-step sign-in (for example
-    // Google). Require a text-like field that explicitly declares itself
-    // a username or email field, so search boxes and other lone inputs
-    // stay rejected. Several such groups are picked like login groups.
-    if (fields.some(field => tokens(field).includes("one-time-code") ||
-        tokens(field).includes("new-password"))) {
-      return done({ ok: false, reason: "form" });
+    if (best && decisive && best.kind === "user") {
+      const info = { ok: true, kind: "user", score: Math.round(best.score),
+        hasUser: true, hasPassword: false };
+      if (mode === "inspect") return done(info);
+      if (!user) return done({ ok: false, reason: "user" });
+      setValue(best.username, user);
+      best.username.focus();
+      return done(info);
     }
-    const identifierGroups = [];
-    for (const field of userCandidates(fields).filter(item =>
-        tokens(item).includes("username") || tokens(item).includes("email"))) {
-      let group = identifierGroups.find(item => item.key === groupKey(field));
-      if (!group) {
-        group = { key: groupKey(field), fields: [], scope: scopeOf(field) };
-        identifierGroups.push(group);
-      }
-      group.fields.push(field);
-    }
-    const identifier = pickGroup(identifierGroups.filter(group =>
-      group.fields.length === 1 && userCandidates(group.scope).length === 1 &&
-      !group.scope.some(field => field.type === "password" ||
-        tokens(field).includes("one-time-code"))));
-    if (!identifier) return done({ ok: false, reason: "form" });
-    const username = identifier.fields[0];
-    if (mode === "inspect") return done({ ok: true, kind: "user", hasUser: true });
-    if (!user) return done({ ok: false, reason: "user" });
-    setValue(username, user);
-    username.focus();
-    return done({ ok: true, kind: "user", hasUser: true });
+    return done({ ok: false, reason: refuseReason(),
+      score: best ? Math.round(best.score) : 0 });
   }
 };

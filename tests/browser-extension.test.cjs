@@ -36,7 +36,7 @@ function worker({ granted = true, enabled = true, enabledSites = null } = {}) {
 
 test('native host trusts the bundled extension ID', () => {
   assert.ok(source('src-tauri/src/browser/mod.rs').includes('"' + extension + '"'));
-  assert.equal(manifest.version, '1.2.2');
+  assert.equal(manifest.version, '1.2.3');
   assert.deepEqual(manifest.optional_host_permissions, ['https://*/*']);
   assert.equal(manifest.host_permissions, undefined);
 });
@@ -127,11 +127,17 @@ test('fill page helper accepts one standard password field and rejects ambiguous
   assert.equal(passwordPage('inspect', origin).kind, 'password');
   assert.equal(passwordPage('fill', origin, 'alice', 'secret').ok, true);
   assert.equal(passwordOnly.value, 'secret');
-  // A lone input without a username/email declaration stays rejected, as
-  // does an identifier page with an extra text field.
+  // A lone input without a username/email declaration stays rejected. An
+  // explicitly declared identifier beside an unrelated text field is
+  // accepted under scored recognition: the declared field outscores the
+  // plain one by a wide margin, and only it is filled.
   assert.equal(run([new FakeInput('text')])('inspect', origin).ok, false);
   assert.equal(run([new FakeInput('search', 'username')])('inspect', origin).ok, false);
-  assert.equal(run([new FakeInput('email', 'username'), new FakeInput('text')])('inspect', origin).ok, false);
+  const declared = new FakeInput('email', 'username'), unrelated = new FakeInput('text');
+  const declaredPage = run([declared, unrelated]);
+  assert.equal(declaredPage('inspect', origin).kind, 'user');
+  assert.equal(declaredPage('fill', origin, 'alice@example.test', 'secret').ok, true);
+  assert.deepEqual([declared.value, unrelated.value], ['alice@example.test', '']);
   assert.equal(run([new FakeInput('email', 'username'), new FakeInput('email', 'email')])('inspect', origin).ok, false);
 
   // Manual save capture: standard form returns both fields, a password-only
@@ -776,4 +782,223 @@ test('popup inspects all frames, fills the chosen frame and prompts to enable', 
   const rust = source('src-tauri/src/browser/mod.rs');
   assert.ok(rust.includes('valid_top_url'));
   assert.ok(rust.includes('rename = "topUrl"'));
+});
+
+test('scored recognition fills formless and mislabelled sign-in pages', () => {
+  class FakeInput {
+    constructor(type, autocomplete = '', placeholder = '',
+        rect = { left: 400, top: 300, width: 400, height: 44 }) {
+      this.type = type; this.autocomplete = autocomplete; this.placeholder = placeholder;
+      this.value = ''; this.disabled = false; this.readOnly = false; this.form = null;
+      this.rect = { ...rect, right: rect.left + rect.width, bottom: rect.top + rect.height };
+      this.style = { display: 'block', visibility: 'visible', opacity: '1' };
+      this.parentElement = null;
+    }
+    getClientRects() { return [this.rect]; }
+    contains() { return false; }
+    dispatchEvent() {}
+    focus() { this.focused = true; }
+    getAttribute() { return null; }
+  }
+  const at = top => ({ left: 400, top, width: 400, height: 44 });
+  // Formless card like the Hanlin member sign-in: captions and button
+  // wording carry the reading, no <form>, no autocomplete tokens.
+  const runCard = (inputs, { text = '', buttons = [], pathname = '/login.html' } = {}) => {
+    const card = { textContent: text, parentElement: null, contains: () => true,
+      querySelectorAll: selector => selector.includes('button')
+        ? buttons.map(label => ({ textContent: label })) : inputs };
+    inputs.forEach(input => { input.parentElement = {
+      textContent: '', parentElement: card, contains: () => true,
+      querySelectorAll: () => [input] }; });
+    const context = {
+      HTMLInputElement: FakeInput,
+      Event: class { constructor(type) { this.type = type; } },
+      URL,
+      getComputedStyle: node => node.style ||
+        { display: 'block', visibility: 'visible', opacity: '1' },
+      document: { querySelectorAll: selector => selector === 'iframe' ? [] : inputs,
+        activeElement: null,
+        elementFromPoint: (x, y) => inputs.find(input =>
+          x >= input.rect.left && x < input.rect.right &&
+          y >= input.rect.top && y < input.rect.bottom) || { overlay: true } },
+      location: { origin, protocol: 'https:', pathname },
+      innerWidth: 1400, innerHeight: 900
+    };
+    context.window = context;
+    context.top = context;
+    vm.runInNewContext(source('browser-extension/fill.js'), context);
+    return vm.runInNewContext(`(${context.ArgoVaultFill.page.toString()})`, context);
+  };
+  const hanlinText = '會員登入 帳號 密碼 忘記密碼了？ 登入 還沒有帳號嗎？立即註冊';
+  const user = new FakeInput('text', '', '請輸入信箱', at(300));
+  const pass = new FakeInput('password', '', '請輸入密碼', at(360));
+  const hanlin = runCard([user, pass], { text: hanlinText, buttons: ['登入'],
+    pathname: '/app/member-center/login.html' });
+  assert.equal(hanlin('inspect', origin).kind, 'both');
+  assert.equal(hanlin('fill', origin, 'alice@example.test', 'secret').ok, true);
+  assert.deepEqual([user.value, pass.value], ['alice@example.test', 'secret']);
+  // The same page with the password field mislabelled new-password (a
+  // common autofill deterrent) still reads as sign-in from the button and
+  // heading, and is not offered for generated passwords.
+  const trickUser = new FakeInput('text', 'off', '請輸入信箱', at(300));
+  const trickPass = new FakeInput('password', 'new-password', '請輸入密碼', at(360));
+  const trick = runCard([trickUser, trickPass], { text: hanlinText, buttons: ['登入'],
+    pathname: '/app/member-center/login.html' });
+  assert.equal(trick('fill', origin, 'alice@example.test', 'secret').ok, true);
+  assert.equal(trickPass.value, 'secret');
+  assert.equal(trick('inspectGenerate', origin).ok, false);
+  // A registration card with the same field shapes reads as registration:
+  // saved-password fill refuses with its own reason, generation accepts.
+  const regUser = new FakeInput('email', 'username', '信箱', at(300));
+  const regPass = new FakeInput('password', 'new-password', '設定密碼', at(360));
+  const register = runCard([regUser, regPass],
+    { text: '會員註冊 立即註冊', buttons: ['註冊'], pathname: '/register' });
+  assert.deepEqual([register('inspect', origin).ok, register('inspect', origin).reason],
+    [false, 'register']);
+  assert.equal(register('inspectGenerate', origin).ok, true);
+  // An off-screen registration block elsewhere on the page does not poison
+  // the visible sign-in card, and is not filled.
+  const offUser = new FakeInput('text', '', '請輸入信箱', { left: -900, top: 300, width: 400, height: 44 });
+  const offPass = new FakeInput('password', 'new-password', '設定密碼', { left: -900, top: 360, width: 400, height: 44 });
+  const offConfirm = new FakeInput('password', 'new-password', '確認密碼', { left: -900, top: 420, width: 400, height: 44 });
+  const mixedUser = new FakeInput('text', '', '請輸入信箱', at(300));
+  const mixedPass = new FakeInput('password', '', '請輸入密碼', at(360));
+  const mixed = runCard([mixedUser, mixedPass, offUser, offPass, offConfirm],
+    { text: hanlinText, buttons: ['登入'], pathname: '/app/member-center/login.html' });
+  assert.equal(mixed('fill', origin, 'alice@example.test', 'secret').ok, true);
+  assert.deepEqual([mixedPass.value, offPass.value, offConfirm.value], ['secret', '', '']);
+  // Search, newsletter and captcha fields beside the sign-in pair are
+  // never taken as the username and never written.
+  const search = new FakeInput('search', '', '搜尋課程', at(60));
+  const account = new FakeInput('email', '', '帳號信箱', at(300));
+  const password = new FakeInput('password', '', '密碼', at(360));
+  const captcha = new FakeInput('text', '', '圖形驗證碼', at(420));
+  const newsletter = new FakeInput('email', 'email', '訂閱電子報', at(700));
+  const noisy = runCard([search, account, password, captcha, newsletter],
+    { text: hanlinText, buttons: ['登入'] });
+  assert.equal(noisy('fill', origin, 'alice@example.test', 'secret').ok, true);
+  assert.deepEqual([account.value, search.value, captcha.value, newsletter.value],
+    ['alice@example.test', '', '', '']);
+  // A one-time-code field beside the sign-in pair is left untouched; a
+  // code-only page refuses with the otp reason.
+  const otpUser = new FakeInput('text', 'username', '帳號', at(300));
+  const otpPass = new FakeInput('password', 'current-password', '密碼', at(360));
+  const otp = new FakeInput('text', 'one-time-code', '驗證碼', at(420));
+  const withOtp = runCard([otpUser, otpPass, otp], { text: hanlinText, buttons: ['登入'] });
+  assert.equal(withOtp('fill', origin, 'alice', 'secret').ok, true);
+  assert.equal(otp.value, '');
+  const otpOnly = runCard([new FakeInput('text', 'one-time-code', '驗證碼', at(300))]);
+  assert.deepEqual([otpOnly('inspect', origin).ok, otpOnly('inspect', origin).reason],
+    [false, 'otp']);
+  // Fields inside an open shadow root are found and filled.
+  const shadowUser = new FakeInput('text', 'username', '帳號', at(300));
+  const shadowPass = new FakeInput('password', 'current-password', '密碼', at(360));
+  const shadowRoot = { querySelectorAll: selector =>
+    selector === 'input' ? [shadowUser, shadowPass] : [] };
+  const host = { shadowRoot };
+  const shadowContext = {
+    HTMLInputElement: FakeInput,
+    Event: class { constructor(type) { this.type = type; } },
+    URL,
+    document: { querySelectorAll: selector =>
+        selector === 'input' ? [] : selector === '*' ? [host] : [],
+      activeElement: null },
+    location: { origin, protocol: 'https:', pathname: '/login' },
+    innerWidth: 1400, innerHeight: 900
+  };
+  shadowContext.window = shadowContext;
+  shadowContext.top = shadowContext;
+  vm.runInNewContext(source('browser-extension/fill.js'), shadowContext);
+  const shadowPage = vm.runInNewContext(
+    `(${shadowContext.ArgoVaultFill.page.toString()})`, shadowContext);
+  assert.equal(shadowPage('fill', origin, 'alice', 'secret').ok, true);
+  assert.deepEqual([shadowUser.value, shadowPass.value], ['alice', 'secret']);
+  // The popup explains each refusal reason instead of one generic message.
+  const popup = source('browser-extension/popup.js');
+  for (const text of ['驗證碼（一次性密碼）欄位', '註冊或設定新密碼的表單',
+      '信心不足，未填入', '找不到可辨識的登入欄位', '只有一個未標示的密碼欄'])
+    assert.ok(popup.includes(text), text);
+});
+
+test('search fields wait for IME composition to end before filtering', () => {
+  const html = source('src/index.html');
+  // The other-accounts and existing-account searches rebuild their search
+  // input on every render, so filtering during Zhuyin composition would
+  // remove the composing input and break the composition apart.
+  assert.ok(html.includes('$("#browserFillList").addEventListener("input",e=>{if(!e.isComposing)browserFillSearch(e)});'));
+  assert.ok(html.includes('$("#browserFillList").addEventListener("compositionend",browserFillSearch);'));
+  assert.ok(html.includes('$("#siteExistingList").addEventListener("input",e=>{if(!e.isComposing)siteExistingSearch(e)});'));
+  assert.ok(html.includes('$("#siteExistingList").addEventListener("compositionend",siteExistingSearch);'));
+  // Static search inputs only redraw their lists, but still wait for the
+  // composition to finish instead of filtering on partial Zhuyin.
+  assert.ok(html.includes('$("#afQ").addEventListener("compositionend"'));
+  assert.ok(html.includes('$("#q").addEventListener("compositionend",renderList);'));
+});
+
+test('submit capture scores the username and captures register/change pairs', async () => {
+  class FakeInput {
+    constructor(type, autocomplete = '', placeholder = '') {
+      this.type = type; this.autocomplete = autocomplete; this.placeholder = placeholder;
+      this.value = ''; this.disabled = false;
+    }
+    getClientRects() { return [{}]; }
+    getAttribute() { return null; }
+  }
+  class FakeForm {
+    constructor(inputs) { this.inputs = inputs; }
+    querySelectorAll(selector) { return selector === 'input' ? this.inputs : []; }
+  }
+  const run = inputs => {
+    const handlers = {};
+    const sent = [];
+    const context = {
+      HTMLInputElement: FakeInput, HTMLFormElement: FakeForm,
+      document: { addEventListener: (type, handler) => { handlers[type] = handler; } },
+      location: { origin },
+      chrome: {
+        storage: { local: { get: async () => ({ [origin]: true }) },
+          onChanged: { addListener() {} } },
+        runtime: { sendMessage: async message => { sent.push(message); } }
+      }
+    };
+    context.globalThis = context;
+    vm.runInNewContext(source('browser-extension/content.js'), context);
+    return { handlers, sent, form: new FakeForm(inputs) };
+  };
+  const submit = async (instance, editedFields) => {
+    await new Promise(resolve => setImmediate(resolve));
+    for (const field of editedFields)
+      instance.handlers.input({ isTrusted: true, target: field,
+        composedPath: () => [field] });
+    instance.handlers.submit({ isTrusted: true, target: instance.form,
+      composedPath: () => [instance.form] });
+    await new Promise(resolve => setImmediate(resolve));
+    return JSON.parse(JSON.stringify(instance.sent));
+  };
+  // Sign-in with a header search box in the same form: the account field
+  // wins, the search box is never captured as the username.
+  const search = new FakeInput('text', '', '搜尋此哈啦板'); search.value = 'query';
+  const account = new FakeInput('text', '', '帳號或手機'); account.value = 'baha-user';
+  const password = new FakeInput('password', '', '密碼'); password.value = 'secret';
+  const signIn = run([search, account, password]);
+  assert.deepEqual(await submit(signIn, [password]),
+    [{ type: 'submit', user: 'baha-user', password: 'secret' }]);
+  // Registration pair with equal values captures the new password.
+  const regUser = new FakeInput('email', 'username'); regUser.value = 'alice@example.test';
+  const regNew = new FakeInput('password', 'new-password'); regNew.value = 'New-1!';
+  const regConfirm = new FakeInput('password', 'new-password'); regConfirm.value = 'New-1!';
+  const register = run([regUser, regNew, regConfirm]);
+  assert.deepEqual(await submit(register, [regNew, regConfirm]),
+    [{ type: 'submit', user: 'alice@example.test', password: 'New-1!' }]);
+  // Change-password triple captures the new pair, never the current field.
+  const cur = new FakeInput('password', 'current-password'); cur.value = 'old-secret';
+  const next = new FakeInput('password', 'new-password'); next.value = 'New-2!';
+  const nextConfirm = new FakeInput('password', 'new-password'); nextConfirm.value = 'New-2!';
+  const change = run([cur, next, nextConfirm]);
+  assert.deepEqual(await submit(change, [cur, next, nextConfirm]),
+    [{ type: 'submit', user: '', password: 'New-2!' }]);
+  // A one-time-code submit captures nothing.
+  const otp = new FakeInput('password', 'one-time-code'); otp.value = '123456';
+  const otpPage = run([otp]);
+  assert.deepEqual(await submit(otpPage, [otp]), []);
 });

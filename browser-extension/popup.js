@@ -171,6 +171,24 @@
   const ambiguousMessage = () => msg("頁面中有多個可能的登入表單或嵌入頁框，無法判定要填哪一個，未填入。請先點一下要填入的帳號或密碼欄，再重新開啟此選單。",
     "The page has several possible sign-in forms or embedded frames, so ArgoVault cannot tell which one to fill and filled nothing. Click the username or password field you want first, then reopen this menu.");
 
+  // Recognition is scored in fill.js; when no reading is decisive the
+  // frame reports why, and the popup says what was found and what to do
+  // instead of one generic refusal.
+  const formMessage = entries => {
+    const results = (entries || []).map(entry => entry.result).filter(Boolean);
+    const reason = (results.find(result => result.top) ||
+      [...results].sort((a, b) => (b.score || 0) - (a.score || 0))[0])?.reason;
+    if (reason === "ambiguous") return ambiguousMessage();
+    if (reason === "otp") return msg("此頁是驗證碼（一次性密碼）欄位，ArgoVault 不會把密碼填入驗證碼欄。請完成這一步，或在帳號／密碼欄開啟選單。",
+      "This page asks for a one-time code, and ArgoVault will not fill your password into a code field. Finish this step, or open the menu on the username/password step.");
+    if (reason === "register") return msg("此頁看起來是註冊或設定新密碼的表單，不會填入已儲存的密碼。需要亂數密碼請用右鍵選單的「填入亂數密碼」；若其實是登入頁，請先點一下帳號或密碼欄再重試。",
+      "This looks like a registration or set-a-new-password form, so the saved password will not be filled. Use “Fill a generated password” from the right-click menu for a new password; if this is really a sign-in page, click the username or password field first, then retry.");
+    if (reason === "low") return msg("找到可能的登入欄位，但標示不清或被其他內容遮住，信心不足，未填入。請先點一下要填入的帳號或密碼欄，再重新開啟此選單。",
+      "Possible sign-in fields were found, but they are poorly labelled or covered, so confidence is too low and nothing was filled. Click the username or password field you want first, then reopen this menu.");
+    return msg("此頁找不到可辨識的登入欄位，未填入。表單可能在未啟用的嵌入頁框內、封閉的 shadow DOM 中，或此頁不是登入頁；若表單就在眼前，請先點一下帳號或密碼欄再重試。",
+      "No recognisable sign-in fields were found on this page, so nothing was filled. The form may be in a frame that is not enabled yet, inside a closed shadow DOM, or this may not be a sign-in page. If the form is in front of you, click the username or password field first, then retry.");
+  };
+
   const startFill = async () => {
     framePrompt = false;
     disableAll();
@@ -182,8 +200,7 @@
       if (picked.ambiguous) { status.textContent = ambiguousMessage(); return; }
       const chosen = picked.chosen;
       if (!chosen) {
-        status.textContent = msg("此頁不是標準登入表單，ArgoVault 不會填入。請確認是單一登入表單，或兩步驟登入的單一帳號／密碼欄；同頁有多組登入表單或嵌入頁框時，先點一下要填入的帳號或密碼欄再重試。",
-          "This is not a standard sign-in form, so ArgoVault will not fill it. Make sure it is a single sign-in form, or a single username/password field of a two-step sign-in. If the page has several sign-in forms or embedded frames, click the username or password field you want first, then retry.");
+        status.textContent = formMessage(picked.entries);
         return;
       }
       const inspected = chosen.inspected;
@@ -345,6 +362,11 @@
         status.textContent = picked.entries.some(entry => entry.result.reason === "current")
           ? msg("這是一般登入表單（目前密碼欄），不會填入亂數密碼。請在註冊或變更密碼頁面使用；變更密碼時只填新密碼與確認欄，不會動目前密碼欄。",
               "This is a sign-in form (current-password field), so no generated password will be filled. Use this on a registration or change-password page; on a change-password form only the new and confirmation fields are filled, never the current password.")
+          : picked.entries.some(entry => entry.result.reason === "single")
+          ? msg("只有一個未標示的密碼欄，無法判定是登入還是註冊，未填入亂數密碼。請在註冊或變更密碼頁面使用；若確定是新密碼欄，先點一下該欄再重試。",
+              "There is a single unmarked password field, so ArgoVault cannot tell sign-in from registration and filled nothing. Use this on a registration or change-password page; if this is certainly a new-password field, click it first, then retry.")
+          : picked.entries.some(entry => entry.result.reason === "ambiguous")
+          ? ambiguousMessage()
           : msg("此頁不是可辨識的註冊／變更密碼表單，未填入。請確認有標示為新密碼的欄位（可加確認欄），或恰有兩個密碼欄；表單在嵌入頁框內時，先點一下新密碼欄再重試。",
               "This is not a recognisable registration / change-password form, so nothing was filled. Make sure there is a field marked as a new password (with an optional confirmation field), or exactly two password fields. If the form is in an embedded frame, click the new-password field first, then retry.");
         return;
