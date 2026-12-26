@@ -36,7 +36,7 @@ function worker({ granted = true, enabled = true } = {}) {
 
 test('native host trusts the bundled extension ID', () => {
   assert.ok(source('src-tauri/src/browser/mod.rs').includes('"' + extension + '"'));
-  assert.equal(manifest.version, '1.2.0');
+  assert.equal(manifest.version, '1.2.1');
   assert.deepEqual(manifest.optional_host_permissions, ['https://*/*']);
   assert.equal(manifest.host_permissions, undefined);
 });
@@ -164,9 +164,20 @@ test('two-step fill remembers the chosen record without storing the password', (
   const html = source('src/index.html');
   // Only origin, profile, record id and username are remembered, in memory
   // for three minutes; the password is never part of the remembered choice.
-  assert.ok(html.includes('lastFillChoice={origin:req.url,profile:$("#browserFillProfile").value,recId:rec.id,user:loginUser(rec,cfg.afUser),until:Date.now()+180000}'));
+  assert.ok(html.includes('lastFillChoice={origin:req.url,profile,recId:rec.id,user,until:Date.now()+180000}'));
   assert.ok(html.includes('req.step==="password"&&lastFillChoice&&lastFillChoice.origin===req.url'));
   assert.ok(html.includes('matches.length===1'));
+});
+
+test('fill and generate close the dialog before completing', () => {
+  const html = source('src/index.html');
+  // Rust returns the app to the background as soon as it receives the
+  // completion; closing the dialog after that would repaint while hidden
+  // (frozen by webview occlusion) and can leave a black screen on return.
+  const fill = html.indexOf('closeBrowserFill("",false,offerLink);\n try{\n  await tauriApi.core.invoke("browser_fill_complete"');
+  assert.ok(fill >= 0, 'fill dialog must close before browser_fill_complete');
+  const generate = html.indexOf('closeBrowserGenerate("",false);\n try{\n  await tauriApi.core.invoke("browser_generate_complete"');
+  assert.ok(generate >= 0, 'generate dialog must close before browser_generate_complete');
 });
 
 test('biometrics are the default unlock on desktop as on Android', () => {
@@ -200,7 +211,13 @@ test('fill list offers other accounts behind a mismatch warning', () => {
   // A record set for another website is only filled after the warning is
   // confirmed; cancelling fills nothing.
   assert.ok(html.includes('const yes=await askYesNo(t("警告：目前網站是 {url}'));
-  assert.ok(html.includes('if(yes)completeBrowserFill(req,rec);'));
+  assert.ok(html.includes('if(yes)completeBrowserFill(req,rec,true);'));
+  // After an other-account fill, the app offers to link the current
+  // website onto the record; only consent writes, and returning to the
+  // browser is deferred until the question is answered.
+  assert.ok(html.includes('keepOpen:offerLink'));
+  assert.ok(html.includes('browser_return'));
+  assert.ok(html.includes('setRecordUrls(rec,[...recordUrls(rec),req.url])'));
   // Two-step remembered choice may be an other-account record confirmed on
   // step one, so step two searches every record.
   assert.ok(html.includes('const matches=allRecs.filter(r=>r.id===req.autoRec.recId'));
@@ -463,6 +480,85 @@ test('double sign-in forms pick the focused or uncovered group only', () => {
   assert.equal(generate('generate', origin, '', 'Generated-9!').ok, true);
   assert.deepEqual([register[1].value, register[2].value], ['Generated-9!', 'Generated-9!']);
   assert.equal(signIn[1].value, '');
+});
+
+test('sign-in modal beside a search box fills; cross-origin frame is refused explicitly', () => {
+  class FakeInput {
+    constructor(type, autocomplete = '', placeholder = '', rect = { left: 10, top: 10, width: 200, height: 40 }) {
+      this.type = type; this.autocomplete = autocomplete; this.placeholder = placeholder;
+      this.value = ''; this.disabled = false; this.readOnly = false; this.form = null;
+      this.rect = { ...rect, right: rect.left + rect.width, bottom: rect.top + rect.height };
+      this.style = { display: 'block', visibility: 'visible', opacity: '1' };
+      this.parentElement = null;
+    }
+    getClientRects() { return [this.rect]; }
+    contains() { return false; }
+    dispatchEvent() {}
+    focus() { this.focused = true; }
+  }
+  class FakeFrame {
+    constructor(src, rect) {
+      this.src = src; this.title = '';
+      this.rect = { ...rect, right: rect.left + rect.width, bottom: rect.top + rect.height };
+      this.style = { display: 'block', visibility: 'visible', opacity: '1' };
+      this.parentElement = null;
+    }
+    getClientRects() { return [this.rect]; }
+  }
+  const run = (inputs, frames = []) => {
+    const context = {
+      HTMLInputElement: FakeInput,
+      Event: class { constructor(type) { this.type = type; } },
+      URL,
+      getComputedStyle: node => node.style,
+      document: {
+        querySelectorAll: selector => selector === 'iframe' ? frames : inputs,
+        activeElement: null,
+        elementFromPoint: (x, y) => inputs.find(input =>
+          x >= input.rect.left && x < input.rect.right &&
+          y >= input.rect.top && y < input.rect.bottom) || { overlay: true }
+      },
+      location: { origin },
+      innerWidth: 1400, innerHeight: 900
+    };
+    context.window = context;
+    context.top = context;
+    vm.runInNewContext(source('browser-extension/fill.js'), context);
+    return vm.runInNewContext(`(${context.ArgoVaultFill.page.toString()})`, context);
+  };
+  const at = top => ({ left: 400, top, width: 400, height: 44 });
+
+  // Forum page with a header search box behind a member sign-in modal
+  // (account-or-phone field, password, two checkboxes), fields not wrapped
+  // in a form: the search box must not be taken as the username and the
+  // checkboxes must not disturb classification.
+  const search = new FakeInput('text', '', '搜尋此哈啦板', { left: 400, top: 10, width: 500, height: 36 });
+  const account = new FakeInput('text', '', '帳號或手機', at(300));
+  const password = new FakeInput('password', '', '密碼', at(360));
+  const remember = new FakeInput('checkbox', '', '', { left: 400, top: 420, width: 18, height: 18 });
+  const keep = new FakeInput('checkbox', '', '', { left: 520, top: 420, width: 18, height: 18 });
+  const modal = run([search, account, password, remember, keep]);
+  assert.equal(modal('inspect', origin).ok, true);
+  assert.equal(modal('fill', origin, 'baha-user', 'secret').ok, true);
+  assert.deepEqual([account.value, password.value, search.value], ['baha-user', 'secret', '']);
+
+  // The same modal embedded as a cross-origin frame (account site login
+  // page inside the forum page): no password field in the top frame, and
+  // the refusal names the frame origin instead of a generic form error.
+  const frameSearch = new FakeInput('text', '', '搜尋此哈啦板', { left: 400, top: 10, width: 500, height: 36 });
+  const loginFrame = new FakeFrame('https://user.gamer.com.tw/login.php',
+    { left: 400, top: 200, width: 560, height: 680 });
+  const framed = run([frameSearch], [loginFrame]);
+  const refused = framed('inspect', origin);
+  assert.deepEqual([refused.ok, refused.reason, refused.frameOrigin],
+    [false, 'frame', 'https://user.gamer.com.tw']);
+  assert.equal(framed('fill', origin, 'baha-user', 'secret').reason, 'frame');
+  assert.equal(frameSearch.value, '');
+
+  // A small ad frame alone is not reported as an embedded sign-in form.
+  const ad = new FakeFrame('https://ads.example.test/banner',
+    { left: 10, top: 10, width: 300, height: 250 });
+  assert.equal(run([frameSearch], [ad])('inspect', origin).reason, 'form');
 });
 
 test('change-password forms fill only the current field', () => {

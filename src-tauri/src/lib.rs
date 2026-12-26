@@ -316,6 +316,7 @@ pub fn run() {
         browser::browser_finish,
         browser::browser_fill_complete,
         browser::browser_generate_complete,
+        browser::browser_return,
         browser::install::browser_status,
         browser::install::browser_connect,
         browser::install::browser_disconnect,
@@ -337,6 +338,7 @@ pub fn run() {
         browser::browser_finish,
         browser::browser_fill_complete,
         browser::browser_generate_complete,
+        browser::browser_return,
         browser::install::browser_status,
         browser::install::browser_connect,
         browser::install::browser_disconnect,
@@ -362,10 +364,12 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {
-            // 填入完成後視窗可能被隱藏（回到瀏覽器）；macOS 點 Dock 圖示
-            // 且沒有可見視窗時叫回主視窗，否則使用者會找不到 App。
+            // 填入完成後 App 可能被隱藏（回到瀏覽器）；macOS 點 Dock 圖示
+            // 一律叫回主視窗：App 層級 hide 後 unhide 未必恢復視窗（例如
+            // 隱藏前已最小化），focus 會 unhide、unminimize、show 並聚焦，
+            // 也讓 WebView 重繪，不留下黑畫面或殘留對話框 backdrop。
             #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Reopen { has_visible_windows: false, .. } = event {
+            if let tauri::RunEvent::Reopen { .. } = event {
                 instance::focus(app);
             }
             #[cfg(not(target_os = "macos"))]

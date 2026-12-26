@@ -91,7 +91,7 @@ const fakeTauri = () => {
     if (cmd === "browser_connect") { browserConnected=true; log.browser.push(cmd); return { available:true, connected:true, path:"/data/browser/extension" }; }
     if (cmd === "browser_disconnect") { browserConnected=false; log.browser.push(cmd); return { available:true, connected:false, path:"/data/browser/extension" }; }
     if (cmd === "browser_claim") { const req=browserRequest; browserRequest=null; return req; }
-    if (cmd === "browser_fill_complete" || cmd === "browser_generate_complete" || cmd === "browser_finish") { log.browser.push([cmd,args]); return null; }
+    if (cmd === "browser_fill_complete" || cmd === "browser_generate_complete" || cmd === "browser_finish" || cmd === "browser_return") { log.browser.push([cmd,args,!!document.querySelector("dialog[open]")]); return null; }
     if (cmd === "vault_damaged_delete") {
       const bin=`/data/vault/${args.name}.bin.damaged`, bytes=files.get(bin);
       if (!bytes || await sha(bytes) !== String(args.expected).toLowerCase()) throw "changed";
@@ -623,6 +623,9 @@ await step("桌面瀏覽器填入：符合紀錄優先，其他帳號須警示�
   calls = await page.evaluate(() => window.__fake.log.browser);
   const complete = calls.find(c => Array.isArray(c) && c[0] === "browser_fill_complete");
   assert(complete && complete[1].user === "model-login" && complete[1].password === "Model-Pw-1!", JSON.stringify(calls));
+  // 完成送出前對話框必須已關閉：Rust 收到完成即把 App 退到背景，
+  // 對話框關閉重繪若在隱藏期間進行，叫回時可能黑畫面。
+  assert(complete[2] === false, "填入完成送出時對話框仍開著");
   // Confirming the mismatch warning fills the other account.
   await page.evaluate(() => {
     window.__fake.setBrowserRequest({ id: "fill-2", kind: "fill", url: "https://two.example" });
@@ -637,10 +640,56 @@ await step("桌面瀏覽器填入：符合紀錄優先，其他帳號須警示�
   await page.click("[data-browser-fill-other]");
   await page.locator("#dlgAsk[open]").waitFor();
   await page.click("#askOk");
+  // After filling from another account, the app asks whether to link the
+  // current website to that record; declining changes nothing.
+  await page.locator("#dlgAsk[open]").waitFor();
+  const linkAsk = await page.locator("#askMsg").innerText();
+  assert(linkAsk.includes("https://two.example") && linkAsk.includes("網站連結"), "連結詢問：" + linkAsk);
+  await page.click("#askNo");
+  await page.locator("#dlgAsk[open]").waitFor({ state: "detached" });
   await page.locator("#dlgBrowserFill[open]").waitFor({ state: "detached" });
   calls = await page.evaluate(() => window.__fake.log.browser);
-  const completes = calls.filter(c => Array.isArray(c) && c[0] === "browser_fill_complete");
+  let completes = calls.filter(c => Array.isArray(c) && c[0] === "browser_fill_complete");
   assert(completes.length === 2 && completes[1][1].user === "bw-user" && completes[1][1].password === "Bw-Pw-1!", JSON.stringify(calls));
+  assert(completes[1][1].keepOpen === true, "其他帳號填入應延後退到背景");
+  assert(calls.some(c => Array.isArray(c) && c[0] === "browser_return"), "詢問後應退回瀏覽器");
+  // Accepting the link offer writes the website onto the record, so the
+  // next request on the same site lists it as matching, with no new ask.
+  const fillOtherAgain = async (id, answer) => {
+    await page.evaluate(id => {
+      window.__fake.setBrowserRequest({ id, kind: "fill", url: "https://two.example" });
+      window.__fake.log.listeners["browser-pending"]();
+    }, id);
+    await page.locator("#dlgBrowserFill[open]").waitFor();
+    await page.fill("#browserFillMaster", PW);
+    await page.click("#browserFillUnlock");
+    await page.locator("[data-browser-fill-others]").waitFor();
+    await page.click("[data-browser-fill-others]");
+    await page.fill("[data-browser-fill-search]", "bw-user");
+    await page.click("[data-browser-fill-other]");
+    await page.locator("#dlgAsk[open]").waitFor();
+    await page.click("#askOk");
+    await page.locator("#dlgAsk[open]").waitFor();
+    await page.click(answer);
+    await page.locator("#dlgAsk[open]").waitFor({ state: "detached" });
+  };
+  await fillOtherAgain("fill-3", "#askOk");
+  await waitToast(/網站連結/);
+  await page.evaluate(() => {
+    window.__fake.setBrowserRequest({ id: "fill-4", kind: "fill", url: "https://two.example" });
+    window.__fake.log.listeners["browser-pending"]();
+  });
+  await page.locator("#dlgBrowserFill[open]").waitFor();
+  await page.fill("#browserFillMaster", PW);
+  await page.click("#browserFillUnlock");
+  await page.locator("[data-browser-fill]").first().waitFor();
+  const matching = await page.locator("[data-browser-fill]").allInnerTexts();
+  assert(matching.some(text => text.includes("bw-user")), "連結後應列符合網站：" + matching.join(" / "));
+  await page.click("#browserFillCancel");
+  await page.locator("#dlgBrowserFill[open]").waitFor({ state: "detached" });
+  calls = await page.evaluate(() => window.__fake.log.browser);
+  completes = calls.filter(c => Array.isArray(c) && c[0] === "browser_fill_complete");
+  assert(completes.length === 3, JSON.stringify(calls));
 });
 
 await step("手動儲存對話框：新增紀錄，更新須確認、取消不覆蓋", async () => {
@@ -725,6 +774,7 @@ await step("桌面瀏覽器生成亂數密碼：核對網站後以生成器設�
   calls = await page.evaluate(() => window.__fake.log.browser);
   const complete = calls.find(c => Array.isArray(c) && c[0] === "browser_generate_complete");
   assert(complete && complete[1].id === "gen-2", JSON.stringify(calls));
+  assert(complete[2] === false, "生成完成送出時對話框仍開著");
   const password = complete[1].password;
   assert(password.length >= 12 && password.length <= 64, "生成長度 " + password.length);
   assert(/[a-z]/.test(password) && /[A-Z]/.test(password) && /\d/.test(password), "生成字元類別");

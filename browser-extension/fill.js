@@ -56,14 +56,28 @@ globalThis.ArgoVaultFill = {
       field.dispatchEvent(new Event("input", { bubbles: true }));
       field.dispatchEvent(new Event("change", { bubbles: true }));
     };
+    const labelText = field => [field.getAttribute?.("aria-label"), field.placeholder,
+      field.name, field.id, field.title,
+      ...(field.labels ? [...field.labels].map(label => label.textContent) : [])]
+      .filter(Boolean).join(" ");
+    // A site search box (for example the forum header search behind a
+    // sign-in modal) is never the username field, even when it is a plain
+    // text input sitting before the password field in DOM order.
+    const searchLike = field => field.type === "search" ||
+      /search|搜尋|搜索/i.test(labelText(field));
     const userCandidates = scope => scope.filter(field =>
-      ["email", "text", "tel"].includes(field.type) &&
+      ["email", "text", "tel"].includes(field.type) && !searchLike(field) &&
       !/cc-|search|one-time-code/.test(field.autocomplete));
     const findUser = (scope, anchor) => {
       const users = userCandidates(scope);
+      const before = scope.slice(0, scope.indexOf(anchor)).reverse()
+        .filter(field => users.includes(field));
       return users.find(field => tokens(field).includes("username"))
         || users.find(field => field.type === "email")
-        || scope.slice(0, scope.indexOf(anchor)).reverse().find(field => users.includes(field));
+        // Prefer an account-labelled field (帳號或手機 and the like) over
+        // whatever text field merely happens to precede the password.
+        || before.find(field => /帳號|手機|信箱|username|account|user|login|e-?mail/i.test(labelText(field)))
+        || before[0];
     };
     const scopeOf = field => field.form ? [...field.form.elements].filter(item =>
       item instanceof HTMLInputElement && visible(item)) : fields;
@@ -116,10 +130,6 @@ globalThis.ArgoVaultFill = {
     // Label text is only a fallback for unmarked fields and only the
     // explicit current/new wording counts, so a registration form (new +
     // confirmation, no current wording) is never read as change-password.
-    const labelText = field => [field.getAttribute?.("aria-label"), field.placeholder,
-      field.name, field.id, field.title,
-      ...(field.labels ? [...field.labels].map(label => label.textContent) : [])]
-      .filter(Boolean).join(" ");
     const currentLabel = field =>
       /目前|現有|舊密碼|原密碼|current|old[ _-]?password|existing/i.test(labelText(field));
     const newLabel = field =>
@@ -158,9 +168,31 @@ globalThis.ArgoVaultFill = {
       return classified.length && classified.every(item => item.reason === "current") ? classified[0] : null;
     };
 
+    // Some sites embed the sign-in form in a frame from another origin
+    // (for example a forum page whose member sign-in modal is the account
+    // site's login page in an iframe). Filling never crosses origins: the
+    // top frame holds no password field, so report the frame and its
+    // origin explicitly instead of a generic form refusal, and let the
+    // user open that origin's own login page. Only a large visible frame
+    // counts, so small ad frames do not trigger this.
+    const frameRefusal = () => {
+      for (const frame of document.querySelectorAll("iframe")) {
+        let url;
+        try { url = new URL(frame.src); } catch { continue; }
+        if (url.protocol !== "https:") continue;
+        const rect = rectOf(frame);
+        if (!rect || rect.width < 200 || rect.height < 200 || !visible(frame)) continue;
+        const hint = /login|signin|sign-in|auth|登入/i.test(url.href + " " + (frame.title || ""));
+        if (!hint && (rect.width < 320 || rect.height < 320)) continue;
+        return { ok: false, reason: "frame", frameOrigin: url.origin };
+      }
+      return null;
+    };
+
     if (mode === "inspectGenerate" || mode === "generate") {
       const found = classifyGenerate();
-      if (!found?.targets) return { ok: false, reason: found?.reason || "form" };
+      if (!found?.targets) return { ok: false, reason: found?.reason || "form",
+        ...(found ? {} : frameRefusal() || {}) };
       const info = { ok: true, kind: "generate", count: found.targets.length,
         hasCurrent: found.currents.length > 0,
         hasValue: found.targets.some(field => field.value),
@@ -227,7 +259,7 @@ globalThis.ArgoVaultFill = {
       const identifier = userCandidates(fields).filter(field =>
         tokens(field).includes("username") || tokens(field).includes("email"));
       if (identifier.length === 1) return { ok: false, reason: "empty", user: identifier[0].value };
-      return { ok: false, reason: "form" };
+      return frameRefusal() || { ok: false, reason: "form" };
     }
 
     const login = pickGroup(loginGroups());
@@ -268,7 +300,7 @@ globalThis.ArgoVaultFill = {
       group.fields.length === 1 && userCandidates(group.scope).length === 1 &&
       !group.scope.some(field => field.type === "password" ||
         tokens(field).includes("one-time-code"))));
-    if (!identifier) return { ok: false, reason: "form" };
+    if (!identifier) return frameRefusal() || { ok: false, reason: "form" };
     const username = identifier.fields[0];
     if (mode === "inspect") return { ok: true, kind: "user", hasUser: true };
     if (!user) return { ok: false, reason: "user" };

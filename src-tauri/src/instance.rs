@@ -65,7 +65,29 @@ pub(crate) fn frameWrite(writer: &mut impl Write, bytes: &[u8]) -> io::Result<()
     writer.flush()
 }
 
+// macOS 退到背景與叫回必須用 App 層級的 hide／show（NSApplication
+// hide:／unhide:），不能只 orderOut 視窗：只隱藏視窗時 App 仍是前景
+// App，瀏覽器不會回到前景；若叫起時切換了 Space（例如瀏覽器全螢幕），
+// 還會停留在沒有視窗的空 Space，畫面全黑。App 層級 hide 會 deactivate
+// 並把前景還給先前的 App；叫回時先 unhide，視窗才會真的出現。
+// 其他平台沒有 App 層級 hide，維持隱藏視窗（Windows／Linux 隱藏視窗
+// 後焦點即回到先前視窗）。
+// 非 macOS 只由測試使用 hideMode，正式建置不警告未使用。
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Debug, PartialEq, Eq)]
+enum HideMode {
+    App,
+    Window,
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn hideMode(macos: bool) -> HideMode {
+    if macos { HideMode::App } else { HideMode::Window }
+}
+
 pub(crate) fn focus(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    let _ = app.show();
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.show();
@@ -86,9 +108,13 @@ pub(crate) fn windowState(app: &AppHandle) -> (bool, bool, bool) {
     }
 }
 
-// 隱藏主視窗（程序續留供原生通訊主機後續請求）；前景回到先前的瀏覽器。
+// 退到背景（程序續留供原生通訊主機後續請求）；前景回到先前的瀏覽器。
 // 之後點 Dock／工作列圖示或再啟動一次，經 focus 訊息或 macOS reopen 叫回。
 pub(crate) fn hide(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    if hideMode(true) == HideMode::App && app.hide().is_ok() {
+        return;
+    }
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.hide();
     }
@@ -327,6 +353,14 @@ mod tests {
             handler,
         );
         (instance, focused)
+    }
+
+    #[test]
+    fn hideModeIsAppLevelOnMacosOnly() {
+        // macOS 只 orderOut 視窗不會 deactivate，瀏覽器回不到前景，
+        // 全螢幕叫起時還會留下全黑的空 Space；必須 App 層級 hide。
+        assert_eq!(hideMode(true), HideMode::App);
+        assert_eq!(hideMode(false), HideMode::Window);
     }
 
     #[test]

@@ -103,9 +103,27 @@ struct Ticket {
 struct Inbox {
     ticket: Mutex<Option<Ticket>>,
     started: Instant,
+    // 填入完成但前端還要詢問是否連結網站時，延後退到背景：finish 先記下
+    // 待退狀態，前端問完以 browser_return 觸發，避免詢問對話框被隱藏。
+    return_pending: std::sync::atomic::AtomicBool,
 }
 impl Default for Inbox {
-    fn default() -> Self { Self { ticket: Mutex::new(None), started: Instant::now() } }
+    fn default() -> Self {
+        Self { ticket: Mutex::new(None), started: Instant::now(),
+            return_pending: std::sync::atomic::AtomicBool::new(false) }
+    }
+}
+
+// 完成後退到背景的時機：不需退（使用者原本在用 App）、立即退、或延後
+// 到前端詢問完（keep_open）。延後只在原本就要退時成立。
+#[derive(Debug, PartialEq, Eq)]
+enum ReturnAction { Stay, HideNow, HideLater }
+fn return_action(return_to_browser: bool, keep_open: bool) -> ReturnAction {
+    match (return_to_browser, keep_open) {
+        (false, _) => ReturnAction::Stay,
+        (true, false) => ReturnAction::HideNow,
+        (true, true) => ReturnAction::HideLater,
+    }
 }
 
 // 填入／儲存完成（或取消、逾時）後是否隱藏視窗回到瀏覽器：請求進來前
@@ -145,6 +163,10 @@ pub fn browser_claim(app: AppHandle) -> Option<Request> {
 }
 
 fn finish(app: &AppHandle, id: &str, credential: Option<Credential>) -> bool {
+    finish_keeping(app, id, credential, false)
+}
+
+fn finish_keeping(app: &AppHandle, id: &str, credential: Option<Credential>, keep_open: bool) -> bool {
     let Some(state) = app.try_state::<Inbox>() else { return false; };
     let ticket = {
         let mut slot = state.ticket.lock().unwrap();
@@ -153,10 +175,17 @@ fn finish(app: &AppHandle, id: &str, credential: Option<Credential>) -> bool {
     match ticket {
         Some(ticket) => {
             if let Some(reply) = ticket.reply { let _ = reply.send(credential); }
-            // 只隱藏視窗、不結束程序：原生通訊主機與單一實例鎖都在本程序，
-            // 結束會讓下一次擴充功能請求重新冷啟動。主保管庫的解鎖狀態
-            // 依既有「切到背景後鎖定」設定處理，隱藏不降低安全。
-            if ticket.return_to_browser { hide(app); }
+            // 只退到背景、不結束程序：原生通訊主機與單一實例鎖都在本程序，
+            // 結束會讓下一次擴充功能請求重新冷啟動。macOS 為 App 層級 hide
+            // （deactivate 並把前景還給瀏覽器），其他平台隱藏視窗，見
+            // instance::hide。主保管庫的解鎖狀態依既有「切到背景後鎖定」
+            // 設定處理，隱藏不降低安全。
+            match return_action(ticket.return_to_browser, keep_open) {
+                ReturnAction::HideNow => hide(app),
+                ReturnAction::HideLater => state.return_pending
+                    .store(true, std::sync::atomic::Ordering::SeqCst),
+                ReturnAction::Stay => {}
+            }
             true
         }
         None => false,
@@ -174,7 +203,7 @@ pub(crate) fn cancel_current(app: &AppHandle) {
     }
 }
 
-fn complete(app: &AppHandle, id: &str, kind: &str, user: String, password: String) -> Result<(), String> {
+fn complete(app: &AppHandle, id: &str, kind: &str, user: String, password: String, keep_open: bool) -> Result<(), String> {
     let url = {
         let state = app.try_state::<Inbox>().ok_or("unavailable")?;
         let slot = state.ticket.lock().unwrap();
@@ -184,12 +213,22 @@ fn complete(app: &AppHandle, id: &str, kind: &str, user: String, password: Strin
     };
     let credential = Credential { ok: true, url: Some(url.clone()), user: Some(user), password: Some(password) };
     if !credential.valid(&url) { return Err("invalid".into()); }
-    if finish(app, id, Some(credential)) { Ok(()) } else { Err("expired".into()) }
+    if finish_keeping(app, id, Some(credential), keep_open) { Ok(()) } else { Err("expired".into()) }
 }
 
 #[tauri::command]
-pub fn browser_fill_complete(app: AppHandle, id: String, user: String, password: String) -> Result<(), String> {
-    complete(&app, &id, "fill", user, password)
+pub fn browser_fill_complete(app: AppHandle, id: String, user: String, password: String, keep_open: Option<bool>) -> Result<(), String> {
+    complete(&app, &id, "fill", user, password, keep_open.unwrap_or(false))
+}
+
+// 前端詢問完（例如是否把目前網站連結到從其他帳號填入的紀錄）後呼叫：
+// 若完成時延後了退到背景，現在退；原本不需退（使用者在用 App）則不動。
+#[tauri::command]
+pub fn browser_return(app: AppHandle) {
+    let Some(state) = app.try_state::<Inbox>() else { return; };
+    if state.return_pending.swap(false, std::sync::atomic::Ordering::SeqCst) {
+        hide(&app);
+    }
 }
 
 #[tauri::command]
@@ -197,7 +236,7 @@ pub fn browser_generate_complete(app: AppHandle, id: String, password: String) -
     // The generator length setting is clamped to 12..=64 in the frontend;
     // anything else is not a password this app generated.
     if !(12..=64).contains(&password.chars().count()) { return Err("invalid".into()); }
-    complete(&app, &id, "generate", String::new(), password)
+    complete(&app, &id, "generate", String::new(), password, false)
 }
 
 fn present(app: &AppHandle, parsed: Parsed) -> Vec<u8> {
@@ -388,6 +427,13 @@ mod tests {
         assert!(should_return(true, true, true, false));
         // 被擴充功能冷啟動叫起：視窗雖聚焦仍隱藏。
         assert!(should_return(true, true, false, true));
+    }
+    #[test]
+    fn return_action_defers_only_when_keeping_open() {
+        assert_eq!(return_action(false, false), ReturnAction::Stay);
+        assert_eq!(return_action(false, true), ReturnAction::Stay);
+        assert_eq!(return_action(true, false), ReturnAction::HideNow);
+        assert_eq!(return_action(true, true), ReturnAction::HideLater);
     }
     #[test]
     fn credential_must_match_origin() {

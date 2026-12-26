@@ -911,6 +911,9 @@ const EN={
 "此設定檔沒有符合此網站的紀錄。":"This profile has no record matching this website.",
 "此設定檔沒有符合此網站的紀錄，可從其他帳號填入。":"This profile has no record matching this website. You can fill from another account.",
 "從其他帳號填入":"Fill from another account",
+"已填入。是否將目前網站 {url} 新增為紀錄「{name}」的網站連結？連結後，下次在此網站會優先顯示這筆紀錄。":"Filled. Add the current website {url} as a website link on the record \u201c{name}\u201d? Next time on this website, this record will be listed first.",
+"已將目前網站新增為紀錄的網站連結":"Added the current website as a link on the record",
+"網站連結未儲存，已填入的內容不受影響。":"The website link was not saved; what was filled is unaffected.",
 "搜尋其他帳號":"Search other accounts",
 "（未設定網站）":"(no website set)",
 "警告：目前網站是 {url}，所選紀錄「{name}」設定的網站是 {sites}，兩者不一致。仍要填入嗎？請先確認這不是仿冒網站。":"Warning: the current website is {url}, but the chosen record \u201c{name}\u201d is set for {sites}. Fill anyway? Make sure this is not a look-alike site first.",
@@ -1753,10 +1756,10 @@ function browserFillControls(busy){
   $("#"+id).disabled=busy;
  $("#browserFillBio").hidden=!bioHas($("#browserFillProfile").value);
 }
-function closeBrowserFill(notice="",finish=true){
+function closeBrowserFill(notice="",finish=true,keepOpened=false){
  const req=browserFill;if(!req)return;
  browserFill=null;clearTimeout(browserFillTimer);
- if(req.opened)drop(req.opened);
+ if(req.opened&&!keepOpened)drop(req.opened);
  $("#browserFillMaster").value="";$("#browserFillList").innerHTML="";$("#browserFillStatus").textContent="";
  const d=$("#dlgBrowserFill");if(d.open)d.close();
  if(finish)tauriApi.core.invoke("browser_finish",{id:req.id}).catch(()=>{});
@@ -1810,7 +1813,7 @@ async function unlockBrowserFill(withBio){
   });pw.fill(0);
   if(browserFill!==req){drop(opened);return}
   if(req.opened)drop(req.opened);
-  req.opened=opened;
+  req.opened=opened;req.raw=raw;
   const matchesSite=r=>recordUrls(r).some(u=>{
    try{const x=new URL(u.includes("://")?u:"https://"+u),y=new URL(req.url);
     return x.protocol==="https:"&&x.port===y.port&&x.hostname.replace(/^www\./,"")===y.hostname.replace(/^www\./,"")}catch{return false}
@@ -1846,16 +1849,50 @@ $("#browserFillProfile").onchange=()=>{
 };
 $("#browserFillCancel").onclick=()=>closeBrowserFill();
 $("#dlgBrowserFill").oncancel=e=>{e.preventDefault();closeBrowserFill()};
-async function completeBrowserFill(req,rec){
+async function completeBrowserFill(req,rec,other=false){
  req.busy=true;browserFillControls(true);
+ const user=loginUser(rec,cfg.afUser),password=String(rec.password||"");
+ const profile=$("#browserFillProfile").value,opened=req.opened,raw=req.raw;
+ if(req.step==="user")lastFillChoice={origin:req.url,profile,recId:rec.id,user,until:Date.now()+180000};
+ else lastFillChoice=null;
+ /* 從其他帳號填入（紀錄網站不符、經警示確認）完成後，詢問是否把目前
+    網站新增為該紀錄的網站連結，同意才寫入，拒絕不變更；下次同站即列
+    符合網站，不再詢問。已連結者本來就列符合網站，不會走到這裡。
+    詢問在填入送出後進行，Rust 以 keepOpen 延後退到背景，問完再以
+    browser_return 退回瀏覽器；取消或寫入失敗不影響已填入內容。
+    Android 其他帳號填入已有「連結並填入／只填入」選擇，不需同步。 */
+ const offerLink=other&&opened&&raw&&!recordUrls(rec).some(u=>siteOrigin(u)===siteOrigin(req.url));
+ /* 先關對話框再送出完成：Rust 收到完成即把 App 退到背景回到瀏覽器，
+    若對話框還開著，隱藏期間的關閉重繪會被 WebView 遮蔽凍結，叫回時
+    可能黑畫面或殘留 backdrop。送出失敗時 Rust 不隱藏，以 toast 提示。 */
+ closeBrowserFill("",false,offerLink);
  try{
-  await tauriApi.core.invoke("browser_fill_complete",{id:req.id,user:loginUser(rec,cfg.afUser),password:String(rec.password||"")});
-  if(req.step==="user")lastFillChoice={origin:req.url,profile:$("#browserFillProfile").value,recId:rec.id,user:loginUser(rec,cfg.afUser),until:Date.now()+180000};
-  else lastFillChoice=null;
-  closeBrowserFill("",false);
+  await tauriApi.core.invoke("browser_fill_complete",{id:req.id,user,password,keepOpen:offerLink});
  }catch{
-  req.busy=false;browserFillControls(false);
-  $("#browserFillStatus").textContent=t("填入請求已失效，請重新提出。");
+  lastFillChoice=null;
+  if(offerLink)drop(opened);
+  toast("填入請求已失效，請重新提出。",1);
+  return;
+ }
+ if(!offerLink)return;
+ try{
+  const yes=await askYesNo(t("已填入。是否將目前網站 {url} 新增為紀錄「{name}」的網站連結？連結後，下次在此網站會優先顯示這筆紀錄。",{url:req.url,name:rec.accountName||t("（未命名）")}));
+  if(yes){
+   setRecordUrls(rec,[...recordUrls(rec),req.url]);
+   try{
+    if(storeGet(profile)!==raw)throw new Error("changed");
+    const bytes=await seal(opened.fmt,opened.salt,opened.keys,opened.recs);
+    await storePut(profile,bytes,raw);
+    if(S?.profile===profile){stopRev();S.meta=metaOf(opened.recs);render()}
+    toast("已將目前網站新增為紀錄的網站連結");
+   }catch{
+    setRecordUrls(rec,recordUrls(rec).filter(u=>siteOrigin(u)!==siteOrigin(req.url)));
+    toast("網站連結未儲存，已填入的內容不受影響。",1);
+   }
+  }
+ }finally{
+  drop(opened);
+  tauriApi.core.invoke("browser_return").catch(()=>{});
  }
 }
 function renderBrowserFillList(){
@@ -1895,7 +1932,7 @@ $("#browserFillList").addEventListener("click",async e=>{
   const yes=await askYesNo(t("警告：目前網站是 {url}，所選紀錄「{name}」設定的網站是 {sites}，兩者不一致。仍要填入嗎？請先確認這不是仿冒網站。",{url:req.url,name:rec.accountName||t("（未命名）"),sites}));
   if(browserFill!==req)return;
   req.busy=false;browserFillControls(false);
-  if(yes)completeBrowserFill(req,rec);
+  if(yes)completeBrowserFill(req,rec,true);
   return;
  }
  const b=e.target.closest("[data-browser-fill]");
@@ -1940,12 +1977,14 @@ function presentBrowserGenerate(req){
 $("#browserGenerateOk").onclick=async()=>{
  const req=browserGenerate;if(!req||req.busy)return;
  req.busy=true;$("#browserGenerateOk").disabled=true;
+ const password=generatePassword(cfg.len);
+ /* 先關對話框再送出完成，理由同 completeBrowserFill：完成即退到背景，
+    對話框關閉的重繪不可在隱藏期間進行。失敗時 Rust 不隱藏，toast 提示。 */
+ closeBrowserGenerate("",false);
  try{
-  await tauriApi.core.invoke("browser_generate_complete",{id:req.id,password:generatePassword(cfg.len)});
-  closeBrowserGenerate("",false);
+  await tauriApi.core.invoke("browser_generate_complete",{id:req.id,password});
  }catch{
-  req.busy=false;$("#browserGenerateOk").disabled=false;
-  $("#browserGenerateStatus").textContent=t("生成請求已失效，請重新提出。");
+  toast("生成請求已失效，請重新提出。",1);
  }
 };
 $("#browserGenerateCancel").onclick=()=>closeBrowserGenerate();

@@ -694,6 +694,14 @@ tar -czf ~/ArgoVault_min_$(date +%Y%m%d).tar.gz HANDOFF.md README.md src/index.h
 - 尚未實機驗證：Mac 重新連接並重新載入擴充功能 1.2.0，變更密碼頁填入亂數密碼後選既有帳號更新、生物辨識解鎖選擇、網站不符警示；Android 儲存彈窗選既有帳號更新與生物辨識取消後選擇。
 - 發行（2026-12-26）：標籤 `0.7.1` 指向 `ebd9394`，GitHub Release 已發布且為 Latest；APK Ubuntu 本機建置版本碼 7001，8,057,299 bytes，SHA-256 `0f0d47928e3d55ab9c0774d0520b154401fd4c328f376fabce8d2a734ed3afb2`，aapt／apksigner／zipalign 通過、簽署憑證與前版相同；`.deb` Ubuntu 本機建置 2,920,602 bytes，SHA-256 `03248740266624ba287b79ad90b88ce912a8bb93b52d16ede9cf7e36de697047`，`dpkg-deb` 版號 0.7.1、amd64；macOS `.dmg` 由維護者以固定簽章身分自行建置 10,008,080 bytes，SHA-256 `3eb2443d44dfa08d53c7a1076c2c0f9353bca28e8016b17a3cfda782e1620062`。`release.yml` run 51817266631 第一次 macOS job 15 分鐘被取消（publish 跳過），重跑失敗 job 後成功（secret 未設定，publish 未 attach CI adhoc dmg，`.deb` 保留 Ubuntu 版，CI 補 Windows EXE／MSI）；五資產下載核對大小與 SHA-256 與 GitHub digest 一致：APK 8,057,299 `0f0d4792…afb2`、dmg 10,008,080 `3eb2443d…0062`、deb 2,920,602 `03248740…7047`、EXE 2,057,651 `cacbb3ad…d3c4`、MSI 3,035,136 `744c84bf…024f`。`check-versions.mjs 0.7.1` 與 `npm test` 39 項通過（Node 24）。升級後需重新連接瀏覽器並重新載入擴充功能至 1.2.0。
 
+### 未發布：填入後黑畫面、巴哈姆特辨識、其他帳號連結詢問（2026-12-26，擴充功能 1.2.1）
+
+- 黑畫面（使用者回報填入完成後 App 全黑且未退到背景，平台推測 Mac、未確認）：根因為 macOS 只 `window.hide()`（`orderOut`）不 deactivate，App 仍是前景、瀏覽器回不到前景，叫起時切換 Space（例如瀏覽器全螢幕）還會停留在無視窗的空 Space 全黑；且填入／生成完成先送出、後關對話框，關閉重繪在隱藏期間被 WebView 遮蔽凍結。修正：`instance::hide` 在 macOS 改 App 層級 `app.hide()`（NSApplication `hide:`，deactivate 並把前景還給瀏覽器，失敗才退回視窗隱藏），`instance::focus` 先 `app.show()`（unhide）再 unminimize／show／set_focus，Dock `RunEvent::Reopen` 一律 `focus`；Windows／Linux 維持視窗隱藏。前端 `completeBrowserFill` 與生成完成改先關對話框再送出，失敗改 toast（Rust 失敗不隱藏）。判定規則不變：請求前正在用 App 不隱藏。
+- 巴哈姆特無法填入（forum.gamer.com.tw 會員登入彈窗，帳號或手機／密碼／兩個 checkbox，背景搜尋框）：彈窗推測為跨來源 iframe（user.gamer.com.tw 登入頁嵌入論壇頁，未確認 DOM）。安全邊界不變：不跨來源填入。擴充功能 1.2.1：`fill.js` 在最上層無密碼欄且有大型可見 iframe 時回 `reason:"frame"` 與 `frameOrigin`，popup 明示頁框來源並指示直接開啟該來源登入頁啟用後填入（生成同理）；搜尋框（type search 或標籤含搜尋／search）不再被當帳號欄，帳號欄優先取帳號／手機等標籤欄位，checkbox 不影響判定，同頁彈窗表單只填選定組。
+- 其他帳號連結詢問（桌面）：從其他帳號填入經警示確認並填入完成後，App 詢問是否將目前網站新增為該紀錄的網站連結（多網址 `urls`），同意才以本次解鎖寫入（衝突檢查沿用解鎖當下密文），拒絕不變更，寫入失敗不影響已填入；已連結者本來就列符合網站，不重複詢問。時機：Rust `browser_fill_complete` 帶 `keepOpen` 延後退到背景（`return_action`／`return_pending`），前端問完以新 command `browser_return` 退回瀏覽器；原本在用 App 則不退。Android 其他帳號填入已有「連結並填入／只填入」選擇（含信任與 https 條件），評估後不需同步變更。
+- 測試：`npm test` 41 項（新增彈窗搜尋框／checkbox、跨來源 iframe 明確拒絕、小型廣告 iframe 不誤報、完成順序與連結詢問斷言）、介面測試 46 項（其他帳號填入後連結詢問拒絕不變更、同意寫入且下次列符合網站、`keepOpen` 與 `browser_return`）、`cargo test --lib` 48 項（`hideMode`、`return_action`）全過，Node 24，無 warnings。macOS 視窗／App hide 行為無法在此自動化。
+- 尚未實機驗證：Mac 更新建置並重新連接、重新載入擴充功能 1.2.1 後，瀏覽器前景（含全螢幕）填入完成退回瀏覽器不黑屏、取消與逾時退回、Dock 叫回重繪、正在用 App 不隱藏、巴哈姆特彈窗明示頁框來源並改開 user.gamer.com.tw 登入頁填入、其他帳號連結詢問同意／拒絕；Windows／Linux 隱藏與叫回。未發布、不打標籤，版號仍 0.7.1。
+
 ## 參考資料
 
 - Apple. (n.d.). *SecureEnclave*. Apple Developer Documentation. https://developer.apple.com/documentation/cryptokit/secureenclave  

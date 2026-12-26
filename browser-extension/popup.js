@@ -82,8 +82,11 @@
       if (!await stillEnabled()) throw new Error("disabled");
       const inspected = await pageCall("inspect");
       if (!inspected?.ok) {
-        status.textContent = msg("此頁不是標準登入表單，ArgoVault 不會填入。請確認是單一登入表單，或兩步驟登入的單一帳號／密碼欄，且表單不在嵌入頁框內；同頁有多組登入表單時，先點一下要填入的帳號或密碼欄再重試。",
-          "This is not a standard sign-in form, so ArgoVault will not fill it. Make sure it is a single sign-in form, or a single username/password field of a two-step sign-in, and the form is not in an embedded frame. If the page has several sign-in forms, click the username or password field you want first, then retry.");
+        status.textContent = inspected?.reason === "frame" && inspected.frameOrigin
+          ? msg("登入表單在嵌入頁框內（" + inspected.frameOrigin + "），與目前網站不同來源，ArgoVault 不跨來源填入。請直接開啟 " + inspected.frameOrigin + " 的登入頁，在該網站啟用儲存與填入後再填入。",
+              "The sign-in form is inside an embedded frame (" + inspected.frameOrigin + ") from a different origin, and ArgoVault never fills across origins. Open the login page on " + inspected.frameOrigin + " directly, enable save and fill for that site, then fill there.")
+          : msg("此頁不是標準登入表單，ArgoVault 不會填入。請確認是單一登入表單，或兩步驟登入的單一帳號／密碼欄，且表單不在嵌入頁框內；同頁有多組登入表單時，先點一下要填入的帳號或密碼欄再重試。",
+              "This is not a standard sign-in form, so ArgoVault will not fill it. Make sure it is a single sign-in form, or a single username/password field of a two-step sign-in, and the form is not in an embedded frame. If the page has several sign-in forms, click the username or password field you want first, then retry.");
         return;
       }
       status.textContent = msg("請在 ArgoVault 解鎖並選擇紀錄…", "Unlock ArgoVault and choose a record…");
@@ -215,7 +218,10 @@
       const inspected = await pageCall("inspectGenerate");
       if (!inspected?.ok) {
         overwriteArmed = false;
-        status.textContent = inspected?.reason === "current"
+        status.textContent = inspected?.reason === "frame" && inspected.frameOrigin
+          ? msg("表單在嵌入頁框內（" + inspected.frameOrigin + "），與目前網站不同來源，ArgoVault 不跨來源填入。請直接開啟 " + inspected.frameOrigin + " 的頁面，在該網站啟用儲存與填入後再使用。",
+              "The form is inside an embedded frame (" + inspected.frameOrigin + ") from a different origin, and ArgoVault never fills across origins. Open the page on " + inspected.frameOrigin + " directly, enable save and fill for that site, then use it there.")
+          : inspected?.reason === "current"
           ? msg("這是一般登入表單（目前密碼欄），不會填入亂數密碼。請在註冊或變更密碼頁面使用；變更密碼時只填新密碼與確認欄，不會動目前密碼欄。",
               "This is a sign-in form (current-password field), so no generated password will be filled. Use this on a registration or change-password page; on a change-password form only the new and confirmation fields are filled, never the current password.")
           : msg("此頁不是可辨識的註冊／變更密碼表單，未填入。請確認有標示為新密碼的欄位（可加確認欄），或恰有兩個密碼欄，且表單不在嵌入頁框內。",
