@@ -1,6 +1,7 @@
 (async () => {
   const button = el("action"), fillButton = el("fill"), saveButton = el("save"),
-    generateButton = el("generate"), status = el("status"), frameBox = el("frames");
+    generateButton = el("generate"), structureButton = el("structure"),
+    status = el("status"), frameBox = el("frames");
   const params = new URLSearchParams(location.search);
   const tab = await chrome.tabs.get(Number(params.get("tab")));
   const url = tab?.url && new URL(tab.url);
@@ -9,6 +10,7 @@
     fillButton.hidden = true;
     saveButton.hidden = true;
     generateButton.hidden = true;
+    structureButton.hidden = true;
     status.textContent = msg("請在 HTTPS 網站開啟此選單。", "Open this menu on an HTTPS site.");
     return;
   }
@@ -34,9 +36,20 @@
   let pendingGenerated = null;
   let overwriteArmed = "";
   let framePrompt = false;
+  // The structure export records which action the user last attempted in
+  // this popup, and masks labels matching a username handled here. The
+  // extension never holds the record list, so no other usernames are
+  // known; both live only in this window's memory.
+  let lastAction = "inspect";
+  const knownUsernames = new Set();
+  const rememberUsername = user => {
+    if (typeof user === "string" && user) knownUsernames.add(user);
+  };
   el("source").textContent = origin;
   fillButton.textContent = msg("從 ArgoVault 填入", "Fill from ArgoVault");
   generateButton.textContent = msg("填入亂數密碼", "Fill a generated password");
+  structureButton.textContent = msg("複製表單結構（去識別化）",
+    "Copy form structure (de-identified)");
   function render() {
     button.textContent = enabled ? msg("停用此網站", "Disable for this site")
       : msg("在此網站啟用儲存與填入", "Enable save and fill for this site");
@@ -53,6 +66,11 @@
       : msg("儲存此網站密碼到ArgoVault", "Save this site's password to ArgoVault");
     generateButton.hidden = !enabled;
     generateButton.disabled = !enabled;
+    // Structure export reads the page shape, so it follows the same
+    // per-site enablement as filling; a site that is not enabled is
+    // never read for it either.
+    structureButton.hidden = false;
+    structureButton.disabled = !enabled;
     if (!framePrompt) frameBox.replaceChildren();
   }
   render();
@@ -65,6 +83,7 @@
     fillButton.disabled = true;
     saveButton.disabled = true;
     generateButton.disabled = true;
+    structureButton.disabled = true;
     button.disabled = true;
     for (const frameButton of frameBox.querySelectorAll("button")) frameButton.disabled = true;
   }
@@ -190,6 +209,7 @@
   };
 
   const startFill = async () => {
+    lastAction = "fill";
     framePrompt = false;
     disableAll();
     status.textContent = msg("正在確認登入表單…", "Checking the sign-in form…");
@@ -223,6 +243,7 @@
         status.textContent = msg("分頁或網站授權已變更，未填入。", "The tab or site permission changed, so nothing was filled.");
         return;
       }
+      rememberUsername(result.user);
       const filled = await pageCall("fill", chosen, result.user, result.password);
       status.textContent = filled?.ok && filled.kind === inspected.kind
         ? filled.change
@@ -253,6 +274,7 @@
   // dialog opens with the top origin and blank fields for the user to
   // type. The password is never stored by the extension.
   const startSave = async () => {
+    lastAction = "save";
     framePrompt = false;
     disableAll();
     try {
@@ -306,6 +328,7 @@
         status.textContent = msg("分頁已變更，未儲存。", "The tab changed, so nothing was saved.");
         return;
       }
+      rememberUsername(captured?.user);
       const user = typeof captured?.user === "string" ? captured.user : "";
       const password = captured?.ok && typeof captured.password === "string" ? captured.password : "";
       if (user.length > 16384 || password.length > 32768) {
@@ -344,6 +367,7 @@
   // then opens the manual-save dialog so the new password is stored
   // before the user submits.
   const startGenerate = async () => {
+    lastAction = "generate";
     framePrompt = false;
     disableAll();
     status.textContent = msg("正在確認註冊／變更密碼表單…", "Checking the registration / change-password form…");
@@ -404,6 +428,7 @@
           "The form changed, so nothing was filled and the generated password was not saved. Generate again.");
         return;
       }
+      rememberUsername(filled.user);
       pendingGenerated = { user: typeof filled.user === "string" ? filled.user : "",
         password: result.password, url: chosen.origin,
         topUrl: chosen.origin === origin ? "" : origin };
@@ -432,6 +457,88 @@
     }
   };
   generateButton.onclick = startGenerate;
+
+
+  // Copy a de-identified description of the form structure and scoring
+  // to the clipboard, for pasting into a bug report when recognition
+  // fails. Only frames of enabled origins are inspected; an embedded
+  // frame that is not enabled is listed by origin with enabled=false
+  // and its contents are never read. The export is whitelist-rebuilt
+  // and re-masked in buildStructureExport, contains no field values,
+  // path, query or fragment, and goes nowhere but the clipboard: no
+  // upload, no vault write, no new permission. Any failure copies
+  // nothing rather than a partial export.
+  const startStructure = async () => {
+    framePrompt = false;
+    disableAll();
+    status.textContent = msg("正在整理表單結構…", "Collecting the form structure…");
+    try {
+      if (!enabled || !await stillEnabled()) {
+        status.textContent = msg("此網站未啟用儲存與填入，未讀取頁面，也未複製任何內容。請先啟用此網站，再複製表單結構。",
+          "Save and fill are not enabled for this site, so nothing was read or copied. Enable this site first, then copy the form structure.");
+        return;
+      }
+      const results = await chrome.scripting.executeScript({
+        target: { tabId: tab.id, allFrames: true },
+        func: ArgoVaultFill.page,
+        args: ["structure", null, "", "",
+          { action: lastAction, knownUsernames: [...knownUsernames] }]
+      });
+      if (!await stillEnabled()) {
+        status.textContent = msg("分頁或網站授權已變更，未複製任何內容。",
+          "The tab or site permission changed, so nothing was copied.");
+        return;
+      }
+      const inspectedFrames = [];
+      const embeddedByOrigin = new Map();
+      for (const entry of results || []) {
+        const structure = entry?.result?.structure;
+        if (!structure || entry.result.frameOrigin !== structure.origin) continue;
+        if (!await isEnabled(structure.origin)) continue;
+        inspectedFrames.push({ frameId: entry.frameId, enabled: true, structure });
+      }
+      if (!inspectedFrames.some(frame => frame.structure.origin === origin))
+        throw new Error("top-frame");
+      for (const frame of inspectedFrames) {
+        for (const embedded of frame.structure.embeddedFrames || []) {
+          if (embeddedByOrigin.has(embedded.origin)) continue;
+          embeddedByOrigin.set(embedded.origin, {
+            ...embedded,
+            enabled: await isEnabled(embedded.origin),
+            inspected: inspectedFrames
+              .some(item => item.structure.origin === embedded.origin)
+          });
+        }
+      }
+      const exported = ArgoVaultFill.buildStructureExport({
+        origin, action: lastAction,
+        extensionVersion: chrome.runtime.getManifest().version,
+        knownUsernames: [...knownUsernames],
+        inspectedFrames,
+        embeddedFrames: [...embeddedByOrigin.values()]
+      });
+      const text = JSON.stringify(exported, null, 2);
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        const area = document.createElement("textarea");
+        area.value = text;
+        document.body.append(area);
+        area.select();
+        const copied = document.execCommand("copy");
+        area.remove();
+        if (!copied) throw new Error("clipboard");
+      }
+      status.textContent = msg("已複製去識別化表單結構（不含欄位值、路徑與查詢字串）。貼出前請再看一次內容；未啟用的嵌入頁框只列來源，未讀取其內容。",
+        "Copied the de-identified form structure (no field values, path or query). Review it before pasting; embedded frames that are not enabled are listed by origin only and were not read.");
+    } catch {
+      status.textContent = msg("無法複製表單結構，未複製任何內容。請重新載入網站後再試。",
+        "Could not copy the form structure; nothing was copied. Reload the site and try again.");
+    } finally {
+      render();
+    }
+  };
+  structureButton.onclick = startStructure;
 
   button.onclick = async () => {
     framePrompt = false;

@@ -53,7 +53,7 @@ chrome.runtime.onMessage.addListener((data, sender, reply) => {
 function openMenu(tab, mode) {
   if (Number.isInteger(tab?.id)) chrome.windows.create({
     url:chrome.runtime.getURL("popup.html") + "?tab=" + tab.id + (mode ? "&" + mode + "=1" : ""),
-    type:"popup", width:420, height:290, focused:true
+    type:"popup", width:420, height:350, focused:true
   }).catch(() => {});
 }
 chrome.action.onClicked.addListener(tab => openMenu(tab, ""));

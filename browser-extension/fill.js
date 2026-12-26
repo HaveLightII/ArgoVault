@@ -26,7 +26,198 @@
 // field is never filled with the saved password outside the
 // change-password reading (which fills only the current field), and
 // search boxes are never taken as the username.
+//
+// The structure mode exports a de-identified description of that same
+// scoring for debugging a misrecognised page: origins only (never a path,
+// query or fragment), candidate field shapes with keyword-classified
+// name/id, label and placeholder text masked and truncated, visibility
+// verdicts with reasons, and every hypothesis score with its margin and
+// rejection reason. It never reads a candidate field's value, and the
+// popup re-masks and whitelist-rebuilds the export before it reaches the
+// clipboard; nothing is uploaded, stored in the vault, or granted a new
+// permission for it.
 globalThis.ArgoVaultFill = {
+  // Mask one label/placeholder snippet for the structure export. The whole
+  // snippet is scanned before truncation: an email-shaped string, six or
+  // more digits (separators included), or a username the popup handled in
+  // this session masks the entire snippet, so a label that happens to
+  // carry account data cannot leak its first 30 characters. The extension
+  // never holds the record list, so the known-username check covers the
+  // usernames this popup session filled, captured or generated for; the
+  // email and digit rules cover the common account shapes regardless.
+  maskStructureText: function (text, knownUsernames) {
+    const clean = String(text || "").replace(/\s+/g, " ").trim();
+    if (!clean) return "";
+    const lower = clean.toLowerCase();
+    const known = (knownUsernames || []).some(name => {
+      const value = String(name || "").trim().toLowerCase();
+      return value && (value.length >= 3 ? lower.includes(value) : lower === value);
+    });
+    if (known || /[^\s@]+@[^\s@]+\.[^\s@]+/.test(clean) ||
+        /(?:[0-9\uFF10-\uFF19][\s-]?){5}[0-9\uFF10-\uFF19]/.test(clean))
+      return "[已遮蔽]";
+    return [...clean].slice(0, 30).join("");
+  },
+  // Rebuild the clipboard export from per-frame structure results through
+  // a whitelist: only the fields below can reach the JSON, every label and
+  // placeholder is masked again here, and any malformed origin aborts the
+  // export instead of producing a partial one. Frames whose origin is not
+  // enabled are never inspected; the popup lists them from the parent
+  // frame's embedded-frame report with enabled=false and no inner fields.
+  buildStructureExport: function (input) {
+    const mask = text => ArgoVaultFill.maskStructureText(text, input.knownUsernames);
+    const validOrigin = value => {
+      try { const url = new URL(value); return url.protocol === "https:" && url.origin === value; }
+      catch { return false; }
+    };
+    if (!validOrigin(input.origin)) throw new Error("origin");
+    const num = value => typeof value === "number" && Number.isFinite(value)
+      ? Math.round(value * 10) / 10 : null;
+    const int = value => typeof value === "number" && Number.isFinite(value)
+      ? Math.trunc(value) : null;
+    const bool = value => value === true;
+    const pick = (value, allowed) => allowed.includes(value) ? value : null;
+    const keywordSet = ["current-password", "new-password", "one-time-code",
+      "password", "passwd", "pwd", "current", "new", "confirm", "repeat",
+      "username", "user", "account", "login", "logon", "sign-in", "signin",
+      "register", "signup", "email", "e-mail", "phone", "mobile", "captcha",
+      "otp", "verification", "code", "search", "query", "member", "auth",
+      "帳號", "密碼", "目前", "新密碼", "確認密碼", "驗證碼", "信箱",
+      "電子信箱", "手機", "搜尋", "登入", "註冊", "變更"];
+    const keywords = value => (Array.isArray(value) ? value : [])
+      .filter(item => keywordSet.includes(item)).slice(0, 12);
+    const tokens = value => (Array.isArray(value) ? value : [])
+      .map(item => pick(item, ["username", "email", "tel", "name", "given-name",
+        "family-name", "current-password", "new-password", "one-time-code",
+        "off", "on", "cc-number", "cc-csc", "organization", "street-address",
+        "postal-code", "country", "bday", "sex", "url", "photo", "language",
+        "nickname", "impp", "title", "honorific-prefix", "honorific-suffix",
+        "additional-name", "address-line1", "address-line2", "address-level1",
+        "address-level2", "tel-country-code", "tel-national", "tel-area-code",
+        "tel-local", "tel-extension", "cc-name", "cc-given-name",
+        "cc-family-name", "cc-exp", "cc-exp-month", "cc-exp-year", "cc-type",
+        "transaction-currency", "transaction-amount", "new-username"]) || "other")
+      .slice(0, 8);
+    const reasons = value => (Array.isArray(value) ? value : [])
+      .map(item => pick(item, ["visible", "zero-size", "display-none",
+        "ancestor-display-none", "visibility-hidden",
+        "ancestor-visibility-hidden", "opacity-zero", "ancestor-opacity-zero",
+        "offscreen", "covered", "disabled", "read-only", "small"]))
+      .filter(Boolean).slice(0, 12);
+    const field = item => ({
+      index: int(item.index),
+      type: pick(item.type, ["text", "email", "tel", "number", "password",
+        "search", "url", "hidden"]) || "other",
+      autocomplete: tokens(item.autocomplete),
+      namePresent: bool(item.namePresent), nameKeywords: keywords(item.nameKeywords),
+      idPresent: bool(item.idPresent), idKeywords: keywords(item.idKeywords),
+      label: mask(item.label), labelKeywords: keywords(item.labelKeywords),
+      placeholder: mask(item.placeholder),
+      placeholderKeywords: keywords(item.placeholderKeywords),
+      focused: bool(item.focused),
+      formIndex: int(item.formIndex),
+      anchorDistance: int(item.anchorDistance),
+      roleScores: item.roleScores && typeof item.roleScores === "object" ? {
+        username: num(item.roleScores.username),
+        currentPassword: num(item.roleScores.currentPassword),
+        newPassword: num(item.roleScores.newPassword)
+      } : null,
+      visibility: item.visibility && typeof item.visibility === "object" ? {
+        eligible: bool(item.visibility.eligible),
+        rendered: bool(item.visibility.rendered),
+        inViewport: bool(item.visibility.inViewport),
+        covered: bool(item.visibility.covered),
+        width: int(item.visibility.width), height: int(item.visibility.height),
+        display: typeof item.visibility.display === "string" &&
+          /^[a-z-]+$/.test(item.visibility.display) ? item.visibility.display : null,
+        visibility: pick(item.visibility.visibility,
+          ["visible", "hidden", "collapse"]),
+        opacity: num(item.visibility.opacity),
+        disabled: bool(item.visibility.disabled),
+        readOnly: bool(item.visibility.readOnly),
+        reasons: reasons(item.visibility.reasons)
+      } : null
+    });
+    const hypothesis = item => ({
+      kind: pick(item.kind, ["login", "register", "change", "two-step"]),
+      score: num(item.score),
+      anchorIndex: int(item.anchorIndex),
+      usernameIndex: int(item.usernameIndex),
+      targetIndices: (Array.isArray(item.targetIndices) ? item.targetIndices : [])
+        .map(int).filter(value => value !== null).slice(0, 4),
+      marginToNext: num(item.marginToNext),
+      decisive: bool(item.decisive),
+      rejectionReason: pick(item.rejectionReason,
+        ["below-threshold", "margin-too-small", "outscored",
+          "register-for-general-fill"])
+    });
+    const decision = item => item && typeof item === "object" ? {
+      action: pick(item.action, ["fill", "generate", "save", "inspect"]),
+      outcome: pick(item.outcome, ["fill", "fill-username", "generate",
+        "capture-shape", "refuse", "depends-on-field-values"]),
+      reason: pick(item.reason, ["otp", "register", "ambiguous", "low",
+        "form", "current", "single"]),
+      bestKind: pick(item.bestKind, ["login", "register", "change", "two-step"]),
+      bestScore: num(item.bestScore), runnerUpScore: num(item.runnerUpScore),
+      margin: num(item.margin), threshold: 90, marginThreshold: 15,
+      decisive: bool(item.decisive),
+      valueDependent: bool(item.valueDependent)
+    } : null;
+    const embedded = item => {
+      if (!validOrigin(item.origin)) throw new Error("frame-origin");
+      return { origin: item.origin, enabled: bool(item.enabled),
+        inspected: bool(item.inspected), width: int(item.width),
+        height: int(item.height), visible: bool(item.visible),
+        loginHint: bool(item.loginHint) };
+    };
+    const frames = (input.inspectedFrames || []).map(entry => {
+      const structure = entry.structure || {};
+      if (!validOrigin(structure.origin)) throw new Error("frame-origin");
+      return {
+        frameId: int(entry.frameId), origin: structure.origin,
+        top: bool(structure.top), enabled: bool(entry.enabled),
+        inspected: true,
+        pageHints: structure.pageHints && typeof structure.pageHints === "object" ? {
+          loginPath: bool(structure.pageHints.loginPath),
+          registerPath: bool(structure.pageHints.registerPath),
+          changePasswordPath: bool(structure.pageHints.changePasswordPath)
+        } : null,
+        anchorIndex: int(structure.anchorIndex),
+        fieldCount: int(structure.fieldCount),
+        truncatedFieldCount: int(structure.truncatedFieldCount) || 0,
+        fields: (Array.isArray(structure.fields) ? structure.fields : [])
+          .slice(0, 60).map(field),
+        hypotheses: (Array.isArray(structure.hypotheses) ? structure.hypotheses : [])
+          .slice(0, 16).map(hypothesis),
+        bestByKind: structure.bestByKind &&
+            typeof structure.bestByKind === "object" ? {
+          login: num(structure.bestByKind.login),
+          register: num(structure.bestByKind.register),
+          change: num(structure.bestByKind.change),
+          "two-step": num(structure.bestByKind["two-step"])
+        } : null,
+        decision: decision(structure.decision),
+        embeddedFrames: (Array.isArray(structure.embeddedFrames)
+          ? structure.embeddedFrames : []).slice(0, 20).map(item =>
+            embedded({ ...item, enabled: (input.embeddedFrames || [])
+              .some(frame => frame.origin === item.origin && frame.enabled),
+              inspected: (input.inspectedFrames || [])
+                .some(frame => frame.structure?.origin === item.origin) }))
+      };
+    });
+    if (!frames.length) throw new Error("no-frame");
+    const embeddedFrames = (input.embeddedFrames || []).slice(0, 20).map(embedded);
+    return {
+      schema: "argovault-form-structure", schemaVersion: 1,
+      extensionVersion: typeof input.extensionVersion === "string" &&
+        /^[0-9.]+$/.test(input.extensionVersion) ? input.extensionVersion : null,
+      action: pick(input.action, ["fill", "generate", "save", "inspect"]),
+      origin: input.origin,
+      frameCount: frames.length,
+      embeddedFrameCount: embeddedFrames.length,
+      frames, embeddedFrames
+    };
+  },
   // Pick exactly one frame from inspection entries ({frameId, result}) of
   // every accessible frame. Only frames whose origin the user enabled (and
   // still permits) are usable; the record lookup is keyed by that frame
@@ -98,7 +289,7 @@ globalThis.ArgoVaultFill = {
           needEnable.add(frameOrigin);
     return { needEnable: [...needEnable].slice(0, 4) };
   },
-  page: function (mode, origin, user, password) {
+  page: function (mode, origin, user, password, options) {
     if (location.protocol !== "https:" || (origin && location.origin !== origin))
       return { ok: false, reason: "origin", frameOrigin: location.origin };
     // A field counts as visible only when it is rendered with a real size
@@ -173,8 +364,9 @@ globalThis.ArgoVaultFill = {
       return node;
     };
     const active = deepActive();
-    const fields = collectInputs().filter(field =>
-      field instanceof HTMLInputElement && visible(field));
+    const allInputs = collectInputs().filter(field =>
+      field instanceof HTMLInputElement);
+    const fields = allInputs.filter(field => visible(field));
     const indexOf = field => fields.indexOf(field);
     const tokens = field => String(field.autocomplete || "").toLowerCase().split(/\s+/).filter(Boolean);
     const setValue = (field, value) => {
@@ -500,7 +692,10 @@ globalThis.ArgoVaultFill = {
       return "form";
     };
 
-    if (mode === "inspectGenerate" || mode === "generate") {
+    // The generated-password choice, shared by the generate modes and the
+    // structure export so the exported decision is the one the popup
+    // acted on.
+    const generateChoice = () => {
       const rankedGenerate = hypotheses.find(item =>
         item.kind === "register" || item.kind === "change");
       // The group holding the focused new-password field wins for a
@@ -552,15 +747,277 @@ globalThis.ArgoVaultFill = {
             item.targets.every(field => focusedBest.targets.includes(field))));
         if (blocked) focusedBest = null;
       }
-      const generateBest = focusedBest ||
+      return focusedBest ||
         (rankedGenerate && rankedGenerate === best && decisive ? rankedGenerate : null);
+    };
+    const generateReason = () => {
+      const singlePlain = best?.kind === "login" && !best.username &&
+        !tokens(best.anchor).includes("current-password") &&
+        !currentKw.test(roleText(best.anchor));
+      return best?.kind === "login" && decisive
+        ? (singlePlain ? "single" : "current") : refuseReason();
+    };
+
+    if (mode === "structure") {
+      // De-identified form structure for debugging recognition. This
+      // branch never reads a candidate field's value: hypotheses above
+      // were scored from type, autocomplete, wording, placement and
+      // button captions only, and everything exported here is shape,
+      // keyword classification, masked label/placeholder snippets and
+      // scores. The popup whitelist-rebuilds and re-masks this before
+      // the clipboard, and drops frames whose origin is not enabled.
+      const action = ["fill", "generate", "save", "inspect"]
+        .includes(options?.action) ? options.action : "inspect";
+      const knownUsernames = (Array.isArray(options?.knownUsernames)
+        ? options.knownUsernames : []).slice(0, 20)
+        .map(name => String(name || "").slice(0, 200)).filter(Boolean);
+      const maskText = text => {
+        const clean = String(text || "").replace(/\s+/g, " ").trim();
+        if (!clean) return "";
+        const lower = clean.toLowerCase();
+        const known = knownUsernames.some(name => {
+          const value = name.trim().toLowerCase();
+          return value && (value.length >= 3
+            ? lower.includes(value) : lower === value);
+        });
+        if (known || /[^\s@]+@[^\s@]+\.[^\s@]+/.test(clean) ||
+            /(?:[0-9\uFF10-\uFF19][\s-]?){5}[0-9\uFF10-\uFF19]/.test(clean))
+          return "[已遮蔽]";
+        return [...clean].slice(0, 30).join("");
+      };
+      const keywordList = ["current-password", "new-password",
+        "one-time-code", "password", "passwd", "pwd", "current", "new",
+        "confirm", "repeat", "username", "user", "account", "login",
+        "logon", "sign-in", "signin", "register", "signup", "email",
+        "e-mail", "phone", "mobile", "captcha", "otp", "verification",
+        "code", "search", "query", "member", "auth", "帳號", "密碼",
+        "目前", "新密碼", "確認密碼", "驗證碼", "信箱", "電子信箱",
+        "手機", "搜尋", "登入", "註冊", "變更"];
+      const keywordsOf = text => {
+        const lower = String(text || "").toLowerCase();
+        return keywordList.filter(keyword => lower.includes(keyword));
+      };
+      const labelText = field => {
+        const parts = [attr(field, "aria-label")];
+        for (const id of attr(field, "aria-labelledby").split(/\s+/).filter(Boolean))
+          parts.push(document.getElementById?.(id)?.textContent);
+        if (field.labels) for (const label of field.labels)
+          parts.push(label.textContent);
+        if (!parts.some(Boolean)) {
+          for (let node = field.parentElement, depth = 0; node && depth < 3;
+               node = node.parentElement, depth++) {
+            const inputs = node.querySelectorAll?.("input");
+            if (inputs && inputs.length === 1 && node.textContent &&
+                node.textContent.length <= 120) {
+              parts.push(node.textContent);
+              break;
+            }
+            if (inputs && inputs.length > 1) break;
+          }
+        }
+        return parts.filter(Boolean).join(" ");
+      };
+      const visibilityInfo = field => {
+        const rect = rectOf(field);
+        const reasons = [];
+        let display = null, visibility = null, opacity = null;
+        let rendered = !!rect;
+        if (!rect) reasons.push("zero-size");
+        if (typeof getComputedStyle === "function") {
+          for (let node = field, depth = 0; node && depth < 12;
+               node = node.parentElement, depth++) {
+            const style = getComputedStyle(node);
+            if (!style) break;
+            if (node === field) {
+              display = style.display || null;
+              visibility = style.visibility || null;
+              opacity = style.opacity === undefined || style.opacity === ""
+                ? null : Number(style.opacity);
+            }
+            const prefix = node === field ? "" : "ancestor-";
+            if (style.display === "none") {
+              reasons.push(prefix + "display-none");
+              rendered = false;
+            }
+            if (style.visibility === "hidden" ||
+                style.visibility === "collapse") {
+              reasons.push(prefix + "visibility-hidden");
+              rendered = false;
+            }
+            if (Number(style.opacity) === 0) {
+              reasons.push(prefix + "opacity-zero");
+              rendered = false;
+            }
+          }
+        }
+        const viewport = rendered && inViewport(field);
+        const covered = viewport && !uncovered(field);
+        if (rendered && !viewport) reasons.push("offscreen");
+        if (covered) reasons.push("covered");
+        if (rect && rect.width !== undefined &&
+            (rect.width < 40 || rect.height < 12)) reasons.push("small");
+        if (field.disabled) reasons.push("disabled");
+        if (field.readOnly) reasons.push("read-only");
+        if (!reasons.length) reasons.push("visible");
+        return { eligible: visible(field), rendered, inViewport: viewport,
+          covered,
+          width: rect && rect.width !== undefined ? Math.round(rect.width) : null,
+          height: rect && rect.height !== undefined
+            ? Math.round(rect.height) : null,
+          display, visibility, opacity,
+          disabled: !!field.disabled, readOnly: !!field.readOnly, reasons };
+      };
+      const candidateTypes = ["text", "email", "tel", "number", "password",
+        "search", "url", "hidden"];
+      const candidates = allInputs.filter(field =>
+        candidateTypes.includes(field.type));
+      const candidateIndex = new Map(candidates.map((field, index) =>
+        [field, index]));
+      const anchorField = best?.anchor || passAnchors[0] || null;
+      const formIndices = new Map();
+      const formIndexOf = field => {
+        if (!field.form) return null;
+        if (!formIndices.has(field.form))
+          formIndices.set(field.form, formIndices.size);
+        return formIndices.get(field.form);
+      };
+      const roundScore = value => value <= -900 ? null
+        : Math.round(value * 10) / 10;
+      const exportedFields = candidates.slice(0, 60).map((field, index) => {
+        const label = labelText(field);
+        const placeholder = String(field.placeholder || "");
+        const eligible = visible(field);
+        return {
+          index, type: field.type,
+          autocomplete: tokens(field).map(token =>
+            ["username", "email", "tel", "name", "given-name", "family-name",
+              "current-password", "new-password", "one-time-code", "off",
+              "on"].includes(token) ? token : "other"),
+          namePresent: !!field.name, nameKeywords: keywordsOf(field.name),
+          idPresent: !!field.id, idKeywords: keywordsOf(field.id),
+          label: maskText(label), labelKeywords: keywordsOf(label),
+          placeholder: maskText(placeholder),
+          placeholderKeywords: keywordsOf(placeholder),
+          focused: field === active,
+          formIndex: formIndexOf(field),
+          anchorDistance: anchorField && candidateIndex.has(anchorField)
+            ? index - candidateIndex.get(anchorField) : null,
+          roleScores: eligible ? {
+            username: roundScore(userScore(field,
+              anchorField && field !== anchorField ? anchorField : null)),
+            currentPassword: roundScore(passwordScore(field, "current")),
+            newPassword: roundScore(passwordScore(field, "new"))
+          } : null,
+          visibility: visibilityInfo(field)
+        };
+      });
+      const kindName = kind => kind === "user" ? "two-step" : kind;
+      const exportedHypotheses = hypotheses.slice(0, 16).map((item, index) => ({
+        kind: kindName(item.kind),
+        score: Math.round(item.score * 10) / 10,
+        anchorIndex: candidateIndex.has(item.anchor)
+          ? candidateIndex.get(item.anchor) : null,
+        usernameIndex: item.username && candidateIndex.has(item.username)
+          ? candidateIndex.get(item.username) : null,
+        targetIndices: (item.targets || [])
+          .filter(field => candidateIndex.has(field))
+          .map(field => candidateIndex.get(field)),
+        marginToNext: hypotheses[index + 1]
+          ? Math.round((item.score - hypotheses[index + 1].score) * 10) / 10
+          : null,
+        decisive: item === best && !!decisive,
+        rejectionReason: item === best && decisive
+          ? (item.kind === "register" ? "register-for-general-fill" : null)
+          : item.score < 90 ? "below-threshold"
+          : item !== best ? "outscored" : "margin-too-small"
+      }));
+      const bestByKind = { login: null, register: null, change: null,
+        "two-step": null };
+      for (const item of hypotheses) {
+        const kind = kindName(item.kind);
+        if (bestByKind[kind] === null)
+          bestByKind[kind] = Math.round(item.score * 10) / 10;
+      }
+      let outcome, reason = null, valueDependent = false;
+      if (action === "generate") {
+        outcome = generateChoice() ? "generate" : "refuse";
+        if (outcome === "refuse") reason = generateReason();
+      } else if (action === "save") {
+        // Capture can also accept a filled pair that is not decisive;
+        // that depends on field values this export never reads, so it
+        // is reported as value-dependent instead of guessed.
+        if (best && decisive) outcome = "capture-shape";
+        else {
+          outcome = "depends-on-field-values";
+          reason = refuseReason();
+          valueDependent = true;
+        }
+      } else if (best && decisive && best.kind === "user") {
+        outcome = "fill-username";
+      } else if (best && decisive &&
+          (best.kind === "login" || best.kind === "change")) {
+        outcome = "fill";
+      } else {
+        outcome = "refuse";
+        reason = refuseReason();
+      }
+      const embeddedFrames = [];
+      let embeddedFrameCount = 0;
+      if (typeof URL === "function") {
+        for (const frame of document.querySelectorAll("iframe") || []) {
+          let url;
+          try { url = new URL(frame.src); } catch { continue; }
+          if (url.protocol !== "https:") continue;
+          embeddedFrameCount++;
+          if (embeddedFrames.length >= 20) continue;
+          const rect = rectOf(frame);
+          embeddedFrames.push({
+            origin: url.origin,
+            width: rect && rect.width !== undefined
+              ? Math.round(rect.width) : null,
+            height: rect && rect.height !== undefined
+              ? Math.round(rect.height) : null,
+            visible: !!rect && visible(frame),
+            loginHint: /login|signin|sign-in|auth|登入/i
+              .test(url.href + " " + (frame.title || ""))
+          });
+        }
+      }
+      const path = location.pathname || "";
+      return done({ ok: true, kind: "structure", structure: {
+        origin: location.origin, top: window.top === window,
+        pageHints: {
+          loginPath: /login|signin|sign-in/i.test(path),
+          registerPath: /register|signup|sign-up|join/i.test(path),
+          changePasswordPath: /change[ _-]?password|password[ _-]?change/i
+            .test(path)
+        },
+        anchorIndex: anchorField && candidateIndex.has(anchorField)
+          ? candidateIndex.get(anchorField) : null,
+        fieldCount: candidates.length,
+        truncatedFieldCount: Math.max(0, candidates.length - 60),
+        fields: exportedFields,
+        hypotheses: exportedHypotheses,
+        bestByKind,
+        decision: {
+          action, outcome, reason,
+          bestKind: best ? kindName(best.kind) : null,
+          bestScore: best ? Math.round(best.score * 10) / 10 : null,
+          runnerUpScore: runnerUp
+            ? Math.round(runnerUp.score * 10) / 10 : null,
+          margin: best ? Math.round(margin * 10) / 10 : null,
+          threshold: 90, marginThreshold: 15, decisive: !!decisive,
+          valueDependent
+        },
+        embeddedFrames, embeddedFrameCount
+      } });
+    }
+
+    if (mode === "inspectGenerate" || mode === "generate") {
+      const generateBest = generateChoice();
       if (!generateBest) {
-        const singlePlain = best?.kind === "login" && !best.username &&
-          !tokens(best.anchor).includes("current-password") &&
-          !currentKw.test(roleText(best.anchor));
         return done({ ok: false, score: best ? Math.round(best.score) : 0,
-          reason: best?.kind === "login" && decisive
-            ? (singlePlain ? "single" : "current") : refuseReason() });
+          reason: generateReason() });
       }
       const targets = generateBest.targets;
       // Inspection runs in every accessible frame, so it must not carry
