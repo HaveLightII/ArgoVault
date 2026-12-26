@@ -56,7 +56,24 @@ globalThis.ArgoVaultFill = {
         (item.inspected.frameWidth >= 200 && item.inspected.frameHeight >= 200)));
     const focused = usable.filter(item => item.inspected.focused);
     if (focused.length === 1) return { chosen: focused[0] };
-    if (focused.length > 1) return { ambiguous: true };
+    if (focused.length > 1) {
+      // Every document keeps its own activeElement, so a field clicked
+      // earlier in another frame still reports focused after the user
+      // clicks into this one (document.hasFocus is gone once the popup
+      // opens, so it cannot tell the stale one apart). The focused top
+      // frame wins when its form scores at least as well as the other
+      // focused frames; otherwise a clearly higher score wins, and
+      // equally plausible focused frames stay ambiguous.
+      const scoreOf = item => typeof item.inspected.score === "number"
+        ? item.inspected.score : 0;
+      const ranked = [...focused].sort((a, b) => scoreOf(b) - scoreOf(a));
+      const topFocused = focused.find(item => item.top);
+      if (topFocused && scoreOf(topFocused) >= scoreOf(ranked[0]))
+        return { chosen: topFocused };
+      if (scoreOf(ranked[0]) - scoreOf(ranked[1]) >= 25)
+        return { chosen: ranked[0] };
+      return { ambiguous: true };
+    }
     let pool = usable;
     if (preferPassword && pool.some(item => item.inspected.hasPassword))
       pool = pool.filter(item => item.inspected.hasPassword);
@@ -342,7 +359,14 @@ globalThis.ArgoVaultFill = {
       const userPart = user.field ? user.score : 0;
       const others = clusterPasswords(anchor);
       const after = others.filter(field => indexOf(field) > indexOf(anchor));
-      const focusedPart = [anchor, user.field, ...others].includes(active) ? 60 : 0;
+      // Focus only counts for a reading that explains the focused field
+      // (its anchor, username or fill targets). A competing reading that
+      // merely shares a cluster with the focused field -- a header
+      // sign-in merged with a set-a-new-password pair in one form or in
+      // formless markup -- must not borrow the focus bonus, or the group
+      // the user actually clicked into cannot win.
+      const focusedPart = explained =>
+        active && [anchor, user.field, ...explained].includes(active) ? 60 : 0;
       // Unexplained password fields sink a reading, but an off-screen or
       // covered block (a hidden registration panel) counts for far less
       // than a visible confirmation field beside the anchor.
@@ -361,7 +385,7 @@ globalThis.ArgoVaultFill = {
       // unexplained ones (a confirmation field, a second form merged into
       // one cluster) sink the sign-in reading.
       hypotheses.push({ kind: "login", anchor, username: user.field,
-        score: current + userPart + (user.field ? 0 : 25) + canonical + focusedPart +
+        score: current + userPart + (user.field ? 0 : 25) + canonical + focusedPart([]) +
           contextScore(anchor, "login") - unexplained([]) - otpPenalty });
       // Change-password: current anchor first, then one or two new fields
       // with new-password evidence (token or wording on either side).
@@ -378,7 +402,7 @@ globalThis.ArgoVaultFill = {
           score: current + userPart * 0.6 +
             newFields.reduce((sum, field) => sum + passwordScore(field, "new"), 0) /
               newFields.length +
-            canonical + focusedPart + contextScore(anchor, "change") + 20 -
+            canonical + focusedPart(newFields) + contextScore(anchor, "change") + 20 -
             unexplained(newFields) - otpPenalty });
       }
       // Registration: anchor is a new password, optionally with a
@@ -391,7 +415,7 @@ globalThis.ArgoVaultFill = {
         targets: confirm ? [anchor, confirm] : [anchor],
         score: fresh + (confirm ? passwordScore(confirm, "new") * 0.8 + 30
           : tokens(anchor).includes("new-password") ? -5 : -30) +
-          userPart * 0.8 + canonical + focusedPart +
+          userPart * 0.8 + canonical + focusedPart(confirm ? [confirm] : []) +
           contextScore(anchor, "register") -
           unexplained(confirm ? [confirm] : []) - otpPenalty });
     }
@@ -459,9 +483,51 @@ globalThis.ArgoVaultFill = {
     };
 
     if (mode === "inspectGenerate" || mode === "generate") {
-      const generateBest = hypotheses.find(item =>
+      const rankedGenerate = hypotheses.find(item =>
         item.kind === "register" || item.kind === "change");
-      if (!generateBest || generateBest !== best || !decisive) {
+      // The group holding the focused new-password field wins for a
+      // generated password, even when another sign-in form (or a
+      // change-password reading of that sign-in password plus this pair,
+      // as on a set-a-new-password page beside a header sign-in) scores
+      // as well: the user clicked into this pair and explicitly asked
+      // for a generated password. Competing readings that fill the same
+      // targets do not block it, and neither do readings of other
+      // groups that do not explain the focused field. Without focus the
+      // usual threshold-and-margin rule applies unchanged, so several
+      // equally plausible groups are still refused. A lone field needs
+      // new-password evidence, and a password-typed one-time-code field
+      // in the cluster keeps its hard refusal.
+      const focusedCandidates = hypotheses.filter(item =>
+        (item.kind === "register" || item.kind === "change") &&
+        item.targets.includes(active) && item.score >= 90 &&
+        (item.targets.length === 2 ||
+          tokens(item.anchor).includes("new-password") ||
+          newKw.test(textOf(item.anchor)) || confirmKw.test(textOf(item.anchor))) &&
+        !(otpInCluster(item.anchor) && fields.some(field =>
+          isOtpField(field) && field.type === "password")));
+      let focusedBest = focusedCandidates[0] || null;
+      if (focusedBest) {
+        const anchorFocused = focusedCandidates.find(item =>
+          item.kind === "register" && item.anchor === active);
+        if (anchorFocused && anchorFocused.score >= focusedBest.score - 15 &&
+            anchorFocused.targets.length === focusedBest.targets.length &&
+            anchorFocused.targets.every(field => focusedBest.targets.includes(field)))
+          focusedBest = anchorFocused;
+        // A competing grouping that also starts at the focused field,
+        // or scores clearly higher with different targets, still
+        // blocks; one that merely takes the focused field as its
+        // confirmation field does not, because clicking the first field
+        // of the pair is the user's indication of where the pair starts.
+        const blocked = focusedCandidates.some(item => item !== focusedBest &&
+          item.score > focusedBest.score - 15 &&
+          (item.anchor === active || item.score > focusedBest.score + 15) &&
+          !(item.targets.length === focusedBest.targets.length &&
+            item.targets.every(field => focusedBest.targets.includes(field))));
+        if (blocked) focusedBest = null;
+      }
+      const generateBest = focusedBest ||
+        (rankedGenerate && rankedGenerate === best && decisive ? rankedGenerate : null);
+      if (!generateBest) {
         const singlePlain = best?.kind === "login" && !best.username &&
           !tokens(best.anchor).includes("current-password") &&
           !currentKw.test(textOf(best.anchor));

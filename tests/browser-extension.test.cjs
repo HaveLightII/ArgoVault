@@ -36,7 +36,7 @@ function worker({ granted = true, enabled = true, enabledSites = null } = {}) {
 
 test('native host trusts the bundled extension ID', () => {
   assert.ok(source('src-tauri/src/browser/mod.rs').includes('"' + extension + '"'));
-  assert.equal(manifest.version, '1.2.3');
+  assert.equal(manifest.version, '1.2.4');
   assert.deepEqual(manifest.optional_host_permissions, ['https://*/*']);
   assert.equal(manifest.host_permissions, undefined);
 });
@@ -491,6 +491,137 @@ test('double sign-in forms pick the focused or uncovered group only', () => {
   assert.equal(generate('generate', origin, '', 'Generated-9!').ok, true);
   assert.deepEqual([register[1].value, register[2].value], ['Generated-9!', 'Generated-9!']);
   assert.equal(signIn[1].value, '');
+});
+
+
+test('focused set-a-new-password group wins beside a sign-in form or frame', () => {
+  class FakeInput {
+    constructor(type, opts = {}) {
+      this.type = type; this.autocomplete = opts.autocomplete || '';
+      this.placeholder = opts.placeholder || ''; this.name = opts.name || '';
+      this.id = ''; this.title = ''; this.value = opts.value || '';
+      this.disabled = false; this.readOnly = !!opts.readOnly; this.form = null;
+      this.rect = { ...opts.rect, right: opts.rect.left + opts.rect.width,
+        bottom: opts.rect.top + opts.rect.height };
+      this.style = { display: 'block', visibility: 'visible', opacity: '1' };
+      this.parentElement = null; this.labels = [];
+    }
+    getClientRects() { return [this.rect]; }
+    contains() { return false; }
+    dispatchEvent() {}
+    focus() { this.focused = true; }
+    getAttribute() { return null; }
+  }
+  const at = top => ({ left: 400, top, width: 400, height: 44 });
+  const run = (inputs, { active = null, forms = null } = {}) => {
+    if (forms) forms.forEach(group => {
+      const form = { elements: group, querySelectorAll: () => [], textContent: '' };
+      group.forEach(input => { input.form = form; });
+    });
+    const context = {
+      HTMLInputElement: FakeInput,
+      Event: class { constructor(type) { this.type = type; } },
+      URL,
+      getComputedStyle: node => node.style ||
+        { display: 'block', visibility: 'visible', opacity: '1' },
+      document: {
+        querySelectorAll: selector => selector === 'iframe' ? [] : inputs,
+        activeElement: active,
+        elementFromPoint: (x, y) => inputs.find(input =>
+          x >= input.rect.left && x < input.rect.right &&
+          y >= input.rect.top && y < input.rect.bottom) || { overlay: true }
+      },
+      location: { origin, protocol: 'https:', pathname: '/account' },
+      innerWidth: 1400, innerHeight: 900
+    };
+    context.window = context;
+    context.top = context;
+    vm.runInNewContext(source('browser-extension/fill.js'), context);
+    return vm.runInNewContext(`(${context.ArgoVaultFill.page.toString()})`, context);
+  };
+  // Set-a-new-password page beside a header sign-in form: the account is
+  // shown read-only, then new + confirmation fields, with no
+  // autocomplete tokens. The sign-in password plus the pair also reads
+  // as a change-password form, which used to tie with the register
+  // reading and refuse as ambiguous even after clicking the new field.
+  const bga = () => {
+    const loginUser = new FakeInput('text', { placeholder: 'Username', name: 'username', rect: at(10) });
+    const loginPass = new FakeInput('password', { placeholder: 'Password', name: 'password', rect: at(60) });
+    const account = new FakeInput('text', { placeholder: 'Account', name: 'account',
+      readOnly: true, value: 'player1', rect: at(300) });
+    const newPass = new FakeInput('password', { placeholder: 'New password', name: 'new_password', rect: at(360) });
+    const confirm = new FakeInput('password', { placeholder: 'Confirm new password', name: 'confirm_password', rect: at(420) });
+    return { login: [loginUser, loginPass], set: [account, newPass, confirm],
+      inputs: [loginUser, loginPass, account, newPass, confirm], newPass, confirm, loginPass, account };
+  };
+  for (const layout of ['same-form', 'formless', 'separate-forms']) {
+    const page = bga();
+    const forms = layout === 'same-form' ? [page.inputs]
+      : layout === 'separate-forms' ? [page.login, page.set] : null;
+    const fn = run(page.inputs, { active: page.newPass, forms });
+    const info = fn('inspectGenerate', origin);
+    assert.deepEqual([info.ok, info.count, info.hasCurrent, info.focused],
+      [true, 2, false, true], layout);
+    assert.equal(fn('generate', origin, '', 'Generated-8!').ok, true, layout);
+    assert.deepEqual([page.newPass.value, page.confirm.value],
+      ['Generated-8!', 'Generated-8!'], layout);
+    assert.deepEqual([page.loginPass.value, page.account.value], ['', 'player1'], layout);
+  }
+  // Without focus, several equally plausible groups are still refused:
+  // two identical register groups, and an unlabelled sign-in pair beside
+  // an unlabelled pair in one form.
+  const pair = top => [
+    new FakeInput('text', { placeholder: 'Username', rect: at(top) }),
+    new FakeInput('password', { placeholder: 'New password', rect: at(top + 60) }),
+    new FakeInput('password', { placeholder: 'Confirm new password', rect: at(top + 120) })];
+  const first = pair(10), second = pair(300);
+  const twoGroups = run([...first, ...second], { forms: [first, second] });
+  assert.deepEqual([twoGroups('inspectGenerate', origin).ok,
+    twoGroups('inspectGenerate', origin).reason], [false, 'ambiguous']);
+  assert.equal(twoGroups('generate', origin, '', 'Generated-8!').ok, false);
+  // Clicking into the second group makes that group the target.
+  const focusedSecond = run([...first, ...second],
+    { active: second[1], forms: [first, second] });
+  assert.equal(focusedSecond('generate', origin, '', 'Generated-8!').ok, true);
+  assert.deepEqual([second[1].value, second[2].value, first[1].value, first[2].value],
+    ['Generated-8!', 'Generated-8!', '', '']);
+  const plain = [
+    new FakeInput('text', { rect: at(10) }),
+    new FakeInput('password', { rect: at(60) }),
+    new FakeInput('text', { readOnly: true, value: 'player1', rect: at(300) }),
+    new FakeInput('password', { rect: at(360) }),
+    new FakeInput('password', { rect: at(420) })];
+  assert.equal(run(plain, { forms: [plain] })('inspectGenerate', origin).reason,
+    'ambiguous');
+  // Embedded frames: a stale focused field in another frame (each
+  // document keeps its own activeElement) does not make the focused
+  // top frame ambiguous, and a clearly higher-scoring focused frame
+  // still wins; equally plausible focused frames stay ambiguous.
+  const context = { URL };
+  vm.runInNewContext(source('browser-extension/fill.js'), context);
+  const choose = context.ArgoVaultFill.chooseFrame;
+  const frameOrigin = 'https://frame.example.test';
+  const entry = (frameId, frameSite, score) => ({ frameId,
+    result: { ok: true, kind: 'generate', frameOrigin: frameSite, score,
+      frameWidth: 560, frameHeight: 680, focused: true, frames: [] } });
+  assert.equal(choose([entry(0, origin, 359), entry(4, frameOrigin, 300)],
+    origin, [origin, frameOrigin]).chosen.frameId, 0);
+  assert.equal(choose([entry(0, origin, 300), entry(4, frameOrigin, 359)],
+    origin, [origin, frameOrigin]).chosen.frameId, 4);
+  assert.equal(choose([entry(4, frameOrigin, 359),
+    entry(5, 'https://other.example.test', 359)],
+    origin, [origin, frameOrigin, 'https://other.example.test']).ambiguous, true);
+  // The generated fill keeps the app in the foreground for the save
+  // dialog: completion defers returning to the browser, and the dialog
+  // timeout is 90 seconds in both the frontend and the Rust ticket.
+  const html = source('src/index.html');
+  assert.ok(html.includes(
+    'invoke("browser_generate_complete",{id:req.id,password,keepOpen:true})'));
+  assert.ok(html.includes('closeSiteSave("儲存請求已失效，請重新提交網站表單。")}},90000)'));
+  const rust = source('src-tauri/src/browser/mod.rs');
+  assert.ok(rust.includes('FinishReturn::HideLaterGenerate'));
+  assert.ok(rust.includes('const GENERATE_HANDOFF: Duration = Duration::from_secs(30);'));
+  assert.ok(rust.includes('const TTL: Duration = Duration::from_secs(90);'));
 });
 
 test('sign-in modal beside a search box fills; embedded frame is reported as a candidate', () => {

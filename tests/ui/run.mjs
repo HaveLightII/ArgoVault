@@ -819,6 +819,22 @@ await step("桌面瀏覽器生成亂數密碼：核對網站後以生成器設�
   const password = complete[1].password;
   assert(password.length >= 12 && password.length <= 64, "生成長度 " + password.length);
   assert(/[a-z]/.test(password) && /[A-Z]/.test(password) && /\d/.test(password), "生成字元類別");
+  // 生成完成延後退到背景（keepOpen）：儲存對話框隨即開啟並保持前景，
+  // 取消後才送 browser_finish 退回瀏覽器；對話框明示 90 秒逾時。
+  assert(complete[1].keepOpen === true, "生成完成應延後退到背景");
+  await page.evaluate(password => {
+    window.__fake.setBrowserRequest({ id: "save-after-gen", kind: "save",
+      url: "https://register.example", user: "", password, generated: true });
+    window.__fake.log.listeners["browser-pending"]();
+  }, password);
+  await page.locator("#dlgSiteSave[open]").waitFor();
+  assert((await page.locator("#siteStatus").innerText()).includes("90 秒"), "儲存逾時明示");
+  assert((await page.locator("#sitePassword").inputValue()) === password, "亂數密碼帶入儲存對話框");
+  await page.click("#siteCancel");
+  await page.locator("#dlgSiteSave[open]").waitFor({ state: "detached" });
+  calls = await page.evaluate(() => window.__fake.log.browser);
+  assert(calls.some(c => Array.isArray(c) && c[0] === "browser_finish" &&
+    c[1].id === "save-after-gen"), "取消儲存後才退回瀏覽器");
 });
 
 await step("儲存對話框選擇既有帳號更新：亂數密碼、搜尋、取消不變更、網站不符警示", async () => {

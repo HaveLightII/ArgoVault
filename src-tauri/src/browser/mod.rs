@@ -17,7 +17,17 @@ use tauri::{AppHandle, Emitter, Manager};
 
 const ORIGIN: &str = "chrome-extension://glegogjdjanaadhibeoinabaejjgfkpm/";
 const HOST: &str = "com.havelight.argovault";
+// Every browser request (fill, generate, save) expires after 90 seconds:
+// the ticket stops being claimable and finishing it returns the app to
+// the background. The frontend save dialog has the same 90-second
+// timeout, so a generated password must be saved within that window.
 const TTL: Duration = Duration::from_secs(90);
+// After a generated password is handed to the extension, the app stays in
+// the foreground for the save dialog that follows the fill. If that save
+// request never arrives (the fill failed in the page), the app returns
+// to the background after this handoff window instead of staying up;
+// the popup can then retry saving, which brings the app forward again.
+const GENERATE_HANDOFF: Duration = Duration::from_secs(30);
 
 fn invalid() -> io::Error { io::Error::other("invalid browser message") }
 // An embedded-frame marker is only meaningful across origins: the top
@@ -119,17 +129,30 @@ struct Ticket {
     login: Option<Login>, reply: Option<mpsc::Sender<Option<Credential>>>, until: Instant,
     return_to_browser: bool,
 }
+struct InboxState {
+    ticket: Option<Ticket>,
+    // 亂數密碼已交給擴充功能、儲存對話框尚未關閉：退到背景延後到儲存
+    // 對話框完成／取消／逾時（save ticket 的 finish），或交接逾時且儲存
+    // 請求未到達時。與 ticket 同一把鎖，present 插入 save ticket 與
+    // 交接逾時判定才不會競態。
+    generate_return_pending: bool,
+}
 struct Inbox {
-    ticket: Mutex<Option<Ticket>>,
+    state: Mutex<InboxState>,
     started: Instant,
     // 填入完成但前端還要詢問是否連結網站時，延後退到背景：finish 先記下
     // 待退狀態，前端問完以 browser_return 觸發，避免詢問對話框被隱藏。
     return_pending: std::sync::atomic::AtomicBool,
+    // hide 與 focus 序列化：退到背景與叫回前景不可交錯，否則先叫回的
+    // 儲存對話框會被隨後執行的 hide 蓋掉（亂數填入後 App 消失）。
+    visibility: Mutex<()>,
 }
 impl Default for Inbox {
     fn default() -> Self {
-        Self { ticket: Mutex::new(None), started: Instant::now(),
-            return_pending: std::sync::atomic::AtomicBool::new(false) }
+        Self { state: Mutex::new(InboxState { ticket: None, generate_return_pending: false }),
+            started: Instant::now(),
+            return_pending: std::sync::atomic::AtomicBool::new(false),
+            visibility: Mutex::new(()) }
     }
 }
 
@@ -143,6 +166,35 @@ fn return_action(return_to_browser: bool, keep_open: bool) -> ReturnAction {
         (true, false) => ReturnAction::HideNow,
         (true, true) => ReturnAction::HideLater,
     }
+}
+
+// 一個 ticket 結束（完成／取消／逾時）時的退回判定。亂數生成完成帶
+// keep_open 時延後到儲存對話框：generate 本身不退，之後的 save ticket
+// 結束時才退，即使 save 到達時 App 已在前景（該 ticket 本身判定不退）
+// 也一樣；原本在用 App（return_to_browser 為假）則全程不退。
+#[derive(Debug, PartialEq, Eq)]
+enum FinishReturn { Stay, HideNow, HideLater, HideLaterGenerate }
+fn finish_return(kind: &str, return_to_browser: bool, keep_open: bool,
+                 generate_return_pending: bool) -> FinishReturn {
+    match return_action(return_to_browser, keep_open) {
+        ReturnAction::HideNow => FinishReturn::HideNow,
+        ReturnAction::HideLater if kind == "generate" => FinishReturn::HideLaterGenerate,
+        ReturnAction::HideLater => FinishReturn::HideLater,
+        ReturnAction::Stay if kind == "save" && generate_return_pending => FinishReturn::HideNow,
+        ReturnAction::Stay => FinishReturn::Stay,
+    }
+}
+
+// 亂數交接逾時：儲存請求已到達（有 ticket，儲存對話框開著或即將開啟）
+// 就不退，等該 ticket 結束；未到達才退回瀏覽器。
+fn generate_handoff_expired(generate_return_pending: bool, has_ticket: bool) -> bool {
+    generate_return_pending && !has_ticket
+}
+
+// 儲存請求在亂數交接期間到達時繼承退回意圖：App 為了儲存對話框留在
+// 前景，該 ticket 以視窗狀態判定會誤判為使用者在用 App 而不退。
+fn present_return(kind: &str, computed: bool, generate_return_pending: bool) -> bool {
+    computed || (kind == "save" && generate_return_pending)
 }
 
 // 填入／儲存完成（或取消、逾時）後是否隱藏視窗回到瀏覽器：請求進來前
@@ -167,11 +219,11 @@ pub struct Request {
 #[tauri::command]
 pub fn browser_claim(app: AppHandle) -> Option<Request> {
     let state = app.try_state::<Inbox>()?;
-    let mut slot = state.ticket.lock().ok()?;
-    let ticket = slot.as_mut()?;
+    let mut inbox = state.state.lock().ok()?;
+    let ticket = inbox.ticket.as_mut()?;
     if ticket.until <= Instant::now() {
         if let Some(reply) = ticket.reply.take() { let _ = reply.send(None); }
-        *slot = None;
+        inbox.ticket = None;
         return None;
     }
     let login = ticket.login.take();
@@ -188,11 +240,25 @@ fn finish(app: &AppHandle, id: &str, credential: Option<Credential>) -> bool {
     finish_keeping(app, id, credential, false)
 }
 
+fn hide_serialized(app: &AppHandle, state: &Inbox) {
+    let _guard = state.visibility.lock().unwrap();
+    hide(app);
+}
+
 fn finish_keeping(app: &AppHandle, id: &str, credential: Option<Credential>, keep_open: bool) -> bool {
     let Some(state) = app.try_state::<Inbox>() else { return false; };
-    let ticket = {
-        let mut slot = state.ticket.lock().unwrap();
-        if slot.as_ref().is_some_and(|t| t.id == id) { slot.take() } else { None }
+    let (ticket, action) = {
+        let mut inbox = state.state.lock().unwrap();
+        if inbox.ticket.as_ref().is_some_and(|t| t.id == id) {
+            let ticket = inbox.ticket.take().unwrap();
+            let action = finish_return(ticket.kind, ticket.return_to_browser,
+                keep_open, inbox.generate_return_pending);
+            // 只有亂數交接本身保留待退狀態；其他 ticket 結束（儲存完成／
+            // 取消／逾時、使用者接手 App 的填入等）一律清掉，避免之後
+            // 無關的儲存被誤退。
+            inbox.generate_return_pending = action == FinishReturn::HideLaterGenerate;
+            (Some(ticket), action)
+        } else { (None, FinishReturn::Stay) }
     };
     match ticket {
         Some(ticket) => {
@@ -202,11 +268,32 @@ fn finish_keeping(app: &AppHandle, id: &str, credential: Option<Credential>, kee
             // （deactivate 並把前景還給瀏覽器），其他平台隱藏視窗，見
             // instance::hide。主保管庫的解鎖狀態依既有「切到背景後鎖定」
             // 設定處理，隱藏不降低安全。
-            match return_action(ticket.return_to_browser, keep_open) {
-                ReturnAction::HideNow => hide(app),
-                ReturnAction::HideLater => state.return_pending
+            match action {
+                FinishReturn::HideNow => hide_serialized(app, &state),
+                FinishReturn::HideLater => state.return_pending
                     .store(true, std::sync::atomic::Ordering::SeqCst),
-                ReturnAction::Stay => {}
+                FinishReturn::HideLaterGenerate => {
+                    // 亂數填入後儲存對話框隨即開啟，App 保持前景直到
+                    // 對話框完成／取消／逾時（90 秒）才退；儲存請求
+                    // 若未在交接窗內到達（填入失敗），逾時自動退回，
+                    // popup 可重試儲存。判定與 hide 以 visibility 鎖
+                    // 序列化，save 的 focus 不會被隨後的 hide 蓋掉。
+                    let app2 = app.clone();
+                    thread::spawn(move || {
+                        thread::sleep(GENERATE_HANDOFF);
+                        let Some(state) = app2.try_state::<Inbox>() else { return; };
+                        let _guard = state.visibility.lock().unwrap();
+                        let expired = {
+                            let mut inbox = state.state.lock().unwrap();
+                            let expired = generate_handoff_expired(
+                                inbox.generate_return_pending, inbox.ticket.is_some());
+                            if expired { inbox.generate_return_pending = false; }
+                            expired
+                        };
+                        if expired { hide(&app2); }
+                    });
+                }
+                FinishReturn::Stay => {}
             }
             true
         }
@@ -219,8 +306,8 @@ pub fn browser_finish(app: AppHandle, id: String) { finish(&app, &id, None); }
 
 pub(crate) fn cancel_current(app: &AppHandle) {
     let Some(state) = app.try_state::<Inbox>() else { return; };
-    let mut slot = state.ticket.lock().unwrap();
-    if let Some(ticket) = slot.take() {
+    let mut inbox = state.state.lock().unwrap();
+    if let Some(ticket) = inbox.ticket.take() {
         if let Some(reply) = ticket.reply { let _ = reply.send(None); }
     }
 }
@@ -228,8 +315,8 @@ pub(crate) fn cancel_current(app: &AppHandle) {
 fn complete(app: &AppHandle, id: &str, kind: &str, user: String, password: String, keep_open: bool) -> Result<(), String> {
     let url = {
         let state = app.try_state::<Inbox>().ok_or("unavailable")?;
-        let slot = state.ticket.lock().unwrap();
-        slot.as_ref()
+        let inbox = state.state.lock().unwrap();
+        inbox.ticket.as_ref()
             .filter(|t| t.id == id && t.kind == kind && t.until > Instant::now())
             .map(|t| t.url.clone()).ok_or("expired")?
     };
@@ -249,16 +336,18 @@ pub fn browser_fill_complete(app: AppHandle, id: String, user: String, password:
 pub fn browser_return(app: AppHandle) {
     let Some(state) = app.try_state::<Inbox>() else { return; };
     if state.return_pending.swap(false, std::sync::atomic::Ordering::SeqCst) {
-        hide(&app);
+        hide_serialized(&app, &state);
     }
 }
 
 #[tauri::command]
-pub fn browser_generate_complete(app: AppHandle, id: String, password: String) -> Result<(), String> {
+pub fn browser_generate_complete(app: AppHandle, id: String, password: String, keep_open: Option<bool>) -> Result<(), String> {
     // The generator length setting is clamped to 12..=64 in the frontend;
-    // anything else is not a password this app generated.
+    // anything else is not a password this app generated. keep_open defers
+    // returning to the browser until the save dialog that follows the
+    // fill closes, is cancelled, or times out (see finish_return).
     if !(12..=64).contains(&password.chars().count()) { return Err("invalid".into()); }
-    complete(&app, &id, "generate", String::new(), password, false)
+    complete(&app, &id, "generate", String::new(), password, keep_open.unwrap_or(false))
 }
 
 fn present(app: &AppHandle, parsed: Parsed) -> Vec<u8> {
@@ -281,14 +370,19 @@ fn present(app: &AppHandle, parsed: Parsed) -> Vec<u8> {
     let summoned = inbox.started.elapsed() < Duration::from_secs(20);
     let return_to_browser = should_return(visible, focused, minimized, summoned);
     {
-        let mut slot = inbox.ticket.lock().unwrap();
-        if slot.as_ref().is_some_and(|t| t.until > Instant::now()) { return vec![0]; }
-        if let Some(old) = slot.take() {
+        let mut state = inbox.state.lock().unwrap();
+        if state.ticket.as_ref().is_some_and(|t| t.until > Instant::now()) { return vec![0]; }
+        if let Some(old) = state.ticket.take() {
             if let Some(reply) = old.reply { let _ = reply.send(None); }
         }
-        *slot = Some(Ticket { id: id.clone(), kind, url, top_url, step, login, reply, until: Instant::now() + TTL, return_to_browser });
+        let return_to_browser = present_return(kind, return_to_browser,
+            state.generate_return_pending);
+        state.ticket = Some(Ticket { id: id.clone(), kind, url, top_url, step, login, reply, until: Instant::now() + TTL, return_to_browser });
     }
-    focus(app);
+    {
+        let _guard = inbox.visibility.lock().unwrap();
+        focus(app);
+    }
     let _ = app.emit_to("main", "browser-pending", ());
     let app2 = app.clone(); let id2 = id.clone();
     thread::spawn(move || { thread::sleep(TTL); finish(&app2, &id2, None); });
@@ -470,6 +564,33 @@ mod tests {
         assert_eq!(return_action(false, true), ReturnAction::Stay);
         assert_eq!(return_action(true, false), ReturnAction::HideNow);
         assert_eq!(return_action(true, true), ReturnAction::HideLater);
+    }
+    #[test]
+    fn generated_fill_keeps_app_until_save_dialog_closes() {
+        // 從瀏覽器叫起生成亂數密碼：完成當下不退，儲存對話框保持前景；
+        // 對話框完成／取消／逾時（save ticket 結束）才退，即使 save
+        // 到達時 App 已在前景、該 ticket 本身判定不退也一樣。
+        assert_eq!(finish_return("generate", true, true, false),
+            FinishReturn::HideLaterGenerate);
+        assert!(present_return("save", false, true));
+        assert_eq!(finish_return("save", true, false, true), FinishReturn::HideNow);
+        assert_eq!(finish_return("save", false, false, true), FinishReturn::HideNow);
+        // 生成取消／逾時（未帶 keep_open 結束）照舊立即退，不等儲存。
+        assert_eq!(finish_return("generate", true, false, false), FinishReturn::HideNow);
+        // 原本正在用 App：生成與儲存全程不退，規則不變。
+        assert_eq!(finish_return("generate", false, true, false), FinishReturn::Stay);
+        assert!(!present_return("save", false, false));
+        assert_eq!(finish_return("save", false, false, false), FinishReturn::Stay);
+        // 其他帳號連結詢問的延後不變，且不被亂數交接狀態影響。
+        assert_eq!(finish_return("fill", true, true, false), FinishReturn::HideLater);
+        assert_eq!(finish_return("fill", false, false, true), FinishReturn::Stay);
+        // 交接逾時：儲存請求未到達才退；已到達（對話框開著）不退，
+        // 等儲存對話框自己的 90 秒逾時或完成／取消。
+        assert!(generate_handoff_expired(true, false));
+        assert!(!generate_handoff_expired(true, true));
+        assert!(!generate_handoff_expired(false, false));
+        assert_eq!(TTL, Duration::from_secs(90));
+        assert_eq!(GENERATE_HANDOFF, Duration::from_secs(30));
     }
     #[test]
     fn credential_must_match_origin() {

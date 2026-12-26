@@ -682,7 +682,7 @@ const EN={
 "符合此 App 的紀錄":"Records matching this app",
 "選擇要更新密碼的既有帳號；帳號與網站連結不變，舊密碼不會保留。":"Choose the existing account whose password to update. The username and website links stay unchanged, and the old password is not kept.",
 "請輸入主碼後按 Enter，或使用生物辨識解鎖，再選擇既有帳號。":"Enter the master password and press Enter, or unlock with biometrics, then choose an existing account.",
-"已填入亂數密碼：可選擇既有帳號更新其密碼，或直接儲存為新紀錄。請先完成儲存再送出表單。":"A generated password was filled. Update an existing account with it, or save it as a new record. Finish saving before submitting the form.",
+"已填入亂數密碼：可選擇既有帳號更新其密碼，或直接儲存為新紀錄。請在 90 秒內完成儲存再送出表單，逾時對話框會關閉。":"A generated password was filled. Update an existing account with it, or save it as a new record. Finish saving within 90 seconds, before submitting the form; the dialog closes on timeout.",
 "有多筆紀錄符合此網站與帳號，請選擇要更新的既有帳號。":"Several records match this website and username. Choose the existing account to update.",
 "有多筆紀錄符合此 App 與帳號，請選擇要更新的既有帳號。":"Several records match this app and username. Choose the existing account to update.",
 "所選紀錄已是這個密碼，不需更新。":"The chosen record already has this password; no update is needed.",
@@ -1530,9 +1530,12 @@ function presentSiteSave(req){
  const preferred=saveApi?cfg.last:S?.profile||$("#uSel").value;
  $("#siteProfile").value=names.includes(preferred)?preferred:names[0];
  $("#siteExistingList").innerHTML="";
- $("#siteStatus").textContent=req.generated?t("已填入亂數密碼：可選擇既有帳號更新其密碼，或直接儲存為新紀錄。請先完成儲存再送出表單。"):"";
+ $("#siteStatus").textContent=req.generated?t("已填入亂數密碼：可選擇既有帳號更新其密碼，或直接儲存為新紀錄。請在 90 秒內完成儲存再送出表單，逾時對話框會關閉。"):"";
  $("#siteCancel").disabled=false;siteControls(false);
  siteDialog.showModal();
+ /* 儲存對話框逾時 90 秒（與 Rust ticket TTL 相同）：逾時、取消或完成
+    都經 closeSiteSave 送 browser_finish，App 此時才退到背景（亂數
+    交接期間保持前景）；寫入進行中不逾時關閉。 */
  siteTimer=setTimeout(()=>{if(!req.writing){closeSiteSave("儲存請求已失效，請重新提交網站表單。")}},90000);
  /* 預選的設定檔已啟用生物辨識時直接跳出驗證，通過即儲存；取消後可改帳號、設定檔或輸入主碼。只在對話框出現時跳一次，切換設定檔不跳。
     亂數填入後的儲存不自動儲存：改密碼時帳號可能未帶入或與既有紀錄不同，須讓使用者先選既有帳號更新或明確儲存為新紀錄，避免另存重複紀錄。 */
@@ -1750,7 +1753,7 @@ $("#sitePwEye").onclick=()=>{const i=$("#sitePassword"),h=i.type==="password";i.
 $("#siteProfile").onchange=()=>{
  const req=siteRequest;
  if(req){if(req.opened)drop(req.opened);req.opened=null;req.raw=null;req.openedProfile="";req.showExisting=false;req.existingQuery="";req.existingPending=false}
- $("#siteMaster").value="";$("#siteExistingList").innerHTML="";$("#siteStatus").textContent=req?.generated?t("已填入亂數密碼：可選擇既有帳號更新其密碼，或直接儲存為新紀錄。請先完成儲存再送出表單。"):"";
+ $("#siteMaster").value="";$("#siteExistingList").innerHTML="";$("#siteStatus").textContent=req?.generated?t("已填入亂數密碼：可選擇既有帳號更新其密碼，或直接儲存為新紀錄。請在 90 秒內完成儲存再送出表單，逾時對話框會關閉。"):"";
  siteControls(false);
 };
 siteDialog.oncancel=e=>{e.preventDefault();if(!siteRequest?.writing)closeSiteSave()};
@@ -1965,7 +1968,10 @@ addEventListener("pagehide",()=>closeBrowserFill());
    擴充功能在註冊／變更密碼表單提出請求；App 核對網站後以生成器設定
    （cfg.len，字元集與「生成密碼」相同）生成並回傳，擴充功能填入新密碼
    與確認欄後再開啟儲存對話框。生成本身不需解鎖（尚未存入任何紀錄），
-   儲存時才解鎖；取消或逾時不填入、不儲存。 */
+   儲存時才解鎖；取消或逾時不填入、不儲存。生成完成以 keepOpen 延後
+   退到背景：App 保持前景直到儲存對話框完成／取消／逾時（90 秒）才退，
+   原本在用 App 則不退；儲存請求若未在 30 秒交接窗內到達，Rust 自動
+   退回瀏覽器，popup 可重試儲存。 */
 let browserGenerate=null,browserGenerateTimer=null;
 function closeBrowserGenerate(notice="",finish=true){
  const req=browserGenerate;if(!req)return;
@@ -1997,11 +2003,13 @@ $("#browserGenerateOk").onclick=async()=>{
  const req=browserGenerate;if(!req||req.busy)return;
  req.busy=true;$("#browserGenerateOk").disabled=true;
  const password=generatePassword(cfg.len);
- /* 先關對話框再送出完成，理由同 completeBrowserFill：完成即退到背景，
-    對話框關閉的重繪不可在隱藏期間進行。失敗時 Rust 不隱藏，toast 提示。 */
+ /* 先關生成對話框再送出完成（關閉重繪不可在隱藏期間進行，理由同
+    completeBrowserFill），並以 keepOpen 延後退到背景：擴充功能填入後
+    隨即開啟儲存對話框，App 必須保持前景供選擇儲存或選既有帳號更新，
+    對話框完成／取消／逾時（90 秒）才退。失敗時 Rust 不隱藏，toast 提示。 */
  closeBrowserGenerate("",false);
  try{
-  await tauriApi.core.invoke("browser_generate_complete",{id:req.id,password});
+  await tauriApi.core.invoke("browser_generate_complete",{id:req.id,password,keepOpen:true});
  }catch{
   toast("生成請求已失效，請重新提出。",1);
  }
