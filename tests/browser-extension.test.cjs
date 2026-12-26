@@ -36,7 +36,7 @@ function worker({ granted = true, enabled = true, enabledSites = null } = {}) {
 
 test('native host trusts the bundled extension ID', () => {
   assert.ok(source('src-tauri/src/browser/mod.rs').includes('"' + extension + '"'));
-  assert.equal(manifest.version, '1.2.4');
+  assert.equal(manifest.version, '1.2.5');
   assert.deepEqual(manifest.optional_host_permissions, ['https://*/*']);
   assert.equal(manifest.host_permissions, undefined);
 });
@@ -934,7 +934,8 @@ test('scored recognition fills formless and mislabelled sign-in pages', () => {
   const at = top => ({ left: 400, top, width: 400, height: 44 });
   // Formless card like the Hanlin member sign-in: captions and button
   // wording carry the reading, no <form>, no autocomplete tokens.
-  const runCard = (inputs, { text = '', buttons = [], pathname = '/login.html' } = {}) => {
+  const runCard = (inputs, { text = '', buttons = [], pathname = '/login.html',
+      active = null } = {}) => {
     const card = { textContent: text, parentElement: null, contains: () => true,
       querySelectorAll: selector => selector.includes('button')
         ? buttons.map(label => ({ textContent: label })) : inputs };
@@ -948,7 +949,7 @@ test('scored recognition fills formless and mislabelled sign-in pages', () => {
       getComputedStyle: node => node.style ||
         { display: 'block', visibility: 'visible', opacity: '1' },
       document: { querySelectorAll: selector => selector === 'iframe' ? [] : inputs,
-        activeElement: null,
+        activeElement: active,
         elementFromPoint: (x, y) => inputs.find(input =>
           x >= input.rect.left && x < input.rect.right &&
           y >= input.rect.top && y < input.rect.bottom) || { overlay: true } },
@@ -1021,6 +1022,49 @@ test('scored recognition fills formless and mislabelled sign-in pages', () => {
   const otpOnly = runCard([new FakeInput('text', 'one-time-code', '驗證碼', at(300))]);
   assert.deepEqual([otpOnly('inspect', origin).ok, otpOnly('inspect', origin).reason],
     [false, 'otp']);
+  // E-invoice style change page: the password itself is labelled
+  // 驗證碼（密碼） with 原/新/再次輸入 roles, beside an email-change panel
+  // holding a graphic captcha. The focused current field fills with the
+  // saved password, generation fills only the new pair, and the email
+  // and captcha fields are never taken as the username or written.
+  const codeCurrent = new FakeInput('password', '', '原驗證碼（密碼）', at(300));
+  const codeNew = new FakeInput('password', '', '新驗證碼（密碼）', at(380));
+  const codeConfirm = new FakeInput('password', '', '再次輸入驗證碼（密碼）', at(460));
+  const newEmail = new FakeInput('text', '', '新電子信箱',
+    { left: 900, top: 300, width: 400, height: 44 });
+  const confirmEmail = new FakeInput('text', '', '再次輸入電子信箱',
+    { left: 900, top: 380, width: 400, height: 44 });
+  const graphicCaptcha = new FakeInput('text', '', '圖形驗證碼',
+    { left: 900, top: 460, width: 200, height: 44 });
+  const codePage = runCard(
+    [codeCurrent, codeNew, codeConfirm, newEmail, confirmEmail, graphicCaptcha],
+    { text: '變更驗證碼（密碼） 原驗證碼（密碼） 新驗證碼（密碼） ' +
+        '再次輸入驗證碼（密碼） 變更電子信箱 新電子信箱 再次輸入電子信箱 圖形驗證碼',
+      buttons: ['變更驗證碼（密碼）', '變更電子信箱'],
+      pathname: '/portal/btc/mobile/main', active: codeCurrent });
+  const codeInspected = codePage('inspect', origin);
+  assert.deepEqual([codeInspected.ok, codeInspected.kind, codeInspected.hasUser,
+    codeInspected.change], [true, 'password', false, true]);
+  assert.equal(codePage('fill', origin, 'alice@example.test', 'old-secret').ok, true);
+  assert.deepEqual([codeCurrent.value, codeNew.value, codeConfirm.value,
+    newEmail.value, confirmEmail.value, graphicCaptcha.value],
+    ['old-secret', '', '', '', '', '']);
+  codeCurrent.value = '';
+  const codeGenerate = codePage('inspectGenerate', origin);
+  assert.deepEqual([codeGenerate.ok, codeGenerate.count, codeGenerate.hasCurrent,
+    codeGenerate.hasUser], [true, 2, true, false]);
+  assert.equal(codePage('generate', origin, '', 'New-3!').ok, true);
+  assert.deepEqual([codeCurrent.value, codeNew.value, codeConfirm.value,
+    newEmail.value, graphicCaptcha.value], ['', 'New-3!', 'New-3!', '', '']);
+  const codeCaptured = codePage('capture', origin);
+  assert.deepEqual([codeCaptured.ok, codeCaptured.user, codeCaptured.password],
+    [true, '', 'New-3!']);
+  // A bare 驗證碼 password field without the （密碼） pairing and role
+  // structure keeps the one-time-code refusal.
+  const bareCode = runCard([new FakeInput('password', '', '驗證碼', at(300))]);
+  assert.deepEqual([bareCode('inspect', origin).ok, bareCode('inspect', origin).reason],
+    [false, 'otp']);
+  assert.equal(bareCode('inspectGenerate', origin).ok, false);
   // Fields inside an open shadow root are found and filled.
   const shadowUser = new FakeInput('text', 'username', '帳號', at(300));
   const shadowPass = new FakeInput('password', 'current-password', '密碼', at(360));
@@ -1128,6 +1172,21 @@ test('submit capture scores the username and captures register/change pairs', as
   const change = run([cur, next, nextConfirm]);
   assert.deepEqual(await submit(change, [cur, next, nextConfirm]),
     [{ type: 'submit', user: '', password: 'New-2!' }]);
+  // E-invoice style change submit captures the new pair; the email-change
+  // fields and graphic captcha in the same form are not the username.
+  const codeCur = new FakeInput('password', '', '原驗證碼（密碼）');
+  codeCur.value = 'old-secret';
+  const codeNext = new FakeInput('password', '', '新驗證碼（密碼）');
+  codeNext.value = 'New-4!';
+  const codeNextConfirm = new FakeInput('password', '', '再次輸入驗證碼（密碼）');
+  codeNextConfirm.value = 'New-4!';
+  const codeEmail = new FakeInput('text', '', '新電子信箱');
+  codeEmail.value = 'new@example.test';
+  const codeCaptcha = new FakeInput('text', '', '圖形驗證碼');
+  codeCaptcha.value = '12345';
+  const codeChange = run([codeCur, codeNext, codeNextConfirm, codeEmail, codeCaptcha]);
+  assert.deepEqual(await submit(codeChange, [codeNext, codeNextConfirm]),
+    [{ type: 'submit', user: '', password: 'New-4!' }]);
   // A one-time-code submit captures nothing.
   const otp = new FakeInput('password', 'one-time-code'); otp.value = '123456';
   const otpPage = run([otp]);

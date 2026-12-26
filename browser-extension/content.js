@@ -34,8 +34,17 @@
     ...(field.labels ? [...field.labels].map(label => label.textContent) : [])]
     .filter(Boolean).join(" ");
   const tokens = field => String(field.autocomplete || "").toLowerCase().split(/\s+/);
+  // 驗證碼（密碼） role labels on password fields are the account password
+  // (see fill.js); normalize them before the one-time-code check.
+  const roleText = field => {
+    const text = textOf(field);
+    return field.type === "password" &&
+      /(?:原|目前|現有|舊|新|再次輸入|確認|重複輸入)\s*(?:驗證碼\s*[（(]\s*密碼\s*[）)]|密碼\s*[（(]\s*驗證碼\s*[）)])/.test(text)
+      ? text.replace(/驗證碼\s*[（(]\s*密碼\s*[）)]|密碼\s*[（(]\s*驗證碼\s*[）)]/g, "密碼")
+      : text;
+  };
   const isOtp = field => tokens(field).includes("one-time-code") ||
-    /one[ _-]?time|otp|totp|2fa|驗證碼|認證碼|動態密碼|captcha/i.test(textOf(field));
+    /one[ _-]?time|otp|totp|2fa|驗證碼|認證碼|動態密碼|captcha/i.test(roleText(field));
   const collectInputs = form => {
     const found = [], seen = new Set();
     const walk = node => {
@@ -57,9 +66,9 @@
       field instanceof HTMLInputElement && !field.disabled && field.getClientRects().length);
     const passwords = fields.filter(field => field.type === "password" && !isOtp(field));
     const currentLike = field => tokens(field).includes("current-password") ||
-      /目前|現有|舊密碼|原密碼|current|old[ _-]?password/i.test(textOf(field));
+      /目前|現有|舊密碼|原密碼|current|old[ _-]?password/i.test(roleText(field));
     const newLike = field => tokens(field).includes("new-password") ||
-      /新密碼|確認密碼|再次輸入|new[ _-]?password|confirm/i.test(textOf(field));
+      /新密碼|確認密碼|再次輸入|new[ _-]?password|confirm/i.test(roleText(field));
     let target = null;
     if (passwords.length === 1) {
       target = passwords[0];
@@ -82,6 +91,7 @@
       else if (tokens(field).includes("email")) score += 45;
       if (/user[ _-]?name|account|login|member|e-?mail|phone|帳號|會員|信箱|手機/i.test(text)) score += 35;
       if (/search|query|keyword|搜尋|搜索|查詢|關鍵字|captcha|驗證碼|newsletter|subscribe|訂閱|電子報/i.test(text)) score -= 110;
+      if (/(?:新|再次輸入|確認|變更).{0,4}(?:電子信箱|信箱|e-?mail)/i.test(text)) score -= 80;
       const distance = fields.indexOf(passwords[0]) - fields.indexOf(field);
       if (distance > 0) score += Math.max(0, 18 - distance * 4);
       else score -= 18;

@@ -216,6 +216,19 @@ globalThis.ArgoVaultFill = {
     const otpKw = /one[ _-]?time|otp|totp|2fa|mfa|verification[ _-]?code|authenticator|驗證碼|認證碼|動態密碼|一次性/i;
     const captchaKw = /captcha|圖形驗證|驗證碼/i;
     const searchKw = /search|query|keyword|搜尋|搜索|查詢|關鍵字/i;
+    // Some Taiwanese sites (the e-invoice platform) call the account
+    // password itself 驗證碼（密碼）: 原驗證碼（密碼）/新驗證碼（密碼）/
+    // 再次輸入驗證碼（密碼）. Only a password-typed field whose label pairs
+    // the two words behind a current/new/confirmation role is normalized
+    // to 密碼 for role scoring; a bare 驗證碼 field, a text-typed graphic
+    // captcha and an autocomplete one-time-code keep the near-veto.
+    const codePasswordKw = /(?:原|目前|現有|舊|新|再次輸入|確認|重複輸入)\s*(?:驗證碼\s*[（(]\s*密碼\s*[）)]|密碼\s*[（(]\s*驗證碼\s*[）)])/;
+    const roleText = field => {
+      const text = textOf(field);
+      return field.type === "password" && codePasswordKw.test(text)
+        ? text.replace(/驗證碼\s*[（(]\s*密碼\s*[）)]|密碼\s*[（(]\s*驗證碼\s*[）)]/g, "密碼")
+        : text;
+    };
     const junkKw = /newsletter|subscribe|coupon|promo|discount|gift[ _-]?card|訂閱|電子報|優惠|折扣/i;
     const placementCache = new WeakMap();
     const placement = field => {
@@ -231,7 +244,8 @@ globalThis.ArgoVaultFill = {
       return score;
     };
     const isOtpField = field => tokens(field).includes("one-time-code") ||
-      (otpKw.test(textOf(field)) && !passKw.test(textOf(field).replace(otpKw, "")));
+      (otpKw.test(roleText(field)) &&
+        !passKw.test(roleText(field).replace(otpKw, "")));
     const isSearchField = field => field.type === "search" || searchKw.test(textOf(field));
 
     // Role scores. Autocomplete tokens dominate, then type, then wording;
@@ -251,6 +265,8 @@ globalThis.ArgoVaultFill = {
       if (passKw.test(text) && !userKw.test(text)) score -= 40;
       if (isSearchField(field)) score -= 110;
       if (captchaKw.test(text) || otpKw.test(text)) score -= 110;
+      if (/(?:新|再次輸入|確認|變更).{0,4}(?:電子信箱|信箱|e-?mail)/i.test(text))
+        score -= 80;
       if (junkKw.test(text)) score -= 60;
       score += placement(field);
       if (anchor) {
@@ -263,7 +279,7 @@ globalThis.ArgoVaultFill = {
       return score;
     };
     const passwordScore = (field, role) => {
-      const text = textOf(field), tokenList = tokens(field);
+      const text = roleText(field), tokenList = tokens(field);
       let score = 0;
       if (field.type === "password") score += 50;
       else if (["text", "tel", "number"].includes(field.type) &&
@@ -316,12 +332,12 @@ globalThis.ArgoVaultFill = {
         const text = button.textContent || button.value || "";
         if (/登入|login|log[ _-]?in|sign[ _-]?in/i.test(text)) login += 40;
         if (/註冊|register|sign[ _-]?up|create[ _-]?account|建立帳號/i.test(text)) register += 40;
-        if (/變更密碼|修改密碼|change[ _-]?password|update[ _-]?password/i.test(text)) change += 30;
+        if (/變更密碼|修改密碼|變更驗證碼\s*[（(]\s*密碼\s*[）)]|change[ _-]?password|update[ _-]?password/i.test(text)) change += 30;
       }
       const text = (container?.textContent || "").slice(0, 2000);
       if (/會員登入|登入|sign[ _-]?in|log[ _-]?in/i.test(text)) login += 12;
       if (/會員註冊|註冊|sign[ _-]?up|register/i.test(text)) register += 8;
-      if (/變更密碼|修改密碼|change[ _-]?password/i.test(text)) change += 15;
+      if (/變更密碼|修改密碼|變更驗證碼\s*[（(]\s*密碼\s*[）)]|change[ _-]?password/i.test(text)) change += 15;
       const path = location.pathname || "";
       if (/login|signin|sign-in/i.test(path)) login += 12;
       if (/register|signup|sign-up|join/i.test(path)) register += 12;
@@ -357,6 +373,8 @@ globalThis.ArgoVaultFill = {
       const fresh = passwordScore(anchor, "new");
       const user = bestUser(anchor);
       const userPart = user.field ? user.score : 0;
+      const changeUser = user.field && indexOf(user.field) < indexOf(anchor)
+        ? user : { field: null, score: 0 };
       const others = clusterPasswords(anchor);
       const after = others.filter(field => indexOf(field) > indexOf(anchor));
       // Focus only counts for a reading that explains the focused field
@@ -392,14 +410,14 @@ globalThis.ArgoVaultFill = {
       const newFields = after.filter(field => passwordScore(field, "new") >= 45 &&
         (inViewport(field) || field === active)).slice(0, 2);
       const changeEvidence = tokens(anchor).includes("current-password") ||
-        currentKw.test(textOf(anchor)) ||
+        currentKw.test(roleText(anchor)) ||
         newFields.some(field => tokens(field).includes("new-password") ||
-          newKw.test(textOf(field)) || confirmKw.test(textOf(field)));
+          newKw.test(roleText(field)) || confirmKw.test(roleText(field)));
       if (newFields.length && changeEvidence &&
           current >= 45) {
-        hypotheses.push({ kind: "change", anchor, username: user.field,
+        hypotheses.push({ kind: "change", anchor, username: changeUser.field,
           targets: newFields,
-          score: current + userPart * 0.6 +
+          score: current + changeUser.score * 0.6 +
             newFields.reduce((sum, field) => sum + passwordScore(field, "new"), 0) /
               newFields.length +
             canonical + focusedPart(newFields) + contextScore(anchor, "change") + 20 -
@@ -499,10 +517,19 @@ globalThis.ArgoVaultFill = {
       // in the cluster keeps its hard refusal.
       const focusedCandidates = hypotheses.filter(item =>
         (item.kind === "register" || item.kind === "change") &&
+        // A register reading anchored on the current field of a change
+        // group (the user clicked 原密碼, then asked for a generated
+        // password) would fill current + new; the change reading of the
+        // same anchor owns that group and fills only the new pair.
+        !(item.kind === "register" &&
+          (tokens(item.anchor).includes("current-password") ||
+            currentKw.test(roleText(item.anchor))) &&
+          hypotheses.some(other =>
+            other.kind === "change" && other.anchor === item.anchor)) &&
         item.targets.includes(active) && item.score >= 90 &&
         (item.targets.length === 2 ||
           tokens(item.anchor).includes("new-password") ||
-          newKw.test(textOf(item.anchor)) || confirmKw.test(textOf(item.anchor))) &&
+          newKw.test(roleText(item.anchor)) || confirmKw.test(roleText(item.anchor))) &&
         !(otpInCluster(item.anchor) && fields.some(field =>
           isOtpField(field) && field.type === "password")));
       let focusedBest = focusedCandidates[0] || null;
@@ -530,7 +557,7 @@ globalThis.ArgoVaultFill = {
       if (!generateBest) {
         const singlePlain = best?.kind === "login" && !best.username &&
           !tokens(best.anchor).includes("current-password") &&
-          !currentKw.test(textOf(best.anchor));
+          !currentKw.test(roleText(best.anchor));
         return done({ ok: false, score: best ? Math.round(best.score) : 0,
           reason: best?.kind === "login" && decisive
             ? (singlePlain ? "single" : "current") : refuseReason() });
