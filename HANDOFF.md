@@ -60,7 +60,7 @@ GitHub 的錯誤回報與功能建議表單存放在 `.github/ISSUE_TEMPLATE/`�
 | PWV2 | `"PWV2"` + `SALT(16)` + `NONCE(12)` + 密文含 tag | PBKDF2-HMAC-SHA256，600000 次，AES-256-GCM |
 | PWV3（預設） | `"PWV3"` + `0x01` + `SALT(16)` + `NONCE(12)` + 密文含 tag | Argon2id（19456 KiB、2 次、1 lane、32 位元組、0x13），AES-256-GCM |
 
-- 明文為 JSON `{"records":[...]}`；紀錄欄位 `id`（新紀錄為 16 個十六進位字元，由 `/*CORE*/` 區段內的 `newId(taken)` 產生並避開已存在的 ID，新增、CSV 匯入、網站儲存三處共用；既有紀錄的 8 個字元 ID 不動）、`accountType`、`accountName`、`password`、`linkedAccount`、`name`、`notes`（字串陣列），另有選填 `url`（網站網址，自動填入比對用；舊資料沒有）與選填 `apps`（已連結的 Android App，陣列，每項 `{pkg, cert, label}`；`cert` 為簽署憑證 SHA-256 十六進位，多重簽署時排序後以逗號相接）。  
+- 明文為 JSON `{"records":[...]}`；紀錄欄位 `id`（新紀錄為 16 個十六進位字元，由 `/*CORE*/` 區段內的 `newId(taken)` 產生並避開已存在的 ID，新增、CSV 匯入、網站儲存三處共用；既有紀錄的 8 個字元 ID 不動）、`accountType`、`accountName`、`password`、`linkedAccount`、`name`、`notes`（字串陣列），另有選填 `username`（登入帳號，0.6.0 起；空值不保存）、選填 `urls`（多網址陣列，0.6.0 起；`url` 為 `urls[0]` 鏡像，清空移除 `urls`，自動填入比對 `urls` 全部網址）、選填 `url`（網站網址，自動填入比對用；舊資料沒有）與選填 `apps`（已連結的 Android App，陣列，每項 `{pkg, cert, label}`；`cert` 為簽署憑證 SHA-256 十六進位，多重簽署時排序後以逗號相接）。  
 - 空資料庫最小長度：PWV2、PWV3 為 28 位元組（曾誤設 44，導致空庫無法解鎖）。  
 - 備份：匯出預設檔名 `argovault-<設定檔>-<YYYYMMDD>.bin`（本地日期），檢查碼另存 `<實際儲存檔名>.sha256`（使用者在儲存對話框改名時跟著變；仍會跳第二次儲存對話框，因為檔案系統權限只涵蓋對話框選定的路徑。Android 的 content URI 認不出檔名時退回預設名稱）。匯入時若檔名符合 `argovault-<名稱>-<8 位數字>`，建議的設定檔名稱自動還原為 `<名稱>`。CSV 匯入欄位 `帳戶類型,帳號名稱,密碼,連結帳戶,姓名,備註`，另可選 `網址`；含「備註」的欄名皆為備註，單欄以 `;` 或 `；` 分隔。  
 - 密碼生成：長度 12 至 64；英數字加 `!@#$%^&*()-_=+[]{}`；須同時含小寫、大寫、數字、符號。  
