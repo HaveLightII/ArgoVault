@@ -401,11 +401,10 @@ npm run tauri build
 
 ### 8.3 未驗證
 
-- 儲存彈窗：2026-12-11 已在 SM-A076B 由 Chrome 與自製原生測試 App 的系統提示驗證新增、更新確認與指紋儲存（見 8.2）；真正的第三方 App 與「指紋儲存加更新確認」的組合未測。
+- 儲存彈窗：2026-12-11 已由 Chrome 與自製原生測試 App 的系統提示驗證新增、更新確認與指紋儲存（見 8.2）；真正的第三方 App 與「指紋儲存加更新確認」的組合未測。
 - 匯出的 `.bin` 與 `.sha256` 以 `sha256sum` 比對、以原 Python 版解密；JS 寫出的 PWV2 由 Python 解密。  
 - Android SAF 寫入是否截斷既有檔、`defaultPath` 是否生效；系統檔案對話框讓 App 進背景時為何不觸發 `pagehide` 鎖定（實測正常，原因未確認）。  
 - 禁止截圖的最近工作畫面縮圖細節；重開偶發卡頓的真正原因（目前未再重現，復發時收集 `adb logcat -v time | grep -iE "\[PW\]|pypasswords|AndroidRuntime|FATAL|ANR|chromium|tauri"`）。  
-- SM-A076B 上仍留有批次 2、3 的測試狀態（2026-12-11，手機中途離線，未清理）：測試設定檔 `b1test`（兩筆假資料，主碼已另行告知使用者）、測試 App `com.argotest.login` 與 `adb reverse tcp:8765`。要以 App 介面刪除 `b1test`，並以 `adb uninstall com.argotest.login` 移除測試 App；那支手機的 Chrome 沒有加入信任清單。使用者 2026-12-11 表示先不清理；這支手機仍是批次 2、3 的版本（`8066c6d8…`），沒有升級到 0.5.0。  
 - 批次 2、3 的審查修正（2026-12-11）沒有上實機：取不到 scheme 時只顯示清單（沒有 Android 8.x 裝置，也沒有找到不回報 scheme 的瀏覽器）、詢問畫面連點、`copySecret` 逾時；CSP 的 `child-src` 在 Safari 15.5 以前的 WebKit 是否讓 Worker 可用（沒有 macOS 11 裝置；新 CSP 下 Android 與 macOS 的頁面都正常，見 8.1）。macOS 的 `tauri dev` 已確認不再被攔截，但開發模式的頁面來自內建伺服器，不能代表正式版。  
 - 批次 2 未驗證：外部導覽的攔截沒有在實機觸發過（只有單元測試）；Android 上 Argon2id 的 Worker 是否在 CSP 下執行（release 版看不到主控台訊息，失敗時會悄悄退回主執行緒）；Windows 與 Linux 在 CSP 與導覽攔截下能否正常載入頁面（若 `nav.rs` 的來源判斷與實際不符，畫面會是空白；macOS 已確認，見 8.1）。  
 - 0.4.0 實機測試（2026-12-11）沒有涵蓋的項目：裝置對裝置移轉是否排除（備份已由 `bmgr` 確認被拒）；斷電情境；裝置對裝置同步。  
