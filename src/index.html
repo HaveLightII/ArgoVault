@@ -601,7 +601,7 @@ const WEAK=new Set(["password","123456","12345678","qwerty","111111","123456789"
 let S=null,idle,revT,edT,hidT,clipTimer=null,pend=null,hiddenAt=0,lastAct=Date.now(),revUntil=0,edUntil=0;
 
 /* ---------- 設定 ---------- */
-const DEF={lang:"",theme:"",fmt:"PWV3",auto:false,weak:true,secure:true,pin:null,idle:5,bg:60,rev:30,len:20,clip:true,reauth:true,editGrace:0,afUser:"accountName",last:"",backupDays:30,backups:{},backupSnooze:{}};
+const DEF={lang:"",theme:"",fmt:"PWV3",auto:false,weak:true,secure:true,pin:null,idle:5,bg:60,rev:30,len:20,clip:true,msgBlock:false,reauth:true,editGrace:0,afUser:"accountName",last:"",backupDays:30,backups:{},backupSnooze:{}};
 let cfg={...DEF};
 const FMTID={PWV3:"PWV3",PWV2:"PWV2",FERNET:"PWV1"};
 function cfgClean(){
@@ -609,7 +609,7 @@ function cfgClean(){
  cfg.lang=pick(cfg.lang,["","zh","en"],"");
  cfg.theme=pick(cfg.theme,["","light","dark"],"");
  cfg.fmt=pick(cfg.fmt,["PWV3","PWV2","FERNET"],"PWV3");
- cfg.auto=!!cfg.auto;cfg.weak=cfg.weak!==false;cfg.secure=!!cfg.secure;cfg.clip=cfg.clip!==false;cfg.reauth=cfg.reauth!==false;cfg.afUser=pick(cfg.afUser,["accountName","linkedAccount","username"],"accountName");
+ cfg.auto=!!cfg.auto;cfg.weak=cfg.weak!==false;cfg.secure=!!cfg.secure;cfg.clip=cfg.clip!==false;cfg.msgBlock=!!cfg.msgBlock;cfg.reauth=cfg.reauth!==false;cfg.afUser=pick(cfg.afUser,["accountName","linkedAccount","username"],"accountName");
  cfg.editGrace=pick(+cfg.editGrace,[0,5,10,30,60],0);
  cfg.idle=pick(+cfg.idle,[1,3,5,10,30],5);cfg.bg=pick(+cfg.bg,[30,60,300,900],60);cfg.rev=pick(+cfg.rev,[15,30,60],30);
  cfg.len=Math.min(64,Math.max(12,Math.round(+cfg.len)||20));
@@ -819,7 +819,7 @@ const EN={
 "安全":"Security","禁止截圖與螢幕錄影（僅 Android）":"Block screenshots and screen recording (Android only)",
 "閒置自動鎖定":"Auto-lock when idle","切到背景後鎖定":"Lock after going to background",
 "匯出、匯入時的系統檔案對話框也算背景，時間太短可能中途被鎖定。":"The system file dialogs used by export and import also count as background; a very short time may lock the vault midway.",
-"查看密碼顯示時間":"Password reveal time","複製密碼後提醒我清除剪貼簿":"Remind me to clear the clipboard after copying",
+"查看密碼顯示時間":"Password reveal time","複製密碼後提醒我清除剪貼簿":"Remind me to clear the clipboard after copying","提醒與錯誤訊息需確認後才消失":"Reminders and errors stay until confirmed","開啟後，提醒與錯誤訊息改為對話框，須按確認才消失；成功訊息仍自動消失。":"When on, reminders and errors appear as a dialog you must confirm; success messages still fade automatically.",
 "刪除用 PIN":"Deletion PIN","目前狀態：已設定":"Status: set","目前狀態：未設定":"Status: not set",
 "設定 PIN":"Set PIN","變更 PIN":"Change PIN","移除 PIN":"Remove PIN",
 "刪除資料庫或紀錄（單筆與多選）時須輸入此 PIN。PIN 不參與加密，只能防誤刪與旁人操作，不能保護資料內容。":"This PIN is required when deleting a database or records (single or multi-select). It is not part of the encryption; it only guards against accidental or unauthorized deletion and does not protect the data itself.",
@@ -1019,7 +1019,9 @@ function applyLang(){
 /* ---------- 工具 ---------- */
 const sha=async u=>hex(new Uint8Array(await crypto.subtle.digest("SHA-256",u)));
 const rnd=n=>{const lim=Math.floor(TW/n)*n;let x;do{x=crypto.getRandomValues(new Uint32Array(1))[0]}while(x>=lim);return x%n};
-function toast(m,err){const el=$("#toast");el.textContent=t(m);el.className="on"+(err?" er":"");clearTimeout(el._t);el._t=setTimeout(()=>el.className="",err?4200:2400)}
+let msgQ=[],msgBusy=false;
+async function msgPump(){if(msgBusy)return;msgBusy=true;while(msgQ.length){const m=msgQ.shift();while(document.querySelector("dialog[open]"))await new Promise(r=>setTimeout(r,200));await askDlg(m,false,"msg")}msgBusy=false}
+function toast(m,err){if(err&&cfg.msgBlock){msgQ.push(t(m));msgPump();return}const el=$("#toast");el.textContent=t(m);el.className="on"+(err?" er":"");clearTimeout(el._t);el._t=setTimeout(()=>el.className="",err?4200:2400)}
 const isEnter=e=>(e.key==="Enter"||e.keyCode===13)&&!e.isComposing;
 function download(name,part){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([part]));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1e3)}
 async function work(msg,fn){$("#busyT").textContent=msg;$("#busy").hidden=false;await new Promise(r=>setTimeout(r,40));try{return await fn()}catch(e){toast(e.message,1);return null}finally{$("#busy").hidden=true}}
@@ -1160,7 +1162,7 @@ async function saveFile(name,data){
 function askDlg(message,withInput,mode){
  return new Promise(resolve=>{
   const d=$("#dlgAsk"),i=$("#askIn"),none=withInput?null:false;
-  $("#askMsg").textContent=message;i.hidden=!withInput;i.value="";
+  $("#askMsg").textContent=message;i.hidden=!withInput;i.value="";$("#askNo").hidden=mode==="msg";
   i.type=mode==="pin"?"password":"text";i.inputMode=mode==="pin"?"numeric":"text";
   const done=v=>{d.onclose=null;d.oncancel=null;i.value="";d.close();resolve(v)};
   $("#askOk").onclick=()=>done(withInput?i.value:true);
@@ -2657,6 +2659,8 @@ function renderSet(){
  <label for="sEditGrace">${t("編輯寬限期（新增與編輯紀錄）")}</label><select id="sEditGrace">${opt(0,t("關閉"),cfg.editGrace)}${[5,10,30,60].map(n=>opt(n,t("{n} 分鐘",{n}),cfg.editGrace)).join("")}</select>
  <p class="hint">${t("解鎖或驗證主碼／生物辨識後起算；寬限期內新增與編輯紀錄（含儲存變更）不需再次驗證，期間操作不延長。到期、鎖定、切換設定檔、變更主碼或轉換格式即失效。刪除、匯入 CSV 仍須驗證，查看密碼依上方設定。開啟後解鎖金鑰會保留在記憶體直到鎖定或失效；若在已解鎖時才開啟，下一次驗證後開始計時。")}</p>
  ${chk("sClip",cfg.clip,t("複製密碼後提醒我清除剪貼簿"))}
+ ${chk("sMsgBlock",cfg.msgBlock,t("提醒與錯誤訊息需確認後才消失"))}
+ <p class="hint">${t("開啟後，提醒與錯誤訊息改為對話框，須按確認才消失；成功訊息仍自動消失。")}</p>
  <label for="sBackupDays">${t("備份提醒")}</label><select id="sBackupDays">${opt(0,t("關閉"),cfg.backupDays)}${[7,30,90].map(n=>opt(n,t("每 {n} 天",{n}),cfg.backupDays)).join("")}</select>
  <p class="hint">${t("只記錄每個設定檔上次成功匯出備份的時間，不記錄紀錄內容。")}</p>
  <label>${t("刪除用 PIN")}</label>
@@ -2714,6 +2718,7 @@ $("#dlgSet").addEventListener("change",async e=>{
  else if(id==="sReauth"){cfg.reauth=el.checked;if(!sesNeeded())clearSes()}
  else if(id==="sEditGrace"){cfg.editGrace=+el.value;if(!sesNeeded()||(cfg.reauth&&!editGraceOk()))clearSes()}
  else if(id==="sClip")cfg.clip=el.checked;
+ else if(id==="sMsgBlock")cfg.msgBlock=el.checked;
   else if(id==="sAfUser")cfg.afUser=el.value;
  else if(id==="sBackupDays"){cfg.backupDays=+el.value;renderBackupBar()}
  else return;
