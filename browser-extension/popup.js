@@ -189,6 +189,27 @@ const checkBlur = autoCloseOnBlur(() => ({ busy: blurGuard.busy > 0, hold: blurG
   // progress and maps the outcome to status text. The same mapping
   // renders a fallback notice when a right-click fill could not finish
   // silently and opened this window instead.
+  // Specific native-failure text: cancelled, busy, expired, dialog not
+  // presented, timed out, app not connected and disconnected are told
+  // apart instead of one merged guess (1.2.10 field report).
+  const nativeFailureText = outcome => ({
+    cancelled: msg("未完成：已在 ArgoVault 取消此請求。",
+      "Not completed: the request was cancelled in ArgoVault."),
+    busy: msg("未完成：上一個 ArgoVault 請求仍在進行，請先在 App 完成或取消它，再重試。",
+      "Not completed: a previous ArgoVault request is still in progress. Finish or cancel it in the app first, then retry."),
+    expired: msg("未完成：請求已逾時失效，請重新操作。",
+      "Not completed: the request expired. Please try again."),
+    notPresented: msg("未完成：ArgoVault 對話框未能呈現。請點 ArgoVault 圖示把視窗叫到前景（對話框可能已在等待），或重新操作。",
+      "Not completed: the ArgoVault dialog could not be presented. Click the ArgoVault icon to bring its window forward (the dialog may already be waiting), or try again."),
+    timeout: msg("未完成：等待 ArgoVault 回覆逾時。請確認 App 正在執行，再重新操作。",
+      "Not completed: waiting for ArgoVault timed out. Make sure the app is running, then try again."),
+    notConnected: msg("未完成：找不到 ArgoVault 連接。請在 ArgoVault 設定中連接 Chrome／Edge 後重新操作。",
+      "Not completed: no ArgoVault connection was found. Connect Chrome / Edge in ArgoVault settings, then try again."),
+    disconnected: msg("未完成：與 ArgoVault 的連接中斷。請確認 App 正在執行，再重新操作。",
+      "Not completed: the connection to ArgoVault was interrupted. Make sure the app is running, then try again."),
+    invalidReply: msg("未完成：ArgoVault 回覆內容不符預期，未使用。請更新 App 與擴充功能至相同版本後重新操作。",
+      "Not completed: ArgoVault replied with unexpected content, which was not used. Update the app and extension to matching versions, then try again.")
+  })[outcome];
   const showFillOutcome = result => {
     if (result.outcome === "needEnable") { showFramePrompt(result.sites, startFill); return; }
     if (result.outcome === "ambiguous") { status.textContent = ambiguousMessage(); return; }
@@ -198,16 +219,13 @@ const checkBlur = autoCloseOnBlur(() => ({ busy: blurGuard.busy > 0, hold: blurG
         "Save and fill are not enabled for this site, so nothing was filled. Enable this site first, then fill from ArgoVault.");
       return;
     }
-    if (result.outcome === "busy") {
-      status.textContent = msg("上一個 ArgoVault 請求仍在進行，請先在 App 完成或取消它，再重試。",
-        "A previous ArgoVault request is still in progress. Finish or cancel it in the app first, then retry.");
+    if (result.outcome === "waiting") {
+      status.textContent = msg("正在等待 ArgoVault…若看不到 App 對話框，它可能在瀏覽器後面：請點 ArgoVault 圖示把視窗叫到前景，再解鎖並選擇紀錄。",
+        "Waiting for ArgoVault… If you cannot see the app dialog, it may be behind the browser: click the ArgoVault icon to bring its window forward, then unlock and choose a record.");
       return;
     }
-    if (result.outcome === "cancelled") {
-      status.textContent = msg("未填入。請求可能已取消、逾時，或 ArgoVault 尚未連接。",
-        "Nothing was filled. The request may have been cancelled or timed out, or ArgoVault may not be connected.");
-      return;
-    }
+    const failure = nativeFailureText(result.outcome);
+    if (failure) { status.textContent = failure; return; }
     if (result.outcome === "changed") {
       status.textContent = msg("分頁或網站授權已變更，未填入。", "The tab or site permission changed, so nothing was filled.");
       return;
@@ -284,16 +302,18 @@ const checkBlur = autoCloseOnBlur(() => ({ busy: blurGuard.busy > 0, hold: blurG
       status.textContent = msg("無法儲存此表單內容。", "This form cannot be saved.");
       return;
     }
-    if (result.outcome === "busy") {
-      status.textContent = msg("上一個 ArgoVault 請求仍在進行，請先在 App 完成或取消它，再重試儲存。",
-        "A previous ArgoVault request is still in progress. Finish or cancel it in the app first, then retry saving.");
+    if (result.outcome === "waiting") {
+      status.textContent = msg("正在等待 ArgoVault…若看不到儲存對話框，它可能在瀏覽器後面：請點 ArgoVault 圖示把視窗叫到前景，再確認儲存。",
+        "Waiting for ArgoVault… If you cannot see the save dialog, it may be behind the browser: click the ArgoVault icon to bring its window forward, then confirm saving.");
       return;
     }
-    if (result.outcome === "appError") {
-      status.textContent = msg("無法交給 App。請在 ArgoVault 設定中連接 Chrome／Edge，或完成目前的請求後重試。",
-        "Could not reach the app. Connect Chrome / Edge in ArgoVault settings, or finish the current request and retry.");
+    if (result.outcome === "savedNotFocused") {
+      status.textContent = msg("儲存對話框已在 ArgoVault 開啟，但視窗未取得焦點、可能在瀏覽器後面。請點 ArgoVault 圖示把視窗叫到前景，核對網站與帳號後確認儲存。",
+        "The save dialog is open in ArgoVault, but its window did not get focus and may be behind the browser. Click the ArgoVault icon to bring it forward, check the site and username, then confirm saving.");
       return;
     }
+    const failure = nativeFailureText(result.outcome);
+    if (failure) { status.textContent = failure; return; }
     if (result.outcome === "saved") {
       status.textContent = result.hasPassword
         ? msg("已交給 ArgoVault，請在 App 核對網站與帳號後確認儲存。", "Sent to ArgoVault. Check the site and username in the app, then confirm saving.")
@@ -402,14 +422,24 @@ const checkBlur = autoCloseOnBlur(() => ({ busy: blurGuard.busy > 0, hold: blurG
         : msg("表單在 " + chosen.origin + " 的嵌入頁框內（目前網站 " + origin + "）。請在 ArgoVault 核對兩個網站並確認生成…",
             "The form is in an embedded frame from " + chosen.origin + " (current site " + origin + "). Check both sites in ArgoVault and confirm generating…");
       const started = Date.now();
+      let nativeError = null;
       const result = await nativeRequest(
-        { kind: "generate", url: chosen.origin, ...topUrlFor(chosen) }, 100000)
-        .catch(() => null);
-      if (!result?.ok || result.url !== chosen.origin || typeof result.password !== "string" ||
+        { kind: "generate", url: chosen.origin, ...topUrlFor(chosen), ackStage: true },
+        100000, () => {
+          status.textContent = msg("正在等待 ArgoVault…若看不到 App 對話框，它可能在瀏覽器後面：請點 ArgoVault 圖示把視窗叫到前景，再核對網站並確認生成。",
+            "Waiting for ArgoVault… If you cannot see the app dialog, it may be behind the browser: click the ArgoVault icon to bring its window forward, then check the site and confirm generating.");
+        }).catch(error => { nativeError = error; return null; });
+      if (!result?.ok) {
+        status.textContent = nativeFailureText(
+          ArgoVaultActions.nativeOutcome(nativeError, result)) +
+          msg("表單內容未更動。", " The form was not changed.");
+        return;
+      }
+      if (result.url !== chosen.origin || typeof result.password !== "string" ||
           result.password.length < 12 || result.password.length > 64 ||
           Date.now() - started > 95000) {
-        status.textContent = msg("未填入。請求可能已取消、逾時，或 ArgoVault 尚未連接；表單內容未更動。",
-          "Nothing was filled. The request may have been cancelled or timed out, or ArgoVault may not be connected; the form was not changed.");
+        status.textContent = nativeFailureText("invalidReply") +
+          msg("表單內容未更動。", " The form was not changed.");
         return;
       }
       if (!await stillEnabled(chosen.origin)) {
@@ -579,6 +609,20 @@ const checkBlur = autoCloseOnBlur(() => ({ busy: blurGuard.busy > 0, hold: blurG
       { type: "notice", id: params.get("notice") }).catch(() => null);
     if (notice?.action === "save") { lastAction = "save"; showSaveOutcome(notice); }
     else if (notice?.action === "fill") showFillOutcome(notice);
+    if (notice?.outcome === "waiting") {
+      // The direct action is still running in the worker; poll for its
+      // final outcome and replace the waiting text with the real result
+      // (success closes this window via the outcome mapping).
+      const poll = setInterval(async () => {
+        const final = await chrome.runtime.sendMessage(
+          { type: "direct-result", id: params.get("notice") }).catch(() => null);
+        if (!final) return;
+        clearInterval(poll);
+        if (final.action === "save") showSaveOutcome(final);
+        else showFillOutcome(final);
+      }, 1000);
+      setTimeout(() => clearInterval(poll), 120000);
+    }
     else status.textContent = msg("剛才的操作未完成，請確認 ArgoVault 已連接瀏覽器後，再按一次填入或儲存。",
       "The previous action did not finish. Make sure ArgoVault is connected to the browser, then press fill or save again.");
     render();

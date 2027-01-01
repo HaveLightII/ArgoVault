@@ -91,7 +91,7 @@ const fakeTauri = () => {
     if (cmd === "browser_connect") { browserConnected=true; log.browser.push(cmd); return { available:true, connected:true, path:"/data/browser/extension" }; }
     if (cmd === "browser_disconnect") { browserConnected=false; log.browser.push(cmd); return { available:true, connected:false, path:"/data/browser/extension" }; }
     if (cmd === "browser_claim") { const req=browserRequest; browserRequest=null; return req; }
-    if (cmd === "browser_fill_complete" || cmd === "browser_generate_complete" || cmd === "browser_finish" || cmd === "browser_return") { log.browser.push([cmd,args,!!document.querySelector("dialog[open]")]); return null; }
+    if (cmd === "browser_fill_complete" || cmd === "browser_generate_complete" || cmd === "browser_finish" || cmd === "browser_return" || cmd === "browser_presented") { log.browser.push([cmd,args,!!document.querySelector("dialog[open]")]); return null; }
     if (cmd === "vault_damaged_delete") {
       const bin=`/data/vault/${args.name}.bin.damaged`, bytes=files.get(bin);
       if (!bytes || await sha(bytes) !== String(args.expected).toLowerCase()) throw "changed";
@@ -712,6 +712,57 @@ await step("桌面瀏覽器填入：符合紀錄優先，其他帳號須警示�
   calls = await page.evaluate(() => window.__fake.log.browser);
   completes = calls.filter(c => Array.isArray(c) && c[0] === "browser_fill_complete");
   assert(completes.length === 3, JSON.stringify(calls));
+});
+
+await step("桌面請求在視窗被遮住（document.hidden）時仍呈現，曾經可見後切走才取消", async () => {
+  // 1.2.10 field failure chain: GNOME may not focus the summoned app
+  // window, the WebView stays document.hidden, and claim/present used
+  // to refuse -- fill fell back with a merged message and save acked
+  // success into silence. The dialog must present while hidden, report
+  // browser_presented, survive a hidden visibilitychange it never saw
+  // visible, and only cancel after it was visible and then hidden.
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden",
+      { configurable: true, get: () => window.__fakeHidden });
+    window.__fakeHidden = true;
+    window.__fake.setBrowserRequest({ id: "fill-hidden", kind: "fill", url: "https://two.example" });
+    window.__fake.log.listeners["browser-pending"]();
+  });
+  await page.locator("#dlgBrowserFill[open]").waitFor();
+  let calls = await page.evaluate(() => window.__fake.log.browser);
+  assert(calls.some(c => Array.isArray(c) && c[0] === "browser_presented" &&
+    c[1].id === "fill-hidden" && c[1].ok === true), JSON.stringify(calls));
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")));
+  assert(await page.locator("#dlgBrowserFill[open]").count() === 1,
+    "從未可見時 hidden 不應取消");
+  await page.evaluate(() => {
+    window.__fakeHidden = false;
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.__fakeHidden = true;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.locator("#dlgBrowserFill[open]").waitFor({ state: "detached" });
+  calls = await page.evaluate(() => window.__fake.log.browser);
+  assert(calls.some(c => Array.isArray(c) && c[0] === "browser_finish" &&
+    c[1].id === "fill-hidden" && c[1].reason === "cancelled"), JSON.stringify(calls));
+  // Save likewise presents while hidden and reports presented (the save
+  // acknowledgement waits for this instead of acking into silence).
+  await page.evaluate(() => {
+    window.__fake.setBrowserRequest({ id: "save-hidden", kind: "save",
+      url: "https://manual.example", user: "hidden-user", password: "Hidden-Pw-1!" });
+    window.__fake.log.listeners["browser-pending"]();
+  });
+  await page.locator("#dlgSiteSave[open]").waitFor();
+  calls = await page.evaluate(() => window.__fake.log.browser);
+  assert(calls.some(c => Array.isArray(c) && c[0] === "browser_presented" &&
+    c[1].id === "save-hidden" && c[1].ok === true), JSON.stringify(calls));
+  await page.evaluate(() => {
+    window.__fakeHidden = false;
+    delete document.hidden;
+  });
+  await page.click("#siteCancel");
+  await page.locator("#dlgSiteSave[open]").waitFor({ state: "detached" });
 });
 
 await step("嵌入頁框填入：來源顯示頁框與頂層網站，紀錄以頁框網站比對", async () => {

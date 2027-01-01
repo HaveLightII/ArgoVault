@@ -74,18 +74,30 @@ struct NativeRequest {
     top_url: Option<String>,
     user: Option<String>, password: Option<String>, step: Option<String>,
     generated: Option<bool>,
+    // The extension's long-lived port can receive one interim "waiting"
+    // frame before the final reply, so a direct right-click action whose
+    // app dialog is stuck behind the browser still becomes visible.
+    // One-shot sendNativeMessage callers omit it and only get the final.
+    #[serde(rename = "ackStage")]
+    ack_stage: Option<bool>,
 }
 enum Parsed {
-    Save(Login),
-    Fill(String, Option<String>, Option<String>),
-    Generate(String, Option<String>),
+    Save(Login, bool),
+    Fill(String, Option<String>, Option<String>, bool),
+    Generate(String, Option<String>, bool),
+}
+impl Parsed {
+    fn ack_stage(&self) -> bool {
+        match self { Parsed::Save(_, ack) | Parsed::Fill(.., ack)
+            | Parsed::Generate(.., ack) => *ack }
+    }
 }
 fn parse_request(bytes: &[u8]) -> Option<Parsed> {
     let req: NativeRequest = serde_json::from_slice(bytes).ok()?;
     match req.kind.as_deref() {
         None | Some("save") => {
             let login = Login { url: req.url, top_url: req.top_url, user: req.user?, password: req.password?, generated: req.generated.unwrap_or(false) };
-            login.valid().then_some(Parsed::Save(login))
+            login.valid().then_some(Parsed::Save(login, req.ack_stage.unwrap_or(false)))
         }
         Some("fill") => {
             if req.user.is_some() || req.password.is_some() || req.generated.is_some()
@@ -93,7 +105,7 @@ fn parse_request(bytes: &[u8]) -> Option<Parsed> {
             // step 只描述表單型態（user／password／both），供兩步驟登入第二步
             // 沿用第一步所選紀錄；未知值一律拒絕，缺省相容舊版擴充功能。
             if !matches!(req.step.as_deref(), None | Some("user" | "password" | "both")) { return None; }
-            Some(Parsed::Fill(req.url, req.step, req.top_url))
+            Some(Parsed::Fill(req.url, req.step, req.top_url, req.ack_stage.unwrap_or(false)))
         }
         // Generated password for a registration / change-password form: the
         // app confirms the site and generates with its own settings; no
@@ -101,7 +113,7 @@ fn parse_request(bytes: &[u8]) -> Option<Parsed> {
         Some("generate") => {
             if req.user.is_some() || req.password.is_some() || req.step.is_some() || req.generated.is_some()
                 || !valid_origin(&req.url) || !valid_top_url(&req.url, req.top_url.as_deref()) { return None; }
-            Some(Parsed::Generate(req.url, req.top_url))
+            Some(Parsed::Generate(req.url, req.top_url, req.ack_stage.unwrap_or(false)))
         }
         _ => None,
     }
@@ -114,9 +126,20 @@ struct Credential {
     #[serde(skip_serializing_if = "Option::is_none")] url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")] user: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")] password: Option<String>,
+    // Why a request was denied (busy / cancelled / expired /
+    // notPresented), so the extension can say exactly what happened
+    // instead of one merged "cancelled, timed out or not connected".
+    #[serde(skip_serializing_if = "Option::is_none")] reason: Option<String>,
 }
 impl Credential {
-    fn denied() -> Self { Self { ok: false, url: None, user: None, password: None } }
+    fn denied(reason: &str) -> Self {
+        Self { ok: false, url: None, user: None, password: None,
+            reason: Some(reason.into()) }
+    }
+    fn denied_bytes(reason: &str) -> Vec<u8> {
+        serde_json::to_vec(&Self::denied(reason))
+            .unwrap_or_else(|_| br#"{"ok":false}"#.to_vec())
+    }
     fn valid(&self, url: &str) -> bool {
         self.ok && self.url.as_deref() == Some(url)
             && self.user.as_ref().is_some_and(|u| u.len() <= 16384)
@@ -128,6 +151,12 @@ struct Ticket {
     id: String, kind: &'static str, url: String, top_url: Option<String>, step: Option<String>,
     login: Option<Login>, reply: Option<mpsc::Sender<Option<Credential>>>, until: Instant,
     return_to_browser: bool,
+    // Signalled by the frontend once the dialog is actually presented
+    // (or refused). A save acknowledgement waits for this, so "ok" no
+    // longer means merely "ticket stored" while the dialog never
+    // appeared in a hidden/occluded window (the 1.2.10 save failure:
+    // ack returned, user saw nothing).
+    presented: Option<mpsc::Sender<Result<(), String>>>,
 }
 struct InboxState {
     ticket: Option<Ticket>,
@@ -222,7 +251,9 @@ pub fn browser_claim(app: AppHandle) -> Option<Request> {
     let mut inbox = state.state.lock().ok()?;
     let ticket = inbox.ticket.as_mut()?;
     if ticket.until <= Instant::now() {
-        if let Some(reply) = ticket.reply.take() { let _ = reply.send(None); }
+        if let Some(reply) = ticket.reply.take() {
+            let _ = reply.send(Some(Credential::denied("expired")));
+        }
         inbox.ticket = None;
         return None;
     }
@@ -238,6 +269,29 @@ pub fn browser_claim(app: AppHandle) -> Option<Request> {
 
 fn finish(app: &AppHandle, id: &str, credential: Option<Credential>) -> bool {
     finish_keeping(app, id, credential, false)
+}
+
+fn finish_reason(app: &AppHandle, id: &str, reason: &str) -> bool {
+    finish(app, id, Some(Credential::denied(reason)))
+}
+
+// The frontend reports whether the dialog was actually presented. A
+// refusal also finishes the ticket with the same reason (see
+// finish_keeping), so this only needs to wake a waiting save ack.
+#[tauri::command]
+pub fn browser_presented(app: AppHandle, id: String, ok: bool, reason: Option<String>) {
+    let Some(state) = app.try_state::<Inbox>() else { return; };
+    let sender = {
+        let mut inbox = state.state.lock().unwrap();
+        match inbox.ticket.as_mut().filter(|t| t.id == id) {
+            Some(ticket) => ticket.presented.take(),
+            None => None,
+        }
+    };
+    if let Some(sender) = sender {
+        let _ = sender.send(if ok { Ok(()) }
+            else { Err(reason.unwrap_or_else(|| "busy".into())) });
+    }
 }
 
 fn hide_serialized(app: &AppHandle, state: &Inbox) {
@@ -261,7 +315,15 @@ fn finish_keeping(app: &AppHandle, id: &str, credential: Option<Credential>, kee
         } else { (None, FinishReturn::Stay) }
     };
     match ticket {
-        Some(ticket) => {
+        Some(mut ticket) => {
+            // A refusal before presentation wakes a waiting save ack with
+            // the same reason instead of leaving it to time out.
+            if let Some(sender) = ticket.presented.take() {
+                if let Some(reason) = credential.as_ref()
+                    .filter(|c| !c.ok).and_then(|c| c.reason.clone()) {
+                    let _ = sender.send(Err(reason));
+                }
+            }
             if let Some(reply) = ticket.reply { let _ = reply.send(credential); }
             // 只退到背景、不結束程序：原生通訊主機與單一實例鎖都在本程序，
             // 結束會讓下一次擴充功能請求重新冷啟動。macOS 為 App 層級 hide
@@ -302,13 +364,21 @@ fn finish_keeping(app: &AppHandle, id: &str, credential: Option<Credential>, kee
 }
 
 #[tauri::command]
-pub fn browser_finish(app: AppHandle, id: String) { finish(&app, &id, None); }
+pub fn browser_finish(app: AppHandle, id: String, reason: Option<String>) {
+    let reason = match reason.as_deref() {
+        Some(r @ ("busy" | "cancelled" | "expired")) => r,
+        _ => "cancelled",
+    };
+    finish_reason(&app, &id, reason);
+}
 
 pub(crate) fn cancel_current(app: &AppHandle) {
     let Some(state) = app.try_state::<Inbox>() else { return; };
     let mut inbox = state.state.lock().unwrap();
     if let Some(ticket) = inbox.ticket.take() {
-        if let Some(reply) = ticket.reply { let _ = reply.send(None); }
+        if let Some(reply) = ticket.reply {
+            let _ = reply.send(Some(Credential::denied("cancelled")));
+        }
     }
 }
 
@@ -320,7 +390,7 @@ fn complete(app: &AppHandle, id: &str, kind: &str, user: String, password: Strin
             .filter(|t| t.id == id && t.kind == kind && t.until > Instant::now())
             .map(|t| t.url.clone()).ok_or("expired")?
     };
-    let credential = Credential { ok: true, url: Some(url.clone()), user: Some(user), password: Some(password) };
+    let credential = Credential { ok: true, url: Some(url.clone()), user: Some(user), password: Some(password), reason: None };
     if !credential.valid(&url) { return Err("invalid".into()); }
     if finish_keeping(app, id, Some(credential), keep_open) { Ok(()) } else { Err("expired".into()) }
 }
@@ -352,13 +422,14 @@ pub fn browser_generate_complete(app: AppHandle, id: String, password: String, k
 
 fn present(app: &AppHandle, parsed: Parsed) -> Vec<u8> {
     let id = format!("{:016x}{:016x}", OsRng.next_u64(), OsRng.next_u64());
+    let (presented_sender, presented_receiver) = mpsc::channel();
     let (kind, url, top_url, step, login, reply, receiver) = match parsed {
-        Parsed::Save(login) => ("save", login.url.clone(), login.top_url.clone(), None, Some(login), None, None),
-        Parsed::Fill(url, step, top_url) => {
+        Parsed::Save(login, _) => ("save", login.url.clone(), login.top_url.clone(), None, Some(login), None, None),
+        Parsed::Fill(url, step, top_url, _) => {
             let (sender, receiver) = mpsc::channel();
             ("fill", url, top_url, step, None, Some(sender), Some(receiver))
         }
-        Parsed::Generate(url, top_url) => {
+        Parsed::Generate(url, top_url, _) => {
             let (sender, receiver) = mpsc::channel();
             ("generate", url, top_url, None, None, Some(sender), Some(receiver))
         }
@@ -371,13 +442,17 @@ fn present(app: &AppHandle, parsed: Parsed) -> Vec<u8> {
     let return_to_browser = should_return(visible, focused, minimized, summoned);
     {
         let mut state = inbox.state.lock().unwrap();
-        if state.ticket.as_ref().is_some_and(|t| t.until > Instant::now()) { return vec![0]; }
+        if state.ticket.as_ref().is_some_and(|t| t.until > Instant::now()) {
+            return Credential::denied_bytes("busy");
+        }
         if let Some(old) = state.ticket.take() {
-            if let Some(reply) = old.reply { let _ = reply.send(None); }
+            if let Some(reply) = old.reply {
+                let _ = reply.send(Some(Credential::denied("expired")));
+            }
         }
         let return_to_browser = present_return(kind, return_to_browser,
             state.generate_return_pending);
-        state.ticket = Some(Ticket { id: id.clone(), kind, url, top_url, step, login, reply, until: Instant::now() + TTL, return_to_browser });
+        state.ticket = Some(Ticket { id: id.clone(), kind, url, top_url, step, login, reply, until: Instant::now() + TTL, return_to_browser, presented: Some(presented_sender) });
     }
     {
         let _guard = inbox.visibility.lock().unwrap();
@@ -385,11 +460,26 @@ fn present(app: &AppHandle, parsed: Parsed) -> Vec<u8> {
     }
     let _ = app.emit_to("main", "browser-pending", ());
     let app2 = app.clone(); let id2 = id.clone();
-    thread::spawn(move || { thread::sleep(TTL); finish(&app2, &id2, None); });
+    thread::spawn(move || { thread::sleep(TTL); finish_reason(&app2, &id2, "expired"); });
     match receiver {
-        None => vec![1],
+        // Save: acknowledge only once the frontend has presented the
+        // dialog. If it refuses (busy), say so; if it never presents
+        // within the window, say notPresented and keep the ticket until
+        // its TTL so clicking the app icon can still claim it. A
+        // presented dialog in a window GNOME would not focus is [2], so
+        // the extension can tell the user to click the app icon instead
+        // of reporting success into silence.
+        None => match presented_receiver.recv_timeout(Duration::from_secs(8)) {
+            Ok(Ok(())) => {
+                let (_, focused, _) = windowState(app);
+                if focused { vec![1] } else { vec![2] }
+            }
+            Ok(Err(reason)) => Credential::denied_bytes(&reason),
+            Err(_) => Credential::denied_bytes("notPresented"),
+        },
         Some(receiver) => {
-            let credential = receiver.recv_timeout(TTL).ok().flatten().unwrap_or_else(Credential::denied);
+            let credential = receiver.recv_timeout(TTL).ok().flatten()
+                .unwrap_or_else(|| Credential::denied("expired"));
             serde_json::to_vec(&credential).unwrap_or_else(|_| br#"{"ok":false}"#.to_vec())
         }
     }
@@ -446,7 +536,9 @@ fn forward(bytes: &[u8], parsed: &Parsed) -> io::Result<Vec<u8>> {
     };
     let wait = match parsed {
         Parsed::Fill(..) | Parsed::Generate(..) => TTL + Duration::from_secs(15),
-        Parsed::Save(_) => Duration::from_secs(5),
+        // The save ack waits for the dialog to be presented (8 s in
+        // present), plus cold-start forwarding time.
+        Parsed::Save(..) => Duration::from_secs(20),
     };
     let until = Instant::now() + Duration::from_secs(15);
     loop {
@@ -471,26 +563,53 @@ pub fn handle_native_launch() -> bool {
     } else {
         match frameRead(&mut io::stdin().lock()) {
             Ok(mut bytes) => {
-                let result = parse_request(&bytes).and_then(|parsed| {
+                let parsed = parse_request(&bytes);
+                // Interim "waiting" frame for long-lived-port callers: if
+                // the final reply has not arrived within a few seconds
+                // (dialog behind the browser, user has not chosen yet),
+                // the extension can surface that instead of silence.
+                let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let stdout = std::sync::Arc::new(Mutex::new(io::stdout()));
+                if parsed.as_ref().is_some_and(|p| p.ack_stage()) {
+                    let done2 = done.clone();
+                    let stdout2 = stdout.clone();
+                    let wait = match parsed {
+                        Some(Parsed::Save(..)) => Duration::from_secs(6),
+                        _ => Duration::from_secs(8),
+                    };
+                    thread::spawn(move || {
+                        thread::sleep(wait);
+                        if !done2.load(std::sync::atomic::Ordering::SeqCst) {
+                            let mut out = stdout2.lock().unwrap();
+                            let _ = frameWrite(&mut *out, br#"{"ok":true,"stage":"waiting"}"#);
+                        }
+                    });
+                }
+                let result = parsed.and_then(|parsed| {
                     let reply = forward(&bytes, &parsed).ok()?;
                     match &parsed {
-                        Parsed::Save(_) => {
+                        Parsed::Save(..) => {
                             if reply == [1] { Some(br#"{"ok":true}"#.to_vec()) }
-                            else if reply == [0] { Some(br#"{"ok":false}"#.to_vec()) }
+                            else if reply == [2] { Some(br#"{"ok":true,"focused":false}"#.to_vec()) }
+                            else if reply == [0] { Some(Credential::denied_bytes("busy")) }
                             else { serde_json::from_slice::<Credential>(&reply).ok().map(|_| reply) }
                         }
-                        Parsed::Fill(url, _, _) | Parsed::Generate(url, _) => {
+                        Parsed::Fill(url, ..) | Parsed::Generate(url, ..) => {
                             let credential: Credential = serde_json::from_slice(&reply).ok()?;
                             if credential.ok && !credential.valid(url) {
-                                Some(br#"{"ok":false}"#.to_vec())
+                                Some(Credential::denied_bytes("invalid"))
                             } else { Some(reply) }
                         }
                     }
                 });
                 bytes.fill(0);
-                result.unwrap_or_else(|| br#"{"ok":false}"#.to_vec())
+                done.store(true, std::sync::atomic::Ordering::SeqCst);
+                let reply = result.unwrap_or_else(|| Credential::denied_bytes("notConnected"));
+                let mut out = stdout.lock().unwrap();
+                let _ = frameWrite(&mut *out, &reply);
+                return true;
             }
-            Err(_) => br#"{"ok":false}"#.to_vec(),
+            Err(_) => Credential::denied_bytes("invalid"),
         }
     };
     let _ = frameWrite(&mut io::stdout().lock(), &reply);
@@ -502,27 +621,27 @@ mod tests {
     use super::*;
     #[test]
     fn parses_save_and_fill_requests() {
-        assert!(matches!(parse_request(br#"{"url":"https://example.com","user":"u","password":"p"}"#), Some(Parsed::Save(_))));
-        assert!(matches!(parse_request(br#"{"kind":"save","url":"https://example.com","user":"u","password":"p"}"#), Some(Parsed::Save(_))));
-        assert!(matches!(parse_request(br#"{"kind":"fill","url":"https://example.com:8443"}"#), Some(Parsed::Fill(_, None, None))));
-        assert!(matches!(parse_request(br#"{"kind":"fill","url":"https://example.com","step":"password"}"#), Some(Parsed::Fill(_, Some(step), None)) if step == "password"));
-        assert!(matches!(parse_request(br#"{"kind":"generate","url":"https://example.com"}"#), Some(Parsed::Generate(_, None))));
+        assert!(matches!(parse_request(br#"{"url":"https://example.com","user":"u","password":"p"}"#), Some(Parsed::Save(..))));
+        assert!(matches!(parse_request(br#"{"kind":"save","url":"https://example.com","user":"u","password":"p"}"#), Some(Parsed::Save(..))));
+        assert!(matches!(parse_request(br#"{"kind":"fill","url":"https://example.com:8443"}"#), Some(Parsed::Fill(_, None, None, false))));
+        assert!(matches!(parse_request(br#"{"kind":"fill","url":"https://example.com","step":"password"}"#), Some(Parsed::Fill(_, Some(step), None, false)) if step == "password"));
+        assert!(matches!(parse_request(br#"{"kind":"generate","url":"https://example.com"}"#), Some(Parsed::Generate(_, None, false))));
         // Embedded-frame requests carry the frame origin as url and the
         // embedding site as topUrl, for fill, generate and save alike.
         assert!(matches!(parse_request(br#"{"kind":"fill","url":"https://user.example.com","topUrl":"https://forum.example.com","step":"both"}"#),
-            Some(Parsed::Fill(url, _, Some(top))) if url == "https://user.example.com" && top == "https://forum.example.com"));
+            Some(Parsed::Fill(url, _, Some(top), false)) if url == "https://user.example.com" && top == "https://forum.example.com"));
         assert!(matches!(parse_request(br#"{"kind":"generate","url":"https://user.example.com","topUrl":"https://forum.example.com"}"#),
-            Some(Parsed::Generate(_, Some(top))) if top == "https://forum.example.com"));
+            Some(Parsed::Generate(_, Some(top), false)) if top == "https://forum.example.com"));
         assert!(matches!(parse_request(br#"{"kind":"save","url":"https://user.example.com","topUrl":"https://forum.example.com","user":"u","password":"p"}"#),
-            Some(Parsed::Save(login)) if login.top_url.as_deref() == Some("https://forum.example.com")));
+            Some(Parsed::Save(login, _)) if login.top_url.as_deref() == Some("https://forum.example.com")));
         // Manual save without a capturable form carries only the origin;
         // the app dialog collects the credentials and rejects empty ones.
-        assert!(matches!(parse_request(br#"{"kind":"save","url":"https://example.com","user":"","password":""}"#), Some(Parsed::Save(_))));
+        assert!(matches!(parse_request(br#"{"kind":"save","url":"https://example.com","user":"","password":""}"#), Some(Parsed::Save(..))));
         // The save after filling a generated password is marked, so the
         // dialog can offer updating an existing account instead of
         // auto-saving; the marker is only valid on save requests.
         assert!(matches!(parse_request(br#"{"kind":"save","url":"https://example.com","user":"u","password":"p","generated":true}"#),
-            Some(Parsed::Save(login)) if login.generated));
+            Some(Parsed::Save(login, _)) if login.generated));
     }
     #[test]
     fn rejects_unsafe_browser_requests() {
@@ -593,8 +712,21 @@ mod tests {
         assert_eq!(GENERATE_HANDOFF, Duration::from_secs(30));
     }
     #[test]
+    fn denied_replies_carry_a_reason_and_ack_stage_parses() {
+        let denied: Credential = serde_json::from_slice(
+            &Credential::denied_bytes("notPresented")).unwrap();
+        assert!(!denied.ok);
+        assert_eq!(denied.reason.as_deref(), Some("notPresented"));
+        assert!(matches!(parse_request(
+            br#"{"kind":"fill","url":"https://example.com","step":"both","ackStage":true}"#),
+            Some(Parsed::Fill(_, _, _, true))));
+        assert!(matches!(parse_request(
+            br#"{"kind":"save","url":"https://example.com","user":"","password":"","ackStage":true}"#),
+            Some(Parsed::Save(_, true))));
+    }
+    #[test]
     fn credential_must_match_origin() {
-        let credential = Credential { ok: true, url: Some("https://example.com".into()), user: Some("u".into()), password: Some("p".into()) };
+        let credential = Credential { ok: true, url: Some("https://example.com".into()), user: Some("u".into()), password: Some("p".into()), reason: None };
         assert!(credential.valid("https://example.com"));
         assert!(!credential.valid("https://other.example.com"));
     }

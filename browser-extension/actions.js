@@ -32,7 +32,24 @@ globalThis.ArgoVaultActions = (() => {
   // a second line of defence. The reply is one-time: the first message
   // settles the request and the port is disconnected, and a disconnect
   // or timeout before any reply is a failure the caller must surface.
-  function nativeRequest(message, timeoutMs) {
+  // Map a native failure or a denied reply to a specific outcome, so
+  // the user is told exactly which of cancelled / busy / expired /
+  // not presented / timed out / not connected happened. The merged
+  // "may have been cancelled or timed out, or may not be connected"
+  // message (1.2.10 field report) hid which layer failed.
+  const nativeOutcome = (error, result) => {
+    if (error) {
+      if (error.message === "native-timeout") return "timeout";
+      if (error.message === "native-not-found") return "notConnected";
+      return "disconnected";
+    }
+    const reason = result?.reason;
+    if (["busy", "cancelled", "expired", "notPresented", "notConnected"].includes(reason))
+      return reason;
+    return "cancelled";
+  };
+
+  function nativeRequest(message, timeoutMs, onWaiting) {
     return new Promise((resolve, reject) => {
       let settled = false;
       let port;
@@ -54,13 +71,22 @@ globalThis.ArgoVaultActions = (() => {
         finish(reject, error);
         return;
       }
-      port.onMessage.addListener(reply => finish(resolve, reply));
+      port.onMessage.addListener(reply => {
+        // Interim frame from the host: the app has not answered yet
+        // (dialog behind the browser, or the user has not chosen).
+        // Surface it without settling; the final reply still decides.
+        if (reply?.stage === "waiting") { onWaiting?.(); return; }
+        finish(resolve, reply);
+      });
       // The host writes its one reply and exits at once; if the
       // disconnect is delivered before that reply, rejecting here would
       // turn a successful save/fill into a spurious failure. Give a
       // queued reply a brief chance to arrive first.
       port.onDisconnect.addListener(() => {
-        setTimeout(() => finish(reject, new Error("native-disconnected")), 300);
+        const detail = chrome.runtime.lastError?.message || "";
+        const code = /not found|no such native/i.test(detail)
+          ? "native-not-found" : "native-disconnected";
+        setTimeout(() => finish(reject, new Error(code)), 300);
       });
       try {
         port.postMessage(message);
@@ -188,14 +214,19 @@ globalThis.ArgoVaultActions = (() => {
       const inspected = chosen.inspected;
       hooks.onStage?.("waiting", { origin, frameOrigin: chosen.origin });
       const started = Date.now();
+      let nativeError = null;
       const result = await nativeRequest(
-        { kind: "fill", url: chosen.origin, ...topUrlFor(origin, chosen), step: inspected.kind },
-        100000).catch(() => null);
-      if (!result?.ok || result.url !== chosen.origin || typeof result.user !== "string" ||
+        { kind: "fill", url: chosen.origin, ...topUrlFor(origin, chosen),
+          step: inspected.kind, ackStage: true },
+        100000, hooks.onWaiting).catch(error => { nativeError = error; return null; });
+      if (!result?.ok)
+        return { outcome: nativeOutcome(nativeError, result),
+          origin, frameOrigin: chosen.origin };
+      if (result.url !== chosen.origin || typeof result.user !== "string" ||
           typeof result.password !== "string" || !result.password ||
           result.user.length > 16384 || result.password.length > 32768 ||
           Date.now() - started > 95000)
-        return { outcome: "cancelled", origin, frameOrigin: chosen.origin };
+        return { outcome: "invalidReply", origin, frameOrigin: chosen.origin };
       if (!await stillEnabled(tab, origin, chosen.origin))
         return { outcome: "changed", origin, frameOrigin: chosen.origin };
       hooks.onUsername?.(result.user);
@@ -247,11 +278,18 @@ globalThis.ArgoVaultActions = (() => {
       const password = captured?.ok && typeof captured.password === "string" ? captured.password : "";
       if (user.length > 16384 || password.length > 32768)
         return { outcome: "tooLarge", origin, frameOrigin: saveSite };
+      let nativeError = null;
       const result = await nativeRequest(
-        { kind: "save", url: saveSite, ...saveTop, user, password }, 30000)
-        .catch(() => null);
+        { kind: "save", url: saveSite, ...saveTop, user, password, ackStage: true },
+        30000, hooks.onWaiting).catch(error => { nativeError = error; return null; });
       if (!result?.ok)
-        return { outcome: "appError", origin, frameOrigin: saveSite, enabled };
+        return { outcome: nativeOutcome(nativeError, result),
+          origin, frameOrigin: saveSite, enabled };
+      // The dialog is presented but the window never got focus (GNOME
+      // focus-stealing prevention): say so instead of silent success.
+      if (result.focused === false)
+        return { outcome: "savedNotFocused", origin, frameOrigin: saveSite,
+          enabled, hasPassword: !!password };
       return { outcome: "saved", origin, frameOrigin: saveSite, enabled,
         hasPassword: !!password };
     } catch {
@@ -259,7 +297,7 @@ globalThis.ArgoVaultActions = (() => {
     }
   }
 
-  return { patternFor, isEnabled, nativeRequest, tabOrigin, tabSameOrigin,
+  return { patternFor, isEnabled, nativeRequest, nativeOutcome, tabOrigin, tabSameOrigin,
     stillEnabled, inspectAll, chooseInspected, pageCall, topUrlFor,
     refusalReason, fill, save };
 })();

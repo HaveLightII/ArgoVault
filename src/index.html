@@ -1480,19 +1480,25 @@ async function bioRenew(name,pw){
 const siteDialog=$("#dlgSiteSave"),siteChannel=window.WebsiteSave;
 let browserState={available:false,connected:false,path:""};
 const desktopBrowser=()=>!!tauriApi&&!afApi&&!saveApi&&browserState.available;
-function finishSiteRequest(id,notice=""){
+/* 桌面請求的結束原因（busy／cancelled／expired）一併回報，擴充功能
+   才能區分顯示，不再合併成一句「可能已取消、逾時或未連接」。
+   browser_presented 告知 Rust 對話框是否真的已呈現：儲存 ack 等它，
+   對話框沒出現就不再回報成功（1.2.10 右鍵儲存無反應的根因鏈）。 */
+const browserFinish=(id,reason="cancelled")=>{if(tauriApi)tauriApi.core.invoke("browser_finish",{id,reason}).catch(()=>{})};
+const browserPresented=(id,ok,reason="busy")=>{if(tauriApi&&!siteChannel)tauriApi.core.invoke("browser_presented",{id,ok,reason}).catch(()=>{})};
+function finishSiteRequest(id,notice="",reason="cancelled"){
  if(siteChannel)siteChannel.postMessage(JSON.stringify({id,notice:t(notice)}));
- else if(tauriApi)tauriApi.core.invoke("browser_finish",{id}).catch(()=>{});
+ else browserFinish(id,reason);
 }
 let siteRequest=null,siteTimer=null;
-function closeSiteSave(notice=""){
+function closeSiteSave(notice="",reason="cancelled"){
  const req=siteRequest;if(!req)return;
  siteRequest=null;clearTimeout(siteTimer);
  if(req.confirming&&$("#dlgAsk").open)$("#askNo").click();
  if(req.opened)drop(req.opened);
  req.password="";
  $("#siteMaster").value="";$("#siteUser").value="";$("#sitePassword").value="";$("#sitePassword").type="password";$("#sitePwEye").textContent=t("顯示");$("#siteSource").textContent="";$("#siteStatus").textContent="";$("#siteExistingList").innerHTML="";
- siteDialog.close();finishSiteRequest(req.id,notice);
+ siteDialog.close();finishSiteRequest(req.id,notice,reason);
  if(notice&&!siteChannel)toast(notice);
 }
 function siteControls(busy){
@@ -1509,19 +1515,24 @@ function receiveSiteSave(message){
 const browserSource=req=>req.topUrl?t("網站：{url}（嵌入於 {topUrl}）",req):t("網站：{url}",req);
 function presentSiteSave(req){
  if(siteRequest?.writing){
-  if(req.id)finishSiteRequest(req.id);
+  if(req.id){browserPresented(req.id,false,"busy");finishSiteRequest(req.id,"","busy")}
   return;
  }
  closeSiteSave();
  if(!req.id)return;
  const names=profiles();
- if(!names.length||S?.ed||document.querySelector("dialog[open]")||!$("#busy").hidden||document.hidden){
+ /* 桌面請求不因 document.hidden 拒絕：GNOME 可能不給焦點、視窗被
+    瀏覽器遮住時 WebView 仍是 hidden，拒絕正是 1.2.10 direct 填入／
+    儲存失敗的原因。對話框先呈現，使用者點 App 圖示（urgent 標記）
+    時已就緒。Android saveApi 維持 hidden 守衛。 */
+ if(!names.length||S?.ed||document.querySelector("dialog[open]")||!$("#busy").hidden||(saveApi&&document.hidden)){
   const notice=names.length?"請先完成目前的操作，再重新提交網站表單。":"請先建立設定檔，再重新提交網站表單。";
-  finishSiteRequest(req.id,notice);
+  browserPresented(req.id,false,"busy");
+  finishSiteRequest(req.id,notice,"busy");
   if(!siteChannel)toast(notice,1);
   return;
  }
- req.opened=null;req.raw=null;req.openedProfile="";req.showExisting=false;req.existingQuery="";req.existingPending=false;
+ req.opened=null;req.raw=null;req.openedProfile="";req.showExisting=false;req.existingQuery="";req.existingPending=false;req.seenVisible=!document.hidden;
  siteRequest=req;
  $("#siteSource").textContent=req.cert?t("App：{label}（{pkg}）",req):req.pkg?t("請確認 {pkg} 提供的網站為 {url}",req):browserSource(req);
  $("#siteUser").value=req.user||(!req.pkg&&typeof lastFillChoice!=="undefined"&&lastFillChoice&&lastFillChoice.origin===req.url&&Date.now()<lastFillChoice.until?lastFillChoice.user:"");
@@ -1534,11 +1545,11 @@ function presentSiteSave(req){
  $("#siteExistingList").innerHTML="";
  $("#siteStatus").textContent=req.generated?t("已填入亂數密碼：可選擇既有帳號更新其密碼，或直接儲存為新紀錄。請在 90 秒內完成儲存再送出表單，逾時對話框會關閉。"):"";
  $("#siteCancel").disabled=false;siteControls(false);
- siteDialog.showModal();
+ siteDialog.showModal();browserPresented(req.id,true);
  /* 儲存對話框逾時 90 秒（與 Rust ticket TTL 相同）：逾時、取消或完成
     都經 closeSiteSave 送 browser_finish，App 此時才退到背景（亂數
     交接期間保持前景）；寫入進行中不逾時關閉。 */
- siteTimer=setTimeout(()=>{if(!req.writing){closeSiteSave("儲存請求已失效，請重新提交網站表單。")}},90000);
+ siteTimer=setTimeout(()=>{if(!req.writing){closeSiteSave("儲存請求已失效，請重新提交網站表單。","expired")}},90000);
  /* 預選的設定檔已啟用生物辨識時直接跳出驗證，通過即儲存；取消後可改帳號、設定檔或輸入主碼。只在對話框出現時跳一次，切換設定檔不跳。
     亂數填入後的儲存不自動儲存：改密碼時帳號可能未帶入或與既有紀錄不同，須讓使用者先選既有帳號更新或明確儲存為新紀錄，避免另存重複紀錄。 */
  if(!req.generated&&bioFirst()&&!bioBusy&&$("#siteUser").value.trim()&&$("#sitePassword").value&&bioHas($("#siteProfile").value)){$("#siteBio").focus();saveSiteLogin(true)}
@@ -1759,7 +1770,12 @@ $("#siteProfile").onchange=()=>{
  siteControls(false);
 };
 siteDialog.oncancel=e=>{e.preventDefault();if(!siteRequest?.writing)closeSiteSave()};
-document.addEventListener("visibilitychange",()=>{if(document.hidden&&!siteRequest?.writing)closeSiteSave()});
+/* 曾經可見後切走才取消；召喚當下被遮住（從未可見）不取消，否則
+   GNOME 不給焦點時對話框一呈現就被自己關掉。 */
+document.addEventListener("visibilitychange",()=>{
+ if(!document.hidden&&siteRequest)siteRequest.seenVisible=true;
+ else if(document.hidden&&siteRequest?.seenVisible&&!siteRequest.writing)closeSiteSave();
+});
 addEventListener("pagehide",()=>closeSiteSave());
 
 /* ---------- 桌面瀏覽器自動填入 ---------- */
@@ -1773,35 +1789,35 @@ function browserFillControls(busy){
   $("#"+id).disabled=busy;
  $("#browserFillBio").hidden=!bioHas($("#browserFillProfile").value);
 }
-function closeBrowserFill(notice="",finish=true,keepOpened=false){
+function closeBrowserFill(notice="",finish=true,keepOpened=false,reason="cancelled"){
  const req=browserFill;if(!req)return;
  browserFill=null;clearTimeout(browserFillTimer);
  if(req.opened&&!keepOpened)drop(req.opened);
  $("#browserFillMaster").value="";$("#browserFillList").innerHTML="";$("#browserFillStatus").textContent="";
  const d=$("#dlgBrowserFill");if(d.open)d.close();
- if(finish)tauriApi.core.invoke("browser_finish",{id:req.id}).catch(()=>{});
+ if(finish)browserFinish(req.id,reason);
  if(notice)toast(notice);
 }
 function presentBrowserFill(req){
  if(browserFill?.id===req.id)return;
- if(browserFill||siteRequest||browserGenerate){tauriApi.core.invoke("browser_finish",{id:req.id}).catch(()=>{});return}
+ if(browserFill||siteRequest||browserGenerate){browserPresented(req.id,false,"busy");browserFinish(req.id,"busy");return}
  const names=profiles();
- if(!names.length||S?.ed||document.querySelector("dialog[open]")||!$("#busy").hidden||document.hidden){
-  tauriApi.core.invoke("browser_finish",{id:req.id}).catch(()=>{});
+ if(!names.length||S?.ed||document.querySelector("dialog[open]")||!$("#busy").hidden){
+  browserPresented(req.id,false,"busy");browserFinish(req.id,"busy");
   toast(names.length?"請先完成目前的操作，再重新提出填入請求。":"請先建立設定檔，再重新提出填入請求。",1);
   return;
  }
  const remembered=req.step==="password"&&lastFillChoice&&lastFillChoice.origin===req.url&&Date.now()<lastFillChoice.until&&names.includes(lastFillChoice.profile)?lastFillChoice:null;
  if(lastFillChoice&&Date.now()>=lastFillChoice.until)lastFillChoice=null;
- browserFill={...req,opened:null,recs:[],others:[],showOthers:false,query:"",autoRec:remembered};
+ browserFill={...req,opened:null,recs:[],others:[],showOthers:false,query:"",autoRec:remembered,seenVisible:!document.hidden};
  $("#browserFillSource").textContent=browserSource(req);
  $("#browserFillProfile").replaceChildren(...names.map(name=>new Option(name,name)));
  const preferred=remembered?remembered.profile:S?.profile||cfg.last||$("#uSel").value;
  $("#browserFillProfile").value=names.includes(preferred)?preferred:names[0];
  $("#browserFillStatus").textContent="";$("#browserFillList").innerHTML="";
  browserFillControls(false);
- $("#dlgBrowserFill").showModal();
- browserFillTimer=setTimeout(()=>closeBrowserFill("填入請求已失效，請重新提出。"),90000);
+ $("#dlgBrowserFill").showModal();browserPresented(req.id,true);
+ browserFillTimer=setTimeout(()=>closeBrowserFill("填入請求已失效，請重新提出。",true,false,"expired"),90000);
  /* 生物辨識優先：預選設定檔已啟用時直接跳出驗證（與 Android 一致）；取消或失敗後可改用主碼，不自動重跳 */
  if(bioFirst()&&bioHas($("#browserFillProfile").value)){$("#browserFillBio").focus();unlockBrowserFill(true)}
  else if(bioHas($("#browserFillProfile").value))$("#browserFillBio").focus();
@@ -1963,7 +1979,10 @@ $("#browserFillList").addEventListener("click",async e=>{
  if(!b)return;
  const rec=req.recs[+b.dataset.browserFill];if(rec)completeBrowserFill(req,rec);
 });
-document.addEventListener("visibilitychange",()=>{if(document.hidden&&browserFill)closeBrowserFill()});
+document.addEventListener("visibilitychange",()=>{
+ if(!document.hidden&&browserFill)browserFill.seenVisible=true;
+ else if(document.hidden&&browserFill?.seenVisible)closeBrowserFill();
+});
 addEventListener("pagehide",()=>closeBrowserFill());
 
 /* ---------- 桌面瀏覽器生成亂數密碼 ----------
@@ -1975,30 +1994,30 @@ addEventListener("pagehide",()=>closeBrowserFill());
    原本在用 App 則不退；儲存請求若未在 30 秒交接窗內到達，Rust 自動
    退回瀏覽器，popup 可重試儲存。 */
 let browserGenerate=null,browserGenerateTimer=null;
-function closeBrowserGenerate(notice="",finish=true){
+function closeBrowserGenerate(notice="",finish=true,reason="cancelled"){
  const req=browserGenerate;if(!req)return;
  browserGenerate=null;clearTimeout(browserGenerateTimer);
  $("#browserGenerateStatus").textContent="";
  const d=$("#dlgBrowserGenerate");if(d.open)d.close();
- if(finish)tauriApi.core.invoke("browser_finish",{id:req.id}).catch(()=>{});
+ if(finish)browserFinish(req.id,reason);
  if(notice)toast(notice);
 }
 function presentBrowserGenerate(req){
  if(browserGenerate?.id===req.id)return;
- if(browserGenerate||browserFill||siteRequest){tauriApi.core.invoke("browser_finish",{id:req.id}).catch(()=>{});return}
+ if(browserGenerate||browserFill||siteRequest){browserPresented(req.id,false,"busy");browserFinish(req.id,"busy");return}
  const names=profiles();
- if(!names.length||S?.ed||document.querySelector("dialog[open]")||!$("#busy").hidden||document.hidden){
-  tauriApi.core.invoke("browser_finish",{id:req.id}).catch(()=>{});
+ if(!names.length||S?.ed||document.querySelector("dialog[open]")||!$("#busy").hidden){
+  browserPresented(req.id,false,"busy");browserFinish(req.id,"busy");
   toast(names.length?"請先完成目前的操作，再重新提出生成請求。":"請先建立設定檔，再重新提出生成請求。",1);
   return;
  }
- browserGenerate=req;
+ browserGenerate={...req,seenVisible:!document.hidden};
  $("#browserGenerateSource").textContent=browserSource(req);
  $("#browserGenerateText").textContent=t("將依生成密碼設定（長度 {n}）生成亂數密碼，填入新密碼與確認欄（同一值），不會自動送出表單，也不會更動目前密碼欄。填入後會開啟儲存對話框；請先完成儲存再送出表單，否則亂數密碼遺失將無法復原。",{n:cfg.len});
  $("#browserGenerateStatus").textContent="";
  $("#browserGenerateOk").disabled=false;
- $("#dlgBrowserGenerate").showModal();
- browserGenerateTimer=setTimeout(()=>closeBrowserGenerate("生成請求已失效，請重新提出。"),90000);
+ $("#dlgBrowserGenerate").showModal();browserPresented(req.id,true);
+ browserGenerateTimer=setTimeout(()=>closeBrowserGenerate("生成請求已失效，請重新提出。",true,"expired"),90000);
  $("#browserGenerateOk").focus();
 }
 $("#browserGenerateOk").onclick=async()=>{
@@ -2018,7 +2037,10 @@ $("#browserGenerateOk").onclick=async()=>{
 };
 $("#browserGenerateCancel").onclick=()=>closeBrowserGenerate();
 $("#dlgBrowserGenerate").oncancel=e=>{e.preventDefault();closeBrowserGenerate()};
-document.addEventListener("visibilitychange",()=>{if(document.hidden&&browserGenerate)closeBrowserGenerate()});
+document.addEventListener("visibilitychange",()=>{
+ if(!document.hidden&&browserGenerate)browserGenerate.seenVisible=true;
+ else if(document.hidden&&browserGenerate?.seenVisible)closeBrowserGenerate();
+});
 addEventListener("pagehide",()=>closeBrowserGenerate());
 
 /* ---------- 自動填入（僅 AutofillAuthActivity 的 WebView，window.PwAF 存在時啟用） ---------- */
@@ -2778,15 +2800,21 @@ Promise.all([cfgLoad(),bioInit(),storeInit().catch(e=>toast(t("讀取資料庫�
  if(tauriApi&&!afApi&&!saveApi){
   try{browserState=await tauriApi.core.invoke("browser_status")}catch{browserState={available:false,connected:false,path:""}}
   if(browserState.available){
+   /* 不以 document.hidden 擋 claim（理由見 presentSiteSave）；事件
+      遺失或前端忙碌時靠定期 claim 補領，ticket 90 秒內都領得到。 */
+   let claiming=false;
    const claim=async()=>{
-    if(document.hidden)return;
-    const req=await tauriApi.core.invoke("browser_claim").catch(()=>null);
-    if(req?.kind==="fill")presentBrowserFill(req);
-    else if(req?.kind==="generate")presentBrowserGenerate(req);
-    else if(req)presentSiteSave(req);
+    if(claiming)return;claiming=true;
+    try{
+     const req=await tauriApi.core.invoke("browser_claim").catch(()=>null);
+     if(req?.kind==="fill")presentBrowserFill(req);
+     else if(req?.kind==="generate")presentBrowserGenerate(req);
+     else if(req)presentSiteSave(req);
+    }finally{claiming=false}
    };
    await tauriApi.event.listen("browser-pending",claim);
    document.addEventListener("visibilitychange",()=>{if(!document.hidden)claim()});
+   setInterval(claim,2000);
    await claim();
   }
  }

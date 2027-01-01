@@ -18,6 +18,8 @@ function worker({ granted = true, enabled = true, enabledSites = null,
     tabUrl = origin + '/login', inspect = null, capture = null,
     fillResult = null, nativeReply = null, nativeHang = false,
     inspectAllFails = false, nativeDisconnectFirst = false,
+    nativeWaiting = false, nativeDisconnectOnly = false,
+    nativeLastError = '', 
     createFocused = true,
     existingWindows = [] } = {}) {
   let onMessage, onInstalled, onMenuClicked, onActionClicked,
@@ -67,9 +69,24 @@ function worker({ granted = true, enabled = true, enabledSites = null,
           onDisconnect: { addListener: listener => disconnectListeners.push(listener) },
           postMessage: message => {
             nativeMessages.push(message);
-            if (nativeDisconnectFirst)
+            if (nativeDisconnectFirst || nativeDisconnectOnly) {
+              chrome.runtime.lastError = nativeLastError
+                ? { message: nativeLastError } : undefined;
               for (const listener of disconnectListeners) listener();
+              chrome.runtime.lastError = undefined;
+            }
+            if (nativeDisconnectOnly) return;
             if (!nativeHang) queueMicrotask(() => {
+              if (nativeWaiting) {
+                for (const listener of messageListeners)
+                  listener({ ok: true, stage: 'waiting' });
+                schedule(() => {
+                  const reply = typeof nativeReply === 'function'
+                    ? nativeReply(message) : nativeReply;
+                  for (const listener of messageListeners) listener(reply);
+                }, 9000, 0);
+                return;
+              }
               const reply = typeof nativeReply === 'function'
                 ? nativeReply(message) : nativeReply;
               for (const listener of messageListeners) listener(reply);
@@ -175,7 +192,7 @@ function worker({ granted = true, enabled = true, enabledSites = null,
 
 test('native host trusts the bundled extension ID', () => {
   assert.ok(source('src-tauri/src/browser/mod.rs').includes('"' + extension + '"'));
-  assert.equal(manifest.version, '1.2.10');
+  assert.equal(manifest.version, '1.2.11');
   assert.deepEqual(manifest.optional_host_permissions, ['https://*/*']);
   assert.equal(manifest.host_permissions, undefined);
 });
@@ -472,7 +489,7 @@ test('generate menu, app confirmation and save prompt are wired end to end', () 
   assert.ok(background.includes('"generate-password":"generate"'));
   const popup = source('browser-extension/popup.js');
   assert.ok(popup.includes('chooseInspected("inspectGenerate")'));
-  assert.ok(popup.includes('{ kind: "generate", url: chosen.origin, ...topUrlFor(chosen) }'));
+  assert.ok(popup.includes('{ kind: "generate", url: chosen.origin, ...topUrlFor(chosen), ackStage: true }'));
   assert.ok(popup.includes('pageCall("generate", chosen, "", result.password)'));
   // After filling, the manual-save dialog is opened with the generated
   // password; a failed save keeps it in memory for an explicit retry.
@@ -500,7 +517,7 @@ test('manual save without a form opens a blank dialog, even on disabled sites', 
   // request carries empty credentials and nothing is read from the page.
   const actions = source('browser-extension/actions.js');
   assert.ok(actions.includes('const password = captured?.ok'));
-  assert.ok(actions.includes('{ kind: "save", url: saveSite, ...saveTop, user, password }'));
+  assert.ok(actions.includes('{ kind: "save", url: saveSite, ...saveTop, user, password, ackStage: true }'));
   assert.ok(popup.includes('此網站未啟用，未讀取頁面'));
   assert.ok(popup.includes('saveButton.hidden = false;'));
   assert.ok(popup.includes('if (params.get("save") === "1") startSave();'));
@@ -759,7 +776,7 @@ test('focused set-a-new-password group wins beside a sign-in form or frame', () 
   const html = source('src/index.html');
   assert.ok(html.includes(
     'invoke("browser_generate_complete",{id:req.id,password,keepOpen:true})'));
-  assert.ok(html.includes('closeSiteSave("儲存請求已失效，請重新提交網站表單。")}},90000)'));
+  assert.ok(html.includes('closeSiteSave("儲存請求已失效，請重新提交網站表單。","expired")}},90000)'));
   const rust = source('src-tauri/src/browser/mod.rs');
   assert.ok(rust.includes('FinishReturn::HideLaterGenerate'));
   assert.ok(rust.includes('const GENERATE_HANDOFF: Duration = Duration::from_secs(30);'));
@@ -1036,7 +1053,7 @@ test('popup inspects all frames, fills the chosen frame and prompts to enable', 
   assert.ok(popup.includes('showFramePrompt(result.sites, startSave)'));
   assert.ok(popup.includes('showFramePrompt(picked.needEnable, startGenerate)'));
   assert.ok(popup.includes('啟用頁框網站'));
-  assert.ok(actions.includes('{ kind: "fill", url: chosen.origin, ...topUrlFor(origin, chosen), step: inspected.kind }'));
+  assert.ok(actions.includes('step: inspected.kind, ackStage: true'));
   assert.ok(actions.includes('chooseInspected(tab, origin, "inspectCapture", true, preferredFrameId)'));
   // Enabling requests only that host's optional permission and watches
   // every frame of the origin; no standing all-sites permission.
@@ -1740,7 +1757,7 @@ test('right-click save on a disabled site opens only the blank app dialog', asyn
   assert.equal(instance.windows.length, 0);
   assert.equal(instance.scriptCalls.length, 0);
   assert.deepEqual({ ...instance.nativeMessages[0] },
-    { kind: 'save', url: origin, user: '', password: '' });
+    { kind: 'save', url: origin, user: '', password: '', ackStage: true });
 
   // If the app cannot be reached, a fallback popup explains instead of
   // the click doing nothing.
@@ -1753,7 +1770,7 @@ test('right-click save on a disabled site opens only the blank app dialog', asyn
   const notice = await unreachable.send(
     { type: 'notice', id: url.searchParams.get('notice') }, { url: url.href });
   assert.equal(notice.action, 'save');
-  assert.equal(notice.outcome, 'appError');
+  assert.equal(notice.outcome, 'cancelled');
 
   // A native request that never answers times out into the same
   // fallback rather than hanging the worker forever.
@@ -1875,4 +1892,90 @@ test('a second direct action while one is running explains instead of staying si
   instance.advance(5000);
   await instance.settle();
   assert.deepEqual(instance.removed, []);
+});
+
+test('direct fill/save distinguish native failure reasons and surface waiting', async () => {
+  const noticeOf = async instance => {
+    await instance.settle();
+    assert.equal(instance.windows.length, 1);
+    const url = new URL(instance.windows[0].url);
+    const id = url.searchParams.get('notice');
+    assert.ok(id);
+    return { id, url, notice: await instance.send(
+      { type: 'notice', id }, { url: url.href }) };
+  };
+  // Denied reasons from the app reach the fallback popup unchanged:
+  // busy, notPresented and notConnected are not merged into cancelled.
+  for (const reason of ['busy', 'notPresented', 'notConnected', 'expired']) {
+    const instance = worker({ nativeReply: { ok: false, reason } });
+    await instance.install();
+    instance.clickMenu('page-save', 0);
+    const { notice } = await noticeOf(instance);
+    assert.equal(notice.action, 'save');
+    assert.equal(notice.outcome, reason);
+  }
+  // Host not found (disconnect with lastError) is notConnected; a plain
+  // disconnect is disconnected. Both open the fallback popup.
+  const missing = worker({ nativeDisconnectOnly: true,
+    nativeLastError: 'Specified native messaging host not found.' });
+  await missing.install();
+  missing.clickMenu('page-fill', 0);
+  await missing.settle();
+  missing.advance(1000);
+  assert.equal((await noticeOf(missing)).notice.outcome, 'notConnected');
+  const dropped = worker({ nativeDisconnectOnly: true });
+  await dropped.install();
+  dropped.clickMenu('page-save', 0);
+  await dropped.settle();
+  dropped.advance(1000);
+  assert.equal((await noticeOf(dropped)).notice.outcome, 'disconnected');
+  // A presented save dialog in an unfocused window is reported, not
+  // silent success.
+  const unfocused = worker({ nativeReply: { ok: true, focused: false } });
+  await unfocused.install();
+  unfocused.clickMenu('page-save', 0);
+  assert.equal((await noticeOf(unfocused)).notice.outcome, 'savedNotFocused');
+  // Interim waiting frame: popup opens with the waiting notice while the
+  // action keeps running; the final outcome is claimable by that popup
+  // and no second popup opens for a success.
+  const credential = { ok: true, url: origin, user: 'sample-user',
+    password: 'example-password' };
+  const waiting = worker({ nativeWaiting: true, nativeReply: credential });
+  await waiting.install();
+  waiting.clickMenu('page-fill', 0);
+  const opened = await noticeOf(waiting);
+  assert.equal(opened.notice.outcome, 'waiting');
+  waiting.advance(9500);
+  await waiting.settle();
+  const final = await waiting.send(
+    { type: 'direct-result', id: opened.id }, { url: opened.url.href });
+  assert.equal(final.action, 'fill');
+  assert.equal(final.outcome, 'filled');
+  waiting.advance(3000);
+  await waiting.settle();
+  assert.equal(waiting.windows.length, 1);
+  // Waiting then failure: the popup claims the specific failure.
+  const waitingFail = worker({ nativeWaiting: true,
+    nativeReply: { ok: false, reason: 'notPresented' } });
+  await waitingFail.install();
+  waitingFail.clickMenu('page-save', 0);
+  const openedFail = await noticeOf(waitingFail);
+  assert.equal(openedFail.notice.outcome, 'waiting');
+  waitingFail.advance(9500);
+  await waitingFail.settle();
+  const finalFail = await waitingFail.send(
+    { type: 'direct-result', id: openedFail.id }, { url: openedFail.url.href });
+  assert.equal(finalFail.outcome, 'notPresented');
+  // Popup text tells the reasons apart and no longer merges them.
+  const popup = source('browser-extension/popup.js');
+  assert.ok(!popup.includes('請求可能已取消、逾時，或 ArgoVault 尚未連接'));
+  for (const key of ['cancelled', 'busy', 'expired', 'notPresented',
+      'timeout', 'notConnected', 'disconnected', 'invalidReply', 'waiting',
+      'savedNotFocused'])
+    assert.ok(popup.includes(key), key);
+  // Frontend: desktop claim/present no longer refuse on document.hidden,
+  // and presentation is reported back for the save acknowledgement.
+  const app = source('src/index.html');
+  assert.ok(app.includes('browser_presented'));
+  assert.ok(!app.includes('if(document.hidden)return;\n    const req=await'));
 });

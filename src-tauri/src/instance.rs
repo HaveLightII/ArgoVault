@@ -105,13 +105,25 @@ pub(crate) fn focus(app: &AppHandle) {
         {
             let _ = window.hide();
         }
+        // Briefly raising the window above others for the summon, then
+        // releasing, gives the dialog a chance to be seen even when
+        // GNOME refuses focus; the urgent marker remains the fallback.
+        #[cfg(target_os = "linux")]
+        let _ = window.set_always_on_top(true);
         let _ = window.show();
         let _ = window.set_focus();
         #[cfg(target_os = "linux")]
-        if !window.is_focused().unwrap_or(false) {
-            let _ = window.request_user_attention(Some(
-                tauri::UserAttentionType::Critical,
-            ));
+        {
+            if !window.is_focused().unwrap_or(false) {
+                let _ = window.request_user_attention(Some(
+                    tauri::UserAttentionType::Critical,
+                ));
+            }
+            let window2 = window.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                let _ = window2.set_always_on_top(false);
+            });
         }
     }
 }

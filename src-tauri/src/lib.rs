@@ -313,7 +313,7 @@ pub fn run() {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
         browser::browser_claim,
-        browser::browser_finish,
+        browser::browser_finish, browser::browser_presented,
         browser::browser_fill_complete,
         browser::browser_generate_complete,
         browser::browser_return,
@@ -335,7 +335,7 @@ pub fn run() {
     #[cfg(all(desktop, not(any(target_os = "macos", target_os = "windows"))))]
     let builder = builder.invoke_handler(tauri::generate_handler![
         browser::browser_claim,
-        browser::browser_finish,
+        browser::browser_finish, browser::browser_presented,
         browser::browser_fill_complete,
         browser::browser_generate_complete,
         browser::browser_return,

@@ -21,6 +21,10 @@ function forget(id) {
 // restarted in between, the popup shows a generic retry message instead
 // of failing silently.
 const notices = new Map();
+// Final outcomes of direct actions whose waiting popup is already open,
+// keyed by that popup's notice id; the popup polls and replaces its
+// waiting text with the real result.
+const directResults = new Map();
 function forgetNotice(id) {
   const notice = notices.get(id);
   if (notice) { clearTimeout(notice.timer); notices.delete(id); }
@@ -153,6 +157,15 @@ async function message(data, sender) {
     forgetNotice(data.id);
     return item && Date.now() < item.expires ? item.payload : null;
   }
+  if (data?.type === "direct-result") {
+    if (!sender.url?.startsWith(popupUrl + "?")) return null;
+    const item = directResults.get(data.id);
+    if (item && Date.now() < item.expires) {
+      directResults.delete(data.id);
+      return item.payload;
+    }
+    return null;
+  }
   if (data?.type !== "submit" || !sender.tab || sender.id !== chrome.runtime.id) return;
   const url = new URL(sender.url);
   if (url.protocol !== "https:" || sender.origin !== url.origin) return;
@@ -242,16 +255,41 @@ async function directAction(action, tab, frameId) {
   }
   directRunning.add(tab.id);
   try {
+    // If the app has not answered within a few seconds (its dialog may
+    // be behind the browser under GNOME focus-stealing prevention),
+    // open the popup with a waiting notice telling the user to bring
+    // ArgoVault forward; the action keeps running and the popup polls
+    // for the final outcome. This is the visibility the 1.2.10 direct
+    // fill/save lacked: fill only surfaced after failing, save never.
+    let waitingId = null;
+    const onWaiting = () => {
+      if (waitingId) return;
+      waitingId = crypto.randomUUID();
+      notices.set(waitingId, { expires: Date.now() + 60000,
+        timer: setTimeout(() => forgetNotice(waitingId), 60000),
+        payload: { action, outcome: "waiting" } });
+      openMenu(tab, "menu", frameId, waitingId);
+    };
     // Watchdog beyond the native-request timeouts, so a hung inspection
     // or injection still ends in a fallback popup, never in silence,
     // and the per-tab lock is always released.
     const run = action === "fill"
-      ? ArgoVaultActions.fill(tab, frameId)
-      : ArgoVaultActions.save(tab, frameId);
+      ? ArgoVaultActions.fill(tab, frameId, { onWaiting })
+      : ArgoVaultActions.save(tab, frameId, { onWaiting });
     const result = await Promise.race([run, new Promise(resolve =>
       setTimeout(() => resolve({ outcome: "error" }),
         action === "fill" ? 115000 : 45000))]);
-    if (result.outcome === "filled" || result.outcome === "saved") return;
+    if (waitingId) {
+      directResults.set(waitingId, { expires: Date.now() + 120000,
+        payload: { action, ...result } });
+      // Give the waiting popup a chance to claim the result; only if it
+      // is gone and the outcome needs the user does a fresh fallback
+      // open. Success with the popup gone stays silent, as before.
+      await new Promise(resolve => setTimeout(resolve, 2500));
+      if (!directResults.has(waitingId)) return;
+      directResults.delete(waitingId);
+      if (result.outcome === "filled" || result.outcome === "saved") return;
+    } else if (result.outcome === "filled" || result.outcome === "saved") return;
     const id = crypto.randomUUID();
     notices.set(id, { expires: Date.now() + 60000,
       timer: setTimeout(() => forgetNotice(id), 60000),
