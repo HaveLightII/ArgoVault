@@ -1532,7 +1532,7 @@ function presentSiteSave(req){
   if(!siteChannel)toast(notice,1);
   return;
  }
- req.opened=null;req.raw=null;req.openedProfile="";req.showExisting=false;req.existingQuery="";req.existingPending=false;req.seenVisible=!document.hidden;
+ req.opened=null;req.raw=null;req.openedProfile="";req.showExisting=false;req.existingQuery="";req.existingPending=false;
  siteRequest=req;
  $("#siteSource").textContent=req.cert?t("App：{label}（{pkg}）",req):req.pkg?t("請確認 {pkg} 提供的網站為 {url}",req):browserSource(req);
  $("#siteUser").value=req.user||(!req.pkg&&typeof lastFillChoice!=="undefined"&&lastFillChoice&&lastFillChoice.origin===req.url&&Date.now()<lastFillChoice.until?lastFillChoice.user:"");
@@ -1770,12 +1770,10 @@ $("#siteProfile").onchange=()=>{
  siteControls(false);
 };
 siteDialog.oncancel=e=>{e.preventDefault();if(!siteRequest?.writing)closeSiteSave()};
-/* 曾經可見後切走才取消；召喚當下被遮住（從未可見）不取消，否則
-   GNOME 不給焦點時對話框一呈現就被自己關掉。 */
-document.addEventListener("visibilitychange",()=>{
- if(!document.hidden&&siteRequest)siteRequest.seenVisible=true;
- else if(document.hidden&&siteRequest?.seenVisible&&!siteRequest.writing)closeSiteSave();
-});
+/* 儲存對話框呈現後不因 hidden／失焦取消：macOS 視窗不一定直接到
+   前景，使用者手動點 App 圖示叫回時 visibility 變化曾把對話框結束
+   （1.2.11 Mac 實機）。只由明確操作（確認／取消／關閉）或 90 秒
+   ticket TTL 到期結束；填入與亂數對話框同理。 */
 addEventListener("pagehide",()=>closeSiteSave());
 
 /* ---------- 桌面瀏覽器自動填入 ---------- */
@@ -1809,7 +1807,7 @@ function presentBrowserFill(req){
  }
  const remembered=req.step==="password"&&lastFillChoice&&lastFillChoice.origin===req.url&&Date.now()<lastFillChoice.until&&names.includes(lastFillChoice.profile)?lastFillChoice:null;
  if(lastFillChoice&&Date.now()>=lastFillChoice.until)lastFillChoice=null;
- browserFill={...req,opened:null,recs:[],others:[],showOthers:false,query:"",autoRec:remembered,seenVisible:!document.hidden};
+ browserFill={...req,opened:null,recs:[],others:[],showOthers:false,query:"",autoRec:remembered};
  $("#browserFillSource").textContent=browserSource(req);
  $("#browserFillProfile").replaceChildren(...names.map(name=>new Option(name,name)));
  const preferred=remembered?remembered.profile:S?.profile||cfg.last||$("#uSel").value;
@@ -1979,10 +1977,6 @@ $("#browserFillList").addEventListener("click",async e=>{
  if(!b)return;
  const rec=req.recs[+b.dataset.browserFill];if(rec)completeBrowserFill(req,rec);
 });
-document.addEventListener("visibilitychange",()=>{
- if(!document.hidden&&browserFill)browserFill.seenVisible=true;
- else if(document.hidden&&browserFill?.seenVisible)closeBrowserFill();
-});
 addEventListener("pagehide",()=>closeBrowserFill());
 
 /* ---------- 桌面瀏覽器生成亂數密碼 ----------
@@ -2011,7 +2005,7 @@ function presentBrowserGenerate(req){
   toast(names.length?"請先完成目前的操作，再重新提出生成請求。":"請先建立設定檔，再重新提出生成請求。",1);
   return;
  }
- browserGenerate={...req,seenVisible:!document.hidden};
+ browserGenerate={...req};
  $("#browserGenerateSource").textContent=browserSource(req);
  $("#browserGenerateText").textContent=t("將依生成密碼設定（長度 {n}）生成亂數密碼，填入新密碼與確認欄（同一值），不會自動送出表單，也不會更動目前密碼欄。填入後會開啟儲存對話框；請先完成儲存再送出表單，否則亂數密碼遺失將無法復原。",{n:cfg.len});
  $("#browserGenerateStatus").textContent="";
@@ -2037,10 +2031,6 @@ $("#browserGenerateOk").onclick=async()=>{
 };
 $("#browserGenerateCancel").onclick=()=>closeBrowserGenerate();
 $("#dlgBrowserGenerate").oncancel=e=>{e.preventDefault();closeBrowserGenerate()};
-document.addEventListener("visibilitychange",()=>{
- if(!document.hidden&&browserGenerate)browserGenerate.seenVisible=true;
- else if(document.hidden&&browserGenerate?.seenVisible)closeBrowserGenerate();
-});
 addEventListener("pagehide",()=>closeBrowserGenerate());
 
 /* ---------- 自動填入（僅 AutofillAuthActivity 的 WebView，window.PwAF 存在時啟用） ---------- */

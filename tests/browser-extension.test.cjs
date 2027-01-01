@@ -192,7 +192,7 @@ function worker({ granted = true, enabled = true, enabledSites = null,
 
 test('native host trusts the bundled extension ID', () => {
   assert.ok(source('src-tauri/src/browser/mod.rs').includes('"' + extension + '"'));
-  assert.equal(manifest.version, '1.2.11');
+  assert.equal(manifest.version, '1.2.12');
   assert.deepEqual(manifest.optional_host_permissions, ['https://*/*']);
   assert.equal(manifest.host_permissions, undefined);
 });
@@ -344,6 +344,21 @@ test('fill and generate close the dialog before completing', () => {
   assert.ok(fill >= 0, 'fill dialog must close before browser_fill_complete');
   const generate = html.indexOf('closeBrowserGenerate("",false);\n try{\n  await tauriApi.core.invoke("browser_generate_complete"');
   assert.ok(generate >= 0, 'generate dialog must close before browser_generate_complete');
+});
+
+test('presented dialogs survive hidden and manual summon until cancel or TTL', () => {
+  const html = source('src/index.html');
+  // 1.2.11 macOS field failure: the save dialog ended when the user
+  // clicked the app icon to bring the window forward, because a
+  // visibilitychange to hidden after having been visible cancelled it.
+  assert.ok(!html.includes('seenVisible'));
+  for (const close of ['closeSiteSave', 'closeBrowserFill', 'closeBrowserGenerate']) {
+    assert.ok(!new RegExp('visibilitychange[\\s\\S]{0,200}' + close).test(html), close);
+  }
+  // The 90-second ticket TTL still ends each dialog as expired.
+  assert.ok(html.includes('closeSiteSave("儲存請求已失效，請重新提交網站表單。","expired")'));
+  assert.ok(html.includes('closeBrowserFill("填入請求已失效，請重新提出。",true,false,"expired")'));
+  assert.ok(html.includes('closeBrowserGenerate("生成請求已失效，請重新提出。",true,"expired")'));
 });
 
 test('biometrics are the default unlock on desktop as on Android', () => {

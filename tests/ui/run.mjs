@@ -714,13 +714,15 @@ await step("桌面瀏覽器填入：符合紀錄優先，其他帳號須警示�
   assert(completes.length === 3, JSON.stringify(calls));
 });
 
-await step("桌面請求在視窗被遮住（document.hidden）時仍呈現，曾經可見後切走才取消", async () => {
+await step("桌面請求在視窗被遮住（document.hidden）時仍呈現，hidden／叫回不取消", async () => {
   // 1.2.10 field failure chain: GNOME may not focus the summoned app
   // window, the WebView stays document.hidden, and claim/present used
   // to refuse -- fill fell back with a merged message and save acked
   // success into silence. The dialog must present while hidden, report
-  // browser_presented, survive a hidden visibilitychange it never saw
-  // visible, and only cancel after it was visible and then hidden.
+  // browser_presented and survive hidden/visible cycles: on macOS the
+  // window may not come forward by itself, and clicking the app icon to
+  // summon it flipped visibility and ended the save dialog (1.2.11 field
+  // failure). Only an explicit cancel or the 90-second TTL may end it.
   await page.evaluate(() => {
     Object.defineProperty(document, "hidden",
       { configurable: true, get: () => window.__fakeHidden });
@@ -741,7 +743,15 @@ await step("桌面請求在視窗被遮住（document.hidden）時仍呈現，�
     document.dispatchEvent(new Event("visibilitychange"));
     window.__fakeHidden = true;
     document.dispatchEvent(new Event("visibilitychange"));
+    window.__fakeHidden = false;
+    document.dispatchEvent(new Event("visibilitychange"));
   });
+  assert(await page.locator("#dlgBrowserFill[open]").count() === 1,
+    "曾經可見後 hidden／叫回不應取消填入");
+  calls = await page.evaluate(() => window.__fake.log.browser);
+  assert(!calls.some(c => Array.isArray(c) && c[0] === "browser_finish" &&
+    c[1].id === "fill-hidden"), JSON.stringify(calls));
+  await page.click("#browserFillCancel");
   await page.locator("#dlgBrowserFill[open]").waitFor({ state: "detached" });
   calls = await page.evaluate(() => window.__fake.log.browser);
   assert(calls.some(c => Array.isArray(c) && c[0] === "browser_finish" &&
@@ -759,8 +769,15 @@ await step("桌面請求在視窗被遮住（document.hidden）時仍呈現，�
     c[1].id === "save-hidden" && c[1].ok === true), JSON.stringify(calls));
   await page.evaluate(() => {
     window.__fakeHidden = false;
-    delete document.hidden;
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.__fakeHidden = true;
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.__fakeHidden = false;
+    document.dispatchEvent(new Event("visibilitychange"));
   });
+  assert(await page.locator("#dlgSiteSave[open]").count() === 1,
+    "曾經可見後 hidden／手動叫回不應取消儲存");
+  await page.evaluate(() => { delete document.hidden; });
   await page.click("#siteCancel");
   await page.locator("#dlgSiteSave[open]").waitFor({ state: "detached" });
 });
