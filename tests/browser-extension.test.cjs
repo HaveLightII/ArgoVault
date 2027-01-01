@@ -15,14 +15,16 @@ const page = { id: extensionId, tab: { id: 3, url: origin + '/login' }, frameId:
 const form = { type: 'submit', user: 'sample-user', password: 'example-password' };
 
 function worker({ granted = true, enabled = true, enabledSites = null } = {}) {
-  let onMessage;
-  const windows = [];
+  let onMessage, onInstalled, onMenuClicked;
+  const windows = [], menus = [];
   const chrome = {
     runtime: { id: extensionId, getURL: file => extension + file,
       onMessage: { addListener: listener => { onMessage = listener; } },
-      onInstalled: { addListener() {} } },
+      onInstalled: { addListener: listener => { onInstalled = listener; } } },
     i18n: { getUILanguage: () => 'zh-TW' },
-    contextMenus: { create() {}, onClicked: { addListener() {} } },
+    contextMenus: { create: item => { menus.push(item); },
+      removeAll: async () => { menus.length = 0; },
+      onClicked: { addListener: listener => { onMenuClicked = listener; } } },
     action: { onClicked: { addListener() {} } },
     windows: { create: async window => { windows.push(window); } },
     storage: { local: { get: async key => ({ [key]: enabled && (enabledSites ? enabledSites.includes(key) : key === origin) }) } },
@@ -31,12 +33,14 @@ function worker({ granted = true, enabled = true, enabledSites = null } = {}) {
   vm.runInNewContext(source('browser-extension/background.js'), {
     chrome, URL, crypto: { randomUUID }, setTimeout: () => 1, clearTimeout() {}
   });
-  return { windows, send: (data, sender) => new Promise(resolve => onMessage(data, sender, resolve)) };
+  return { windows, menus, install: () => onInstalled(),
+    clickMenu: (menuItemId, frameId) => onMenuClicked({ menuItemId, frameId }, { id: 3 }),
+    send: (data, sender) => new Promise(resolve => onMessage(data, sender, resolve)) };
 }
 
 test('native host trusts the bundled extension ID', () => {
   assert.ok(source('src-tauri/src/browser/mod.rs').includes('"' + extension + '"'));
-  assert.equal(manifest.version, '1.2.6');
+  assert.equal(manifest.version, '1.2.7');
   assert.deepEqual(manifest.optional_host_permissions, ['https://*/*']);
   assert.equal(manifest.host_permissions, undefined);
 });
@@ -207,7 +211,7 @@ test('icon click fills directly on enabled sites, site settings stay reachable',
   const background = source('browser-extension/background.js');
   assert.ok(background.includes('chrome.action.onClicked.addListener(tab => openMenu(tab, ""));'));
   assert.ok(background.includes('contexts:["action"]'));
-  assert.ok(background.includes('openMenu(tab, "menu")'));
+  assert.ok(background.includes('"site-settings":"menu"'));
   assert.ok(manifest.permissions.includes('contextMenus'));
 });
 
@@ -237,7 +241,7 @@ test('manual save is an explicit right-click and menu action', () => {
   const background = source('browser-extension/background.js');
   assert.ok(background.includes('id:"save-site"'));
   assert.ok(background.includes('儲存此網站密碼到ArgoVault'));
-  assert.ok(background.includes('openMenu(tab, "save")'));
+  assert.ok(background.includes('"save-site":"save"'));
   // Icon click still fills directly; manual save does not replace it.
   assert.ok(background.includes('chrome.action.onClicked.addListener(tab => openMenu(tab, ""));'));
   const popup = source('browser-extension/popup.js');
@@ -328,7 +332,7 @@ test('generate menu, app confirmation and save prompt are wired end to end', () 
   const background = source('browser-extension/background.js');
   assert.ok(background.includes('id:"generate-password"'));
   assert.ok(background.includes('填入亂數密碼'));
-  assert.ok(background.includes('openMenu(tab, "generate")'));
+  assert.ok(background.includes('"generate-password":"generate"'));
   const popup = source('browser-extension/popup.js');
   assert.ok(popup.includes('chooseInspected("inspectGenerate")'));
   assert.ok(popup.includes('{ kind: "generate", url: chosen.origin, ...topUrlFor(chosen) }'));
@@ -1191,4 +1195,74 @@ test('submit capture scores the username and captures register/change pairs', as
   const otp = new FakeInput('password', 'one-time-code'); otp.value = '123456';
   const otpPage = run([otp]);
   assert.deepEqual(await submit(otpPage, [otp]), []);
+});
+
+test('page right-click submenu mirrors the popup actions on HTTPS only', async () => {
+  const instance = worker();
+  await instance.install();
+  const byId = Object.fromEntries(instance.menus.map(item => [item.id, item]));
+  // Toolbar icon menu keeps its three entries.
+  for (const id of ['save-site', 'generate-password', 'site-settings'])
+    assert.deepEqual([...byId[id].contexts], ['action'], id);
+  // Page submenu: one parent, five children, HTTPS page/frame/editable only.
+  assert.equal(byId['page-menu'].title, 'ArgoVault');
+  const children = instance.menus.filter(item => item.parentId === 'page-menu');
+  assert.deepEqual(children.map(item => item.id),
+    ['page-fill', 'page-save', 'page-generate', 'page-structure', 'page-settings']);
+  assert.deepEqual(children.map(item => item.title), [
+    '從 ArgoVault 填入', '儲存此網站密碼到ArgoVault', '填入亂數密碼',
+    '複製表單結構（去識別化）', 'ArgoVault 網站設定']);
+  for (const item of [byId['page-menu'], ...children]) {
+    assert.deepEqual([...item.contexts], ['page', 'frame', 'editable'], item.id);
+    assert.deepEqual([...item.documentUrlPatterns], ['https://*/*'], item.id);
+  }
+  assert.ok(!instance.menus.some(item => item.contexts.some(context =>
+    ['selection', 'link', 'image'].includes(context))));
+  assert.deepEqual(manifest.permissions,
+    ['activeTab', 'scripting', 'storage', 'nativeMessaging', 'contextMenus']);
+  // Clicks open the popup in the matching mode, carrying the clicked frame.
+  const expected = {
+    'page-fill': '?tab=3&frame=7',
+    'page-save': '?tab=3&save=1&frame=7',
+    'page-generate': '?tab=3&generate=1&frame=7',
+    'page-structure': '?tab=3&structure=1&frame=7',
+    'page-settings': '?tab=3&menu=1&frame=7'
+  };
+  for (const [id, query] of Object.entries(expected)) {
+    instance.clickMenu(id, 7);
+    assert.equal(new URL(instance.windows.at(-1).url).search, query, id);
+  }
+  // Toolbar entries carry no frame.
+  instance.clickMenu('save-site', 7);
+  assert.equal(new URL(instance.windows.at(-1).url).search, '?tab=3&save=1');
+  // Structure mode refuses before reading anything on a site not enabled.
+  const popup = source('browser-extension/popup.js');
+  assert.ok(popup.includes('params.get("structure") === "1"'));
+  assert.ok(popup.includes('if (enabled) startStructure();'));
+  assert.ok(popup.includes('未讀取頁面，也未複製任何內容'));
+  assert.ok(popup.includes('preferredFrameId'));
+});
+
+test('right-clicked frame wins frame choice without bypassing checks', () => {
+  const context = { URL };
+  context.window = context;
+  vm.runInNewContext(source('browser-extension/fill.js'), context);
+  const choose = context.ArgoVaultFill.chooseFrame;
+  const top = 'https://top.example.test', frame = 'https://frame.example.test';
+  const entry = (frameId, frameOrigin, extra = {}) => ({ frameId,
+    result: { ok: true, frameOrigin, kind: 'both', score: 120, ...extra } });
+  const entries = [entry(0, top, { focused: true }), entry(5, frame)];
+  // Explicit right-click beats the focused top frame.
+  assert.equal(choose(entries, top, [top, frame], false, 5).chosen.frameId, 5);
+  assert.equal(choose(entries, top, [top, frame], false).chosen.frameId, 0);
+  // Unenabled right-clicked frame prompts to enable it, never fills the top.
+  assert.deepEqual([...choose(entries, top, [top], false, 5).needEnable], [frame]);
+  // A frame that did not classify refuses instead of falling back.
+  const refused = [entry(0, top), entry(5, frame, { ok: false, reason: 'low' })];
+  assert.deepEqual(Object.keys(choose(refused, top, [top, frame], false, 5)), []);
+  // A frame Chrome skipped (cross-origin, not enabled) prompts from the
+  // parent report instead of acting on the top frame.
+  const skipped = [{ frameId: 0, result: { ok: true, frameOrigin: top,
+    kind: 'both', score: 120, frames: [frame] } }];
+  assert.deepEqual([...choose(skipped, top, [top], false, 9).needEnable], [frame]);
 });

@@ -49,10 +49,16 @@ chrome.runtime.onMessage.addListener((data, sender, reply) => {
 // A regular extension window stays alive while Chrome or Edge displays its site-permission dialog.
 // Clicking the icon starts filling right away when the site is enabled (the
 // window only reports progress); the right-click menu opens the same window
-// without auto-filling, so enabling/disabling a site stays reachable.
-function openMenu(tab, mode) {
+// without auto-filling, so enabling/disabling a site stays reachable. The
+// page right-click submenu offers the same actions in the page itself; it
+// only opens this window, so nothing is read from the page until the popup
+// runs its usual enabled-site and form checks. The frame that was
+// right-clicked is passed along so the popup handles that frame first.
+function openMenu(tab, mode, frameId) {
   if (Number.isInteger(tab?.id)) chrome.windows.create({
-    url:chrome.runtime.getURL("popup.html") + "?tab=" + tab.id + (mode ? "&" + mode + "=1" : ""),
+    url:chrome.runtime.getURL("popup.html") + "?tab=" + tab.id +
+      (mode ? "&" + mode + "=1" : "") +
+      (Number.isInteger(frameId) && frameId >= 0 ? "&frame=" + frameId : ""),
     type:"popup", width:420, height:350, focused:true
   }).catch(() => {});
 }
@@ -80,12 +86,37 @@ chrome.runtime.onInstalled.addListener(async () => {
     id:"site-settings", contexts:["action"],
     title:zh ? "ArgoVault 網站設定" : "ArgoVault site settings"
   });
+  // Page submenu: HTTPS documents only, on the page, in a frame, or in an
+  // editable field. Selection, link and image menus stay untouched, and no
+  // new permission is needed beyond the declared contextMenus one.
+  const pageContexts = ["page", "frame", "editable"];
+  const pagePatterns = ["https://*/*"];
+  chrome.contextMenus.create({
+    id:"page-menu", title:"ArgoVault",
+    contexts:pageContexts, documentUrlPatterns:pagePatterns
+  });
+  for (const [id, zhTitle, enTitle] of [
+    ["page-fill", "從 ArgoVault 填入", "Fill from ArgoVault"],
+    ["page-save", "儲存此網站密碼到ArgoVault", "Save this site's password to ArgoVault"],
+    ["page-generate", "填入亂數密碼", "Fill a generated password"],
+    ["page-structure", "複製表單結構（去識別化）", "Copy form structure (de-identified)"],
+    ["page-settings", "ArgoVault 網站設定", "ArgoVault site settings"]
+  ]) chrome.contextMenus.create({
+    id, parentId:"page-menu", title:zh ? zhTitle : enTitle,
+    contexts:pageContexts, documentUrlPatterns:pagePatterns
+  });
 });
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (info.menuItemId === "site-settings") openMenu(tab, "menu");
-  // Manual save: only this explicit click reads the page's password field.
-  if (info.menuItemId === "save-site") openMenu(tab, "save");
-  // Generated password: only this explicit click starts the flow; the app
-  // confirms the site and length before anything is filled.
-  if (info.menuItemId === "generate-password") openMenu(tab, "generate");
+  // Every entry only opens the popup window in the matching mode; manual
+  // save and generated passwords still read or fill only on this explicit
+  // click, after the popup re-checks enablement. Enabling or disabling a
+  // site stays in the site-settings popup, whose state is per site.
+  const modes = {
+    "site-settings":"menu", "save-site":"save", "generate-password":"generate",
+    "page-fill":"", "page-save":"save", "page-generate":"generate",
+    "page-structure":"structure", "page-settings":"menu"
+  };
+  if (info.menuItemId in modes)
+    openMenu(tab, modes[info.menuItemId],
+      info.menuItemId.startsWith("page-") ? info.frameId : undefined);
 });

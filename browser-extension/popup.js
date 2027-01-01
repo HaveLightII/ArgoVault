@@ -3,6 +3,10 @@
     generateButton = el("generate"), structureButton = el("structure"),
     status = el("status"), frameBox = el("frames");
   const params = new URLSearchParams(location.search);
+  // Frame the user right-clicked in the page submenu, if any. It only
+  // orders frame choice; enablement and form scoring still decide.
+  const preferredFrameId = /^\d+$/.test(params.get("frame") || "")
+    ? Number(params.get("frame")) : undefined;
   const tab = await chrome.tabs.get(Number(params.get("tab")));
   const url = tab?.url && new URL(tab.url);
   if (!url || url.protocol !== "https:") {
@@ -139,7 +143,7 @@
     }
     const enabledSites = [];
     for (const site of sites) if (await isEnabled(site)) enabledSites.push(site);
-    return { ...ArgoVaultFill.chooseFrame(entries, origin, enabledSites, preferPassword), entries };
+    return { ...ArgoVaultFill.chooseFrame(entries, origin, enabledSites, preferPassword, preferredFrameId), entries };
   }
 
   // Fill / capture / generate run only in the chosen frame, with its
@@ -569,8 +573,15 @@
   // an enabled site the form is captured when possible, otherwise (and on
   // sites that are not enabled) the app dialog opens blank with this
   // origin and nothing is read from the page. The right-click generate
-  // menu (generate=1) starts generating on enabled sites only.
+  // menu (generate=1) starts generating on enabled sites only. The page
+  // submenu structure entry (structure=1) copies the de-identified form
+  // structure on enabled sites only; elsewhere it reads nothing.
   if (params.get("save") === "1") startSave();
+  else if (params.get("structure") === "1") {
+    if (enabled) startStructure();
+    else status.textContent = msg("此網站未啟用儲存與填入，未讀取頁面，也未複製任何內容。請先啟用此網站，再複製表單結構。",
+      "Save and fill are not enabled for this site, so nothing was read or copied. Enable this site first, then copy the form structure.");
+  }
   else if (params.get("generate") === "1") {
     if (enabled) startGenerate();
     else status.textContent = msg("此網站未啟用儲存與填入，未填入亂數密碼。請先啟用此網站，再生成。",

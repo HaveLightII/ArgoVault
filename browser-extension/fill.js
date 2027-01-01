@@ -231,7 +231,7 @@ globalThis.ArgoVaultFill = {
   // lists embedded origins that look like a sign-in frame (seen from the
   // parent, or inspected but not enabled) for the popup to ask the user to
   // enable first.
-  chooseFrame: function (entries, topOrigin, enabledOrigins, preferPassword) {
+  chooseFrame: function (entries, topOrigin, enabledOrigins, preferPassword, preferredFrameId) {
     const enabled = new Set(enabledOrigins || []);
     const validOrigin = value => {
       try { const url = new URL(value); return url.protocol === "https:" && url.origin === value; }
@@ -245,6 +245,30 @@ globalThis.ArgoVaultFill = {
       (item.top || item.inspected.focused ||
         !(item.inspected.frameWidth && item.inspected.frameHeight) ||
         (item.inspected.frameWidth >= 200 && item.inspected.frameHeight >= 200)));
+    // The frame the user right-clicked in the page submenu wins over focus
+    // and score ordering, but only after the same checks: its form must
+    // have classified decisively (inspected.ok) and its origin must be
+    // enabled, otherwise the usual enable prompt runs and nothing is read
+    // from it. A right-clicked frame that could not be inspected at all
+    // (cross-origin and not enabled, so Chrome skipped it) prompts to
+    // enable the reported embedded origins instead of acting on another
+    // frame; a frame whose form did not classify refuses outright.
+    if (Number.isInteger(preferredFrameId)) {
+      const preferred = inspected.find(item => item.frameId === preferredFrameId);
+      if (preferred?.inspected.ok && !enabled.has(preferred.origin))
+        return { needEnable: [preferred.origin] };
+      if (preferred?.inspected.ok) return { chosen: preferred };
+      if (!preferred) {
+        const needEnable = new Set();
+        for (const entry of entries || [])
+          for (const frameOrigin of entry?.result?.frames || [])
+            if (validOrigin(frameOrigin) && frameOrigin !== topOrigin &&
+                !enabled.has(frameOrigin))
+              needEnable.add(frameOrigin);
+        if (needEnable.size) return { needEnable: [...needEnable].slice(0, 4) };
+      }
+      return {};
+    }
     const focused = usable.filter(item => item.inspected.focused);
     if (focused.length === 1) return { chosen: focused[0] };
     if (focused.length > 1) {
