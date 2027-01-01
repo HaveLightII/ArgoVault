@@ -40,7 +40,7 @@ function worker({ granted = true, enabled = true, enabledSites = null } = {}) {
 
 test('native host trusts the bundled extension ID', () => {
   assert.ok(source('src-tauri/src/browser/mod.rs').includes('"' + extension + '"'));
-  assert.equal(manifest.version, '1.2.7');
+  assert.equal(manifest.version, '1.2.8');
   assert.deepEqual(manifest.optional_host_permissions, ['https://*/*']);
   assert.equal(manifest.host_permissions, undefined);
 });
@@ -1265,4 +1265,66 @@ test('right-clicked frame wins frame choice without bypassing checks', () => {
   const skipped = [{ frameId: 0, result: { ok: true, frameOrigin: top,
     kind: 'both', score: 120, frames: [frame] } }];
   assert.deepEqual([...choose(skipped, top, [top], false, 9).needEnable], [frame]);
+});
+
+test('window popups close on blur, never mid-operation or holding a generated password', () => {
+  const listeners = {}, timers = [];
+  let closed = 0, focused = true;
+  const context = {
+    chrome: { i18n: { getUILanguage: () => 'zh-TW' } },
+    document: { documentElement: {}, hasFocus: () => focused,
+      getElementById: () => null },
+    window: { close: () => { closed++; } },
+    addEventListener: (type, listener) => { listeners[type] = listener; },
+    setTimeout: callback => { timers.push(callback); }
+  };
+  vm.runInNewContext(source('browser-extension/ui.js'), context);
+  let busy = false;
+  const check = context.autoCloseOnBlur(() => busy);
+  const blur = () => { focused = false; listeners.blur(); timers.splice(0).forEach(cb => cb()); };
+  // Idle window losing focus closes (after the opening grace recheck).
+  blur();
+  assert.equal(closed, 1);
+  // Busy (waiting on the app, a permission dialog, or holding a
+  // generated password for save retry): blur does not close; finishing
+  // while still unfocused does.
+  busy = true;
+  blur();
+  assert.equal(closed, 1);
+  busy = false;
+  check();
+  assert.equal(closed, 2);
+  // Focus returning before the operation ends keeps the window.
+  busy = true;
+  blur();
+  focused = true;
+  listeners.focus();
+  busy = false;
+  check();
+  assert.equal(closed, 2);
+  // A spurious blur while the document still has focus does not close.
+  listeners.blur();
+  timers.splice(0).forEach(cb => cb());
+  assert.equal(closed, 2);
+
+  const popup = source('browser-extension/popup.js');
+  assert.ok(popup.includes('autoCloseOnBlur(() => blurGuard.busy > 0 || blurGuard.hold)'));
+  // The hold mirrors pendingGenerated so its password cannot be lost.
+  assert.ok(popup.includes('blurGuard.hold = !!pendingGenerated'));
+  for (const fn of ['startFill', 'startSave', 'startGenerate', 'startStructure'])
+    assert.ok(popup.includes('const ' + fn + ' = async () => {\n    begin();'), fn);
+  // Permission prompts (site enable, frame enable) count as busy.
+  assert.equal(popup.split('begin();').length - 1, 6);
+  assert.ok(popup.includes('blurGuard.busy = 0;'));
+
+  // Confirm window: blur closes as cancel; the claimed login is cleared
+  // on pagehide and the worker already dropped the pending capture at
+  // claim time, so nothing is saved and nothing pops up again. The save
+  // handoff itself is busy-guarded.
+  const confirm = source('browser-extension/confirm.js');
+  assert.ok(confirm.includes('autoCloseOnBlur(() => blurGuard.busy > 0)'));
+  assert.ok(confirm.includes('addEventListener("pagehide", clear, {once:true})'));
+  assert.ok(confirm.indexOf('blurGuard.busy++;') <
+    confirm.indexOf('sendNativeMessage'));
+  assert.ok(confirm.includes('} finally {\n      blurGuard.busy--;'));
 });

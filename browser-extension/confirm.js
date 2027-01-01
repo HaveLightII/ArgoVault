@@ -1,3 +1,10 @@
+// Window-type popup: losing focus closes it, which is the same as
+// cancelling -- the claimed login is cleared on pagehide and nothing is
+// saved. The pending capture was already removed from the worker when
+// claimed, so closing cannot make it pop up again. While the save
+// handoff is in flight the window stays, then closes if focus is gone.
+const blurGuard = { busy: 1 };
+const checkBlur = autoCloseOnBlur(() => blurGuard.busy > 0);
 (async () => {
   el("title").textContent = msg("儲存到 ArgoVault？","Save to ArgoVault?");
   const button = el("action"), status = el("status");
@@ -6,8 +13,8 @@
   el("cancel").onclick = () => window.close();
   let login = await chrome.runtime.sendMessage({type:"claim",id:location.hash.slice(1)});
   function clear() { login = null; button.disabled = true; }
-  function expired() { clear(); status.textContent = msg("請求已過期，請重新提交登入表單。","Request expired. Submit the login form again."); }
-  if (!login || Date.now() >= login.expires) return expired();
+  function expired() { clear(); status.textContent = msg("請求已過期，請重新提交登入表單。","Request expired. Submit the login form again."); checkBlur(); }
+  if (!login || Date.now() >= login.expires) { expired(); blurGuard.busy = 0; checkBlur(); return; }
   const deadline = login.expires;
   setTimeout(expired, deadline - Date.now());
   addEventListener("pagehide", clear, {once:true});
@@ -16,8 +23,11 @@
     : login.url;
   el("user").textContent = login.user;
   button.disabled = false;
+  blurGuard.busy = 0;
+  checkBlur();
   button.onclick = async () => {
-    if (!login || Date.now() >= deadline) return expired();
+    blurGuard.busy++;
+    if (!login || Date.now() >= deadline) { expired(); blurGuard.busy--; checkBlur(); return; }
     button.disabled = true;
     try {
       const {url,user,password,topUrl} = login;
@@ -33,6 +43,13 @@
       if (!login) return;
       status.textContent = msg("無法交給 App。請在 ArgoVault 設定中連接 Chrome／Edge，或完成目前的儲存請求後重試。","Could not reach the app. Connect Chrome / Edge in ArgoVault settings, or finish the current save request and retry.");
       button.disabled = false;
+    } finally {
+      blurGuard.busy--;
+      checkBlur();
     }
   };
-})().catch(() => { el("status").textContent = msg("請重新提交登入表單。","Submit the login form again."); });
+})().catch(() => {
+  el("status").textContent = msg("請重新提交登入表單。","Submit the login form again.");
+  blurGuard.busy = 0;
+  checkBlur();
+});

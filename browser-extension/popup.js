@@ -1,3 +1,9 @@
+// Busy/hold state for auto-close on blur lives outside the async body so
+// the failure path below can release it too. hold mirrors
+// pendingGenerated (synced in end()) so a generated password awaiting
+// its save retry is never lost to a focus-loss close.
+const blurGuard = { busy: 1, hold: false };
+const checkBlur = autoCloseOnBlur(() => blurGuard.busy > 0 || blurGuard.hold);
 (async () => {
   const button = el("action"), fillButton = el("fill"), saveButton = el("save"),
     generateButton = el("generate"), structureButton = el("structure"),
@@ -7,6 +13,14 @@
   // orders frame choice; enablement and form scoring still decide.
   const preferredFrameId = /^\d+$/.test(params.get("frame") || "")
     ? Number(params.get("frame")) : undefined;
+  let pendingGenerated = null;
+  // Window-type popup: close on focus loss so opens do not pile up, but
+  // never mid-operation (focus moves to the app or a permission dialog
+  // while waiting) and never while a generated password still needs its
+  // save retried, since it exists only in this window's memory. Starts
+  // busy until initialisation has dispatched any automatic action.
+  const begin = () => { blurGuard.busy++; };
+  const end = () => { blurGuard.hold = !!pendingGenerated; blurGuard.busy--; checkBlur(); };
   const tab = await chrome.tabs.get(Number(params.get("tab")));
   const url = tab?.url && new URL(tab.url);
   if (!url || url.protocol !== "https:") {
@@ -16,6 +30,7 @@
     generateButton.hidden = true;
     structureButton.hidden = true;
     status.textContent = msg("請在 HTTPS 網站開啟此選單。", "Open this menu on an HTTPS site.");
+    end();
     return;
   }
   // origin is the top site. A sign-in form may live in an embedded frame
@@ -37,7 +52,6 @@
   // A generated password that was filled but whose save request could not
   // reach the app is kept only in this window's memory so saving can be
   // retried; it is never written to extension storage.
-  let pendingGenerated = null;
   let overwriteArmed = "";
   let framePrompt = false;
   // The structure export records which action the user last attempted in
@@ -172,6 +186,7 @@
       frameButton.textContent = msg("啟用頁框網站 " + site + " 並繼續",
         "Enable frame site " + site + " and continue");
       frameButton.onclick = async () => {
+        begin();
         disableAll();
         try {
           if (!await tabSameOrigin() || !await enableOrigin(site)) {
@@ -185,7 +200,7 @@
         } catch {
           status.textContent = msg("無法啟用頁框網站，請重新載入網站後再試。",
             "Could not enable the frame site. Reload the site and try again.");
-        } finally { render(); }
+        } finally { render(); end(); }
       };
       return frameButton;
     }));
@@ -213,6 +228,7 @@
   };
 
   const startFill = async () => {
+    begin();
     lastAction = "fill";
     framePrompt = false;
     disableAll();
@@ -264,6 +280,7 @@
         "Could not fill. Make sure ArgoVault is connected to the browser and this site is enabled.");
     } finally {
       render();
+      end();
     }
   };
   fillButton.onclick = startFill;
@@ -278,6 +295,7 @@
   // dialog opens with the top origin and blank fields for the user to
   // type. The password is never stored by the extension.
   const startSave = async () => {
+    begin();
     lastAction = "save";
     framePrompt = false;
     disableAll();
@@ -359,6 +377,7 @@
         "Could not save. Make sure ArgoVault is connected to the browser.");
     } finally {
       render();
+      end();
     }
   };
   saveButton.onclick = startSave;
@@ -371,6 +390,7 @@
   // then opens the manual-save dialog so the new password is stored
   // before the user submits.
   const startGenerate = async () => {
+    begin();
     lastAction = "generate";
     framePrompt = false;
     disableAll();
@@ -458,6 +478,7 @@
         "Could not fill a generated password. Make sure ArgoVault is connected to the browser and this site is enabled; the form was not changed.");
     } finally {
       render();
+      end();
     }
   };
   generateButton.onclick = startGenerate;
@@ -473,6 +494,7 @@
   // upload, no vault write, no new permission. Any failure copies
   // nothing rather than a partial export.
   const startStructure = async () => {
+    begin();
     framePrompt = false;
     disableAll();
     status.textContent = msg("正在整理表單結構…", "Collecting the form structure…");
@@ -540,11 +562,13 @@
         "Could not copy the form structure; nothing was copied. Reload the site and try again.");
     } finally {
       render();
+      end();
     }
   };
   structureButton.onclick = startStructure;
 
   button.onclick = async () => {
+    begin();
     framePrompt = false;
     disableAll();
     try {
@@ -564,7 +588,7 @@
       status.textContent = enabled ? msg("可在此網站儲存與填入登入資料。", "You can now save and fill logins on this site.") : "";
     } catch {
       status.textContent = msg("請重新載入網站，再開啟此選單確認設定。", "Reload the site and reopen this menu to check the setting.");
-    } finally { render(); }
+    } finally { render(); end(); }
   };
 
   // Icon click goes straight to filling on enabled sites; the right-click
@@ -588,4 +612,9 @@
       "Save and fill are not enabled for this site, so no generated password was filled. Enable this site first, then generate.");
   }
   else if (enabled && params.get("menu") !== "1") startFill();
-})().catch(() => { el("status").textContent = msg("無法讀取目前分頁。", "Could not read this tab."); });
+  end();
+})().catch(() => {
+  el("status").textContent = msg("無法讀取目前分頁。", "Could not read this tab.");
+  blurGuard.busy = 0;
+  checkBlur();
+});
