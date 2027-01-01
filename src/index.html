@@ -255,7 +255,7 @@ body.afq #afLink{align-self:center;margin:0;padding:20px;border-radius:16px;back
  <p id="siteStatus" class="note" role="status" data-nt></p>
  <button class="btn gh full" id="siteExisting" type="button">選擇既有帳號更新</button>
  <div id="siteExistingList" data-nt></div>
- <button class="btn gh full" id="siteBio" type="button" hidden>使用生物辨識儲存</button>
+ <button class="btn gh full" id="siteBio" type="button" hidden>使用生物辨識解鎖</button>
  <div class="fa"><button class="btn gh" id="siteCancel" type="button">取消</button><span class="sp"></span><button class="btn pri" id="siteSubmit" type="button">儲存</button></div>
 </dialog>
 <dialog id="dlg">
@@ -675,13 +675,13 @@ const EN={
 "此 App 的簽章與連結時不同，可能不是同一個 App，請勿填入，除非你確定它來自可信來源。":"This app’s signing certificate differs from when it was linked. It may not be the same app. Do not fill unless you are sure it comes from a trusted source.",
 "沒有符合此 App 的紀錄。可按「顯示所有紀錄」手動選擇；在 App 登入後依系統提示儲存，即可連結。":"No record matches this app. Tap Show all records to choose manually. To link it, sign in to the app and accept the system save prompt.",
 "登入帳號":"Login username",
-"使用生物辨識儲存":"Save with biometrics",
 "選擇既有帳號更新":"Update an existing account",
 "搜尋既有帳號":"Search existing accounts",
 "符合此網站的紀錄":"Records matching this website",
 "符合此 App 的紀錄":"Records matching this app",
 "選擇要更新密碼的既有帳號；帳號與網站連結不變，舊密碼不會保留。":"Choose the existing account whose password to update. The username and website links stay unchanged, and the old password is not kept.",
 "請輸入主碼後按 Enter，或使用生物辨識解鎖，再選擇既有帳號。":"Enter the master password and press Enter, or unlock with biometrics, then choose an existing account.",
+"已解鎖：選擇要更新密碼的既有帳號，或按「儲存」新增紀錄；更新時帳號與網站連結不變，舊密碼不會保留。":"Unlocked: choose an existing account to update, or press Save to add a new record. Updating keeps the account and website link; the old password is not kept.",
 "已填入亂數密碼：可選擇既有帳號更新其密碼，或直接儲存為新紀錄。請在 90 秒內完成儲存再送出表單，逾時對話框會關閉。":"A generated password was filled. Update an existing account with it, or save it as a new record. Finish saving within 90 seconds, before submitting the form; the dialog closes on timeout.",
 "有多筆紀錄符合此網站與帳號，請選擇要更新的既有帳號。":"Several records match this website and username. Choose the existing account to update.",
 "有多筆紀錄符合此 App 與帳號，請選擇要更新的既有帳號。":"Several records match this app and username. Choose the existing account to update.",
@@ -692,7 +692,6 @@ const EN={
 "要以目前密碼更新「{profile}」的紀錄「{name}」嗎？\n帳號：{user}\n網站：{sites}\n更新後舊密碼不會保留，帳號與網站連結不變。":"Update record \u201c{name}\u201d in profile \u201c{profile}\u201d with the current password?\nUsername: {user}\nWebsite: {sites}\nThe old password will not be kept; the username and website links stay unchanged.",
 "要以目前密碼更新「{profile}」的紀錄「{name}」嗎？\n帳號：{user}\nApp：{apps}\n更新後舊密碼不會保留，帳號與 App 連結不變。":"Update record \u201c{name}\u201d in profile \u201c{profile}\u201d with the current password?\nUsername: {user}\nApp: {apps}\nThe old password will not be kept; the username and app links stay unchanged.",
 "（未設定 App）":"(no app linked)",
-"儲存至「{n}」":"Save to “{n}”",
 "請確認 {pkg} 提供的網站為 {url}":"Check the website reported by {pkg}: {url}",
 "儲存請求已失效，請重新提交網站表單。":"Save request expired. Submit the form again.",
 "請先完成目前的操作，再重新提交網站表單。":"Finish the current action, then submit the website form again.",
@@ -1550,9 +1549,13 @@ function presentSiteSave(req){
     都經 closeSiteSave 送 browser_finish，App 此時才退到背景（亂數
     交接期間保持前景）；寫入進行中不逾時關閉。 */
  siteTimer=setTimeout(()=>{if(!req.writing){closeSiteSave("儲存請求已失效，請重新提交網站表單。","expired")}},90000);
- /* 預選的設定檔已啟用生物辨識時直接跳出驗證，通過即儲存；取消後可改帳號、設定檔或輸入主碼。只在對話框出現時跳一次，切換設定檔不跳。
-    亂數填入後的儲存不自動儲存：改密碼時帳號可能未帶入或與既有紀錄不同，須讓使用者先選既有帳號更新或明確儲存為新紀錄，避免另存重複紀錄。 */
- if(!req.generated&&bioFirst()&&!bioBusy&&$("#siteUser").value.trim()&&$("#sitePassword").value&&bioHas($("#siteProfile").value)){$("#siteBio").focus();saveSiteLogin(true)}
+ /* 預選的設定檔已啟用生物辨識時直接跳出驗證，但生物辨識只負責
+    解鎖：通過後停在對話框並顯示既有帳號清單，由使用者選擇更新既有
+    帳號或明確按「儲存」新增，絕不自動寫入（1.2.12 Mac 實機：指紋
+    解鎖即存入，沒有機會選擇更新現有帳密）。取消後可改帳號、設定檔
+    或輸入主碼。只在對話框出現時跳一次，切換設定檔不跳。亂數填入後
+    的儲存維持不自動跳驗證，焦點落在選擇既有帳號。 */
+ if(!req.generated&&bioFirst()&&!bioBusy&&$("#siteUser").value.trim()&&$("#sitePassword").value&&bioHas($("#siteProfile").value)){$("#siteBio").focus();chooseExistingAccount(true)}
  else if(req.generated&&$("#sitePassword").value)$("#siteExisting").focus();
  else if(!$("#siteUser").value.trim())$("#siteUser").focus();
  else if(!$("#sitePassword").value)$("#sitePassword").focus();
@@ -1583,7 +1586,7 @@ async function unlockSiteVault(req,name,withBio){
  try{
   if(withBio){
    if(bioStatus()!=="ok")throw new Error(BIO_MSG);
-   const auth=await bioCall("unlock",name,t("儲存至「{n}」",{n:name}),t("改用主碼"));
+   const auth=await bioCall("unlock",name,t("解鎖設定檔「{n}」",{n:name}),t("改用主碼"));
    if(siteRequest!==req)return false;
    if(auth.code==="cancel"){$("#siteStatus").textContent="";return false}
    if(auth.code==="invalidated"||auth.code==="missing"){bioRemove(name);refreshBio();throw new Error("生物辨識資料已變更或已失效，請以主碼解鎖後重新啟用")}
@@ -1647,7 +1650,7 @@ async function chooseExistingAccount(forceBio){
  if(!$("#sitePassword").value){status.textContent=t("密碼不可為空，請自行填入要儲存的密碼");$("#sitePassword").focus();return}
  if(req.opened&&req.openedProfile===name){
   req.showExisting=true;renderExistingList();
-  status.textContent=t("選擇要更新密碼的既有帳號；帳號與網站連結不變，舊密碼不會保留。");
+  status.textContent=t("已解鎖：選擇要更新密碼的既有帳號，或按「儲存」新增紀錄；更新時帳號與網站連結不變，舊密碼不會保留。");
   $("#siteExistingList [data-site-existing-search]")?.focus();
   return;
  }
@@ -1662,7 +1665,7 @@ async function chooseExistingAccount(forceBio){
  try{
   if(!await unlockSiteVault(req,name,withBio))return;
   req.showExisting=true;renderExistingList();
-  status.textContent=t("選擇要更新密碼的既有帳號；帳號與網站連結不變，舊密碼不會保留。");
+  status.textContent=t("已解鎖：選擇要更新密碼的既有帳號，或按「儲存」新增紀錄；更新時帳號與網站連結不變，舊密碼不會保留。");
  }catch(e){if(siteRequest===req)status.textContent=t(e.message)}
  finally{
   if(siteRequest===req){req.busy=false;siteControls(false);$("#siteExistingList [data-site-existing-search]")?.focus()}
@@ -1683,7 +1686,7 @@ async function updateExistingAccount(rec){
  try{
   const yes=await siteConfirm(req,warn+detail);
   if(siteRequest!==req)return;
-  if(!yes){status.textContent=t("選擇要更新密碼的既有帳號；帳號與網站連結不變，舊密碼不會保留。");return}
+  if(!yes){status.textContent=t("已解鎖：選擇要更新密碼的既有帳號，或按「儲存」新增紀錄；更新時帳號與網站連結不變，舊密碼不會保留。");return}
   // 只換密碼：帳號、網站與 App 連結原樣保留，不因目前來源而新增連結。
   const oldPassword=rec.password;
   rec.password=loginPassword;
@@ -1739,7 +1742,8 @@ async function saveSiteLogin(withBio){
  }
 }
 $("#siteSubmit").onclick=()=>saveSiteLogin(false);
-$("#siteBio").onclick=()=>{const req=siteRequest;if(req?.existingPending){req.existingPending=false;chooseExistingAccount(true)}else saveSiteLogin(true)};
+/* 生物辨識按鈕只解鎖並顯示既有帳號清單，不自動儲存；寫入須由使用者選擇更新或明確按「儲存」。 */
+$("#siteBio").onclick=()=>chooseExistingAccount(true);
 $("#siteExisting").onclick=()=>chooseExistingAccount(false);
 /* 注音等 IME 組字期間不重繪清單：renderExistingList 會重建搜尋欄本身，
    組字中的輸入欄被移除會讓組字解體。組字結束（compositionend）後才過濾。 */

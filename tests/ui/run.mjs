@@ -119,7 +119,16 @@ const fakeTauri = () => {
     files.set(bin, Uint8Array.from(bytes));
     return null;
   };
-  window.__fake = { files, clip, log, sha, setBrowserRequest:req=>{browserRequest=req} };
+  window.__fake = { files, clip, log, sha, bioProfiles:new Set(), setBrowserRequest:req=>{browserRequest=req} };
+  // 假生物辨識：預設未啟用任何設定檔，測試把設定檔加入 bioProfiles 後，
+  // unlock 直接以主碼回呼（與桌面 shim 相同的 __pwBioDone 協定）。
+  window.PwBio = {
+    status: () => "ok",
+    has: n => window.__fake.bioProfiles.has(n),
+    remove: n => window.__fake.bioProfiles.delete(n),
+    enroll: (n, secret, title, cancel, id) => { window.__fake.bioProfiles.add(n); window.__pwBioDone(id, "ok", ""); },
+    unlock: (n, title, cancel, id) => window.__pwBioDone(id, "ok", btoa("Zx9!kQ7#vLm2$Rt8")),
+  };
   window.__TAURI__ = {
     core: { invoke },
     path: { appDataDir: async () => "/data", join: async (...p) => norm(p.join("/")) },
@@ -998,6 +1007,41 @@ await step("儲存對話框選擇既有帳號更新：亂數密碼、搜尋、�
   await page.locator("#dlgSiteSave[open]").waitFor({ state: "detached" });
   const bw = await fillCheck("fill-bw", "https://bw.example", "bw-user");
   assert(bw.password === "Bw-Pw-1!", "取消不變更：" + JSON.stringify(bw));
+});
+
+await step("儲存對話框生物辨識只解鎖不自動存入：停留選擇更新，確認才寫入", async () => {
+  const before = (await ids()).length;
+  const shaBefore = await diskSha(PROFILE);
+  await page.evaluate(n => window.__fake.bioProfiles.add(n), PROFILE);
+  try {
+    await page.evaluate(() => {
+      window.__fake.setBrowserRequest({ id: "save-bio", kind: "save",
+        url: "https://manual.example", user: "manual-user", password: "Bio-Pw-1!" });
+      window.__fake.log.listeners["browser-pending"]();
+    });
+    await page.locator("#dlgSiteSave[open]").waitFor();
+    // Auto biometric prompt unlocks and lists existing accounts, but must
+    // not write: dialog stays open, vault bytes and record count unchanged.
+    await page.locator("[data-site-existing]", { hasText: "manual-user" }).waitFor();
+    assert(await page.locator("#dlgSiteSave[open]").count() === 1, "生物辨識解鎖後對話框應停留");
+    assert((await page.locator("#siteStatus").innerText()).includes("已解鎖"), "解鎖後提示選擇");
+    assert((await page.locator("#siteBio").innerText()).includes("解鎖"), "生物辨識按鈕應標示解鎖而非儲存");
+    assert((await ids()).length === before, "生物辨識解鎖不應新增紀錄");
+    assert((await diskSha(PROFILE)) === shaBefore, "生物辨識解鎖不應寫入保管庫");
+    // Choosing the existing account still needs the explicit overwrite
+    // confirmation before anything is written.
+    await page.locator("[data-site-existing]", { hasText: "manual-user" }).click();
+    await page.locator("#dlgAsk[open]").waitFor();
+    assert((await diskSha(PROFILE)) === shaBefore, "確認前不應寫入");
+    await clearToast();
+    await page.click("#askOk");
+    await page.locator("#dlgSiteSave[open]").waitFor({ state: "detached" });
+    await waitToast(/已更新既有帳號密碼/);
+    assert((await ids()).length === before, "更新既有帳號不應新增");
+    assert((await diskSha(PROFILE)) !== shaBefore, "確認後才寫入");
+  } finally {
+    await page.evaluate(() => window.__fake.bioProfiles.clear());
+  }
 });
 
 await step("設定頁顯示瀏覽器連接狀態並可中斷連接", async () => {
