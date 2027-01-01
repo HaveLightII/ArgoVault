@@ -4,18 +4,54 @@ const msg = (zh, en) => chinese ? zh : en;
 const el = id => document.getElementById(id);
 // These pages run in windows.create popup windows, which Chrome does not
 // close on focus loss the way it closes the toolbar action popup, so
-// repeated opens would pile up in the background. Close on blur instead,
-// but never while an operation is in flight (focus legitimately moves to
-// the app or a permission dialog then): the caller reports busy state,
-// and the returned check runs when an operation finishes, closing the
-// window then if focus never came back. A short grace period after
-// opening absorbs the focus churn of window creation; a blur inside it
-// is rechecked when the grace ends rather than dropped.
-function autoCloseOnBlur(isBusy) {
+// repeated opens would pile up in the background. The primary detector
+// is the background worker's chrome.windows.onFocusChanged: this window
+// registers itself over a port and reports its busy/hold state, and the
+// worker closes the window when focus moves elsewhere while it is idle.
+// (The earlier blur-only version did not fire reliably under Chrome on
+// GNOME Wayland -- the window stayed open after clicking the page or
+// another app -- so blur is kept only as an auxiliary path and nothing
+// depends on it or on document.hasFocus().) Busy means an operation is
+// in flight (waiting on the app or a permission dialog, when focus
+// legitimately moves away); hold means a generated password still needs
+// its save retried and exists only in this window's memory. The
+// returned check reports the current state and runs the auxiliary blur
+// check; callers invoke it whenever busy/hold changes, so finishing an
+// operation after focus has gone closes the window then. A short grace
+// period after opening absorbs the focus churn of window creation. If
+// the worker restarts, the port disconnects and this window reconnects
+// and re-registers, so tracking is rebuilt without user action.
+function autoCloseOnBlur(state) {
   const opened = Date.now();
   let blurred = false;
+  let port = null;
+  let windowId;
+  const report = () => {
+    if (!port || !Number.isInteger(windowId)) return;
+    const { busy, hold } = state();
+    try {
+      port.postMessage({ type: "window-state", windowId,
+        busy: !!busy, hold: !!hold });
+    } catch {}
+  };
+  const connect = () => {
+    try {
+      port = chrome.runtime.connect({ name: "argovault-window" });
+    } catch { port = null; return; }
+    port.onDisconnect.addListener(() => {
+      port = null;
+      setTimeout(connect, 250);
+    });
+    report();
+  };
+  chrome.windows.getCurrent().then(current => {
+    windowId = current?.id;
+    connect();
+  }).catch(() => {});
   const check = () => {
-    if (blurred && !isBusy() && !document.hasFocus()) window.close();
+    report();
+    if (blurred && !state().busy && !state().hold && !document.hasFocus())
+      window.close();
   };
   addEventListener("blur", () => {
     blurred = true;

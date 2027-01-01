@@ -14,33 +14,158 @@ const origin = 'https://login.example.test:8443';
 const page = { id: extensionId, tab: { id: 3, url: origin + '/login' }, frameId: 0, origin, url: origin + '/login' };
 const form = { type: 'submit', user: 'sample-user', password: 'example-password' };
 
-function worker({ granted = true, enabled = true, enabledSites = null } = {}) {
-  let onMessage, onInstalled, onMenuClicked;
-  const windows = [], menus = [];
+function worker({ granted = true, enabled = true, enabledSites = null,
+    tabUrl = origin + '/login', inspect = null, capture = null,
+    fillResult = null, nativeReply = null, nativeHang = false,
+    existingWindows = [] } = {}) {
+  let onMessage, onInstalled, onMenuClicked, onActionClicked,
+    onFocusChanged, onRemoved, onConnect;
+  const windows = [], menus = [], removed = [], nativeMessages = [],
+    scriptCalls = [], liveWindows = new Map();
+  let nextWindowId = 100, focusedWindowId = -1, now = 1000000;
+  for (const win of existingWindows) {
+    liveWindows.set(win.id, win);
+    if (win.focused) focusedWindowId = win.id;
+  }
+  // Fake clock and timers: the focus grace period, notice expiry and
+  // native-request timeouts are driven by advance(), never by waiting.
+  const timers = [];
+  let nextTimerId = 1;
+  const schedule = (callback, ms, repeat) => {
+    const timer = { id: nextTimerId++, callback, at: now + (ms || 0), repeat };
+    timers.push(timer);
+    return timer.id;
+  };
+  const cancel = id => {
+    const index = timers.findIndex(timer => timer.id === id);
+    if (index >= 0) timers.splice(index, 1);
+  };
+  const advance = ms => {
+    now += ms;
+    for (;;) {
+      const due = timers.filter(timer => timer.at <= now)
+        .sort((a, b) => a.at - b.at)[0];
+      if (!due) return;
+      if (due.repeat) due.at = now + due.repeat;
+      else cancel(due.id);
+      due.callback();
+    }
+  };
+  class FakeDate extends Date { static now() { return now; } }
   const chrome = {
     runtime: { id: extensionId, getURL: file => extension + file,
       onMessage: { addListener: listener => { onMessage = listener; } },
-      onInstalled: { addListener: listener => { onInstalled = listener; } } },
+      onInstalled: { addListener: listener => { onInstalled = listener; } },
+      onConnect: { addListener: listener => { onConnect = listener; } },
+      getPlatformInfo: callback => callback({}),
+      connectNative: () => {
+        const messageListeners = [], disconnectListeners = [];
+        return {
+          onMessage: { addListener: listener => messageListeners.push(listener) },
+          onDisconnect: { addListener: listener => disconnectListeners.push(listener) },
+          postMessage: message => {
+            nativeMessages.push(message);
+            if (!nativeHang) queueMicrotask(() => {
+              const reply = typeof nativeReply === 'function'
+                ? nativeReply(message) : nativeReply;
+              for (const listener of messageListeners) listener(reply);
+            });
+          },
+          disconnect() {}
+        };
+      } },
     i18n: { getUILanguage: () => 'zh-TW' },
     contextMenus: { create: item => { menus.push(item); },
       removeAll: async () => { menus.length = 0; },
       onClicked: { addListener: listener => { onMenuClicked = listener; } } },
-    action: { onClicked: { addListener() {} } },
-    windows: { create: async window => { windows.push(window); } },
-    storage: { local: { get: async key => ({ [key]: enabled && (enabledSites ? enabledSites.includes(key) : key === origin) }) } },
+    action: { onClicked: { addListener: listener => { onActionClicked = listener; } } },
+    windows: {
+      create: async options => {
+        const id = nextWindowId++;
+        windows.push({ ...options, id });
+        liveWindows.set(id, { id, focused: true });
+        focusedWindowId = id;
+        return { id };
+      },
+      remove: async id => {
+        removed.push(id);
+        liveWindows.delete(id);
+        if (onRemoved) onRemoved(id);
+      },
+      get: async id => {
+        if (!liveWindows.has(id)) throw new Error('no window');
+        return { id, focused: focusedWindowId === id };
+      },
+      onFocusChanged: { addListener: listener => { onFocusChanged = listener; } },
+      onRemoved: { addListener: listener => { onRemoved = listener; } }
+    },
+    tabs: { get: async id => ({ id, url: tabUrl }) },
+    scripting: {
+      getRegisteredContentScripts: async () => [],
+      executeScript: async options => {
+        scriptCalls.push(options);
+        const mode = options.args[0];
+        const pick = value => typeof value === 'function'
+          ? value(options) : value;
+        if (mode.startsWith('inspect'))
+          return pick(inspect) || [{ frameId: 0, result: { ok: true,
+            frameOrigin: origin, kind: 'both', score: 120, top: true,
+            hasPassword: true } }];
+        if (mode === 'capture')
+          return [{ frameId: options.target.frameIds[0],
+            result: pick(capture) || { ok: true, frameOrigin: origin,
+              user: 'sample-user', password: 'example-password' } }];
+        return [{ frameId: options.target.frameIds[0],
+          result: pick(fillResult) || { ok: true, frameOrigin: origin,
+            kind: 'both' } }];
+      }
+    },
+    storage: { local: { get: async key => key === null ? {}
+      : ({ [key]: enabled && (enabledSites ? enabledSites.includes(key) : key === origin) }) } },
     permissions: { contains: async () => granted }
   };
-  vm.runInNewContext(source('browser-extension/background.js'), {
-    chrome, URL, crypto: { randomUUID }, setTimeout: () => 1, clearTimeout() {}
-  });
-  return { windows, menus, install: () => onInstalled(),
-    clickMenu: (menuItemId, frameId) => onMenuClicked({ menuItemId, frameId }, { id: 3 }),
+  const context = { chrome, URL, crypto: { randomUUID },
+    setTimeout: (callback, ms) => schedule(callback, ms, 0),
+    clearTimeout: cancel,
+    setInterval: (callback, ms) => schedule(callback, ms, ms),
+    clearInterval: cancel, Date: FakeDate };
+  context.globalThis = context;
+  vm.runInNewContext(source('browser-extension/fill.js'), context);
+  vm.runInNewContext(source('browser-extension/actions.js'), context);
+  vm.runInNewContext(source('browser-extension/background.js'), context);
+  const settle = async () => {
+    for (let i = 0; i < 10; i++)
+      await new Promise(resolve => setImmediate(resolve));
+  };
+  return { windows, menus, removed, nativeMessages, scriptCalls, advance,
+    settle, install: () => onInstalled(),
+    clickMenu: (menuItemId, frameId, tab) =>
+      onMenuClicked({ menuItemId, frameId }, tab || { id: 3, url: tabUrl }),
+    clickAction: tab => onActionClicked(tab || { id: 3, url: tabUrl }),
+    focusChanged: id => { focusedWindowId = id; onFocusChanged(id); },
+    closeWindow: id => { liveWindows.delete(id); onRemoved(id); },
+    connectWindow: (kind, windowId) => {
+      let messageListener, disconnectListener;
+      const port = { name: 'argovault-window',
+        sender: { id: extensionId,
+          url: extension + kind + '.html?tab=3' },
+        onMessage: { addListener: listener => { messageListener = listener; } },
+        onDisconnect: { addListener: listener => { disconnectListener = listener; } } };
+      onConnect(port);
+      return {
+        report: async (busy, hold = false) => {
+          await messageListener({ type: 'window-state', windowId, busy, hold });
+          await settle();
+        },
+        disconnect: () => disconnectListener()
+      };
+    },
     send: (data, sender) => new Promise(resolve => onMessage(data, sender, resolve)) };
 }
 
 test('native host trusts the bundled extension ID', () => {
   assert.ok(source('src-tauri/src/browser/mod.rs').includes('"' + extension + '"'));
-  assert.equal(manifest.version, '1.2.8');
+  assert.equal(manifest.version, '1.2.9');
   assert.deepEqual(manifest.optional_host_permissions, ['https://*/*']);
   assert.equal(manifest.host_permissions, undefined);
 });
@@ -173,8 +298,8 @@ test('fill page helper accepts one standard password field and rejects ambiguous
 });
 
 test('two-step fill remembers the chosen record without storing the password', () => {
-  const popup = source('browser-extension/popup.js');
-  assert.ok(popup.includes('step: inspected.kind'));
+  const actions = source('browser-extension/actions.js');
+  assert.ok(actions.includes('step: inspected.kind'));
   const html = source('src/index.html');
   // Only origin, profile, record id and username are remembered, in memory
   // for three minutes; the password is never part of the remembered choice.
@@ -241,12 +366,14 @@ test('manual save is an explicit right-click and menu action', () => {
   const background = source('browser-extension/background.js');
   assert.ok(background.includes('id:"save-site"'));
   assert.ok(background.includes('儲存此網站密碼到ArgoVault'));
-  assert.ok(background.includes('"save-site":"save"'));
+  assert.ok(background.includes('info.menuItemId === "save-site"'));
+  assert.ok(background.includes('directAction("save", tab, frameId)'));
   // Icon click still fills directly; manual save does not replace it.
   assert.ok(background.includes('chrome.action.onClicked.addListener(tab => openMenu(tab, ""));'));
   const popup = source('browser-extension/popup.js');
   assert.ok(popup.includes('saveButton.onclick = startSave;'));
-  assert.ok(popup.includes('pageCall("capture", picked.chosen)'));
+  assert.ok(source('browser-extension/actions.js')
+    .includes('pageCall(tab.id, "capture", picked.chosen)'));
   // A disabled site reads nothing from the page; the dialog opens blank
   // with only the origin (covered by the blank-dialog test below).
   assert.ok(popup.includes('未讀取頁面'));
@@ -361,8 +488,9 @@ test('manual save without a form opens a blank dialog, even on disabled sites', 
   const popup = source('browser-extension/popup.js');
   // Capture failure and disabled sites fall back to origin-only: the save
   // request carries empty credentials and nothing is read from the page.
-  assert.ok(popup.includes('const password = captured?.ok'));
-  assert.ok(popup.includes('{ kind: "save", url: saveSite, ...saveTop, user, password }'));
+  const actions = source('browser-extension/actions.js');
+  assert.ok(actions.includes('const password = captured?.ok'));
+  assert.ok(actions.includes('{ kind: "save", url: saveSite, ...saveTop, user, password }'));
   assert.ok(popup.includes('此網站未啟用，未讀取頁面'));
   assert.ok(popup.includes('saveButton.hidden = false;'));
   assert.ok(popup.includes('if (params.get("save") === "1") startSave();'));
@@ -890,15 +1018,16 @@ test('submit capture from an embedded frame requires both origins enabled', asyn
 
 test('popup inspects all frames, fills the chosen frame and prompts to enable', () => {
   const popup = source('browser-extension/popup.js');
-  assert.ok(popup.includes('target: { tabId: tab.id, allFrames: true }'));
-  assert.ok(popup.includes('target: { tabId: tab.id, frameIds: [chosen.frameId] }'));
-  assert.ok(popup.includes('args: [mode, chosen.origin, user, password]'));
-  assert.ok(popup.includes('showFramePrompt(picked.needEnable, startFill)'));
-  assert.ok(popup.includes('showFramePrompt(picked.needEnable, startSave)'));
+  const actions = source('browser-extension/actions.js');
+  assert.ok(actions.includes('target: { tabId, allFrames: true }'));
+  assert.ok(actions.includes('target: { tabId, frameIds: [chosen.frameId] }'));
+  assert.ok(actions.includes('args: [mode, chosen.origin, user, password]'));
+  assert.ok(popup.includes('showFramePrompt(result.sites, startFill)'));
+  assert.ok(popup.includes('showFramePrompt(result.sites, startSave)'));
   assert.ok(popup.includes('showFramePrompt(picked.needEnable, startGenerate)'));
   assert.ok(popup.includes('啟用頁框網站'));
-  assert.ok(popup.includes('{ kind: "fill", url: chosen.origin, ...topUrlFor(chosen), step: inspected.kind }'));
-  assert.ok(popup.includes('chooseInspected("inspectCapture", true)'));
+  assert.ok(actions.includes('{ kind: "fill", url: chosen.origin, ...topUrlFor(origin, chosen), step: inspected.kind }'));
+  assert.ok(actions.includes('chooseInspected(tab, origin, "inspectCapture", true, preferredFrameId)'));
   // Enabling requests only that host's optional permission and watches
   // every frame of the origin; no standing all-sites permission.
   assert.ok(popup.includes('chrome.permissions.request({ origins: [patternFor(site)] })'));
@@ -1220,21 +1349,23 @@ test('page right-click submenu mirrors the popup actions on HTTPS only', async (
     ['selection', 'link', 'image'].includes(context))));
   assert.deepEqual(manifest.permissions,
     ['activeTab', 'scripting', 'storage', 'nativeMessaging', 'contextMenus']);
-  // Clicks open the popup in the matching mode, carrying the clicked frame.
+  // Generate, structure and settings open the popup in the matching
+  // mode, carrying the clicked frame. Fill and save run directly in
+  // the worker with no popup (covered by the direct-action tests), and
+  // the toolbar save entry does the same.
   const expected = {
-    'page-fill': '?tab=3&frame=7',
-    'page-save': '?tab=3&save=1&frame=7',
     'page-generate': '?tab=3&generate=1&frame=7',
     'page-structure': '?tab=3&structure=1&frame=7',
     'page-settings': '?tab=3&menu=1&frame=7'
   };
   for (const [id, query] of Object.entries(expected)) {
     instance.clickMenu(id, 7);
+    await instance.settle();
     assert.equal(new URL(instance.windows.at(-1).url).search, query, id);
   }
-  // Toolbar entries carry no frame.
-  instance.clickMenu('save-site', 7);
-  assert.equal(new URL(instance.windows.at(-1).url).search, '?tab=3&save=1');
+  const background = source('browser-extension/background.js');
+  assert.ok(background.includes('directAction("fill", tab, frameId)'));
+  assert.ok(background.includes('directAction("save", tab, frameId)'));
   // Structure mode refuses before reading anything on a site not enabled.
   const popup = source('browser-extension/popup.js');
   assert.ok(popup.includes('params.get("structure") === "1"'));
@@ -1267,11 +1398,16 @@ test('right-clicked frame wins frame choice without bypassing checks', () => {
   assert.deepEqual([...choose(skipped, top, [top], false, 9).needEnable], [frame]);
 });
 
-test('window popups close on blur, never mid-operation or holding a generated password', () => {
-  const listeners = {}, timers = [];
-  let closed = 0, focused = true;
+test('window popups report busy/hold and keep blur only as an auxiliary', () => {
+  const listeners = {}, timers = [], posted = [];
+  let closed = 0, focused = true, disconnectListener;
   const context = {
-    chrome: { i18n: { getUILanguage: () => 'zh-TW' } },
+    chrome: { i18n: { getUILanguage: () => 'zh-TW' },
+      windows: { getCurrent: async () => ({ id: 42 }) },
+      runtime: { connect: () => ({
+        postMessage: message => posted.push(message),
+        onDisconnect: { addListener: listener => { disconnectListener = listener; } }
+      }) } },
     document: { documentElement: {}, hasFocus: () => focused,
       getElementById: () => null },
     window: { close: () => { closed++; } },
@@ -1279,52 +1415,330 @@ test('window popups close on blur, never mid-operation or holding a generated pa
     setTimeout: callback => { timers.push(callback); }
   };
   vm.runInNewContext(source('browser-extension/ui.js'), context);
-  let busy = false;
-  const check = context.autoCloseOnBlur(() => busy);
-  const blur = () => { focused = false; listeners.blur(); timers.splice(0).forEach(cb => cb()); };
-  // Idle window losing focus closes (after the opening grace recheck).
-  blur();
-  assert.equal(closed, 1);
-  // Busy (waiting on the app, a permission dialog, or holding a
-  // generated password for save retry): blur does not close; finishing
-  // while still unfocused does.
-  busy = true;
-  blur();
-  assert.equal(closed, 1);
-  busy = false;
-  check();
-  assert.equal(closed, 2);
-  // Focus returning before the operation ends keeps the window.
-  busy = true;
-  blur();
-  focused = true;
-  listeners.focus();
-  busy = false;
-  check();
-  assert.equal(closed, 2);
-  // A spurious blur while the document still has focus does not close.
-  listeners.blur();
-  timers.splice(0).forEach(cb => cb());
-  assert.equal(closed, 2);
+  let state = { busy: true, hold: false };
+  const check = context.autoCloseOnBlur(() => state);
+  return (async () => {
+    // Registration reports the window id and initial busy state to the
+    // worker, whose onFocusChanged is the primary close detector.
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual({ ...posted.at(-1) },
+      { type: 'window-state', windowId: 42, busy: true, hold: false });
+    // Auxiliary blur path: idle blur closes, busy/hold blur does not,
+    // finishing while still unfocused closes, focus returning cancels.
+    const blur = () => { focused = false; listeners.blur(); timers.splice(0).forEach(cb => cb()); };
+    state = { busy: false, hold: false };
+    blur();
+    assert.equal(closed, 1);
+    assert.deepEqual({ ...posted.at(-1) },
+      { type: 'window-state', windowId: 42, busy: false, hold: false });
+    state = { busy: true, hold: false };
+    blur();
+    assert.equal(closed, 1);
+    state = { busy: false, hold: true };
+    check();
+    assert.equal(closed, 1);
+    state = { busy: false, hold: false };
+    check();
+    assert.equal(closed, 2);
+    state = { busy: true, hold: false };
+    blur();
+    focused = true;
+    listeners.focus();
+    state = { busy: false, hold: false };
+    check();
+    assert.equal(closed, 2);
+    // Worker restart: the port disconnects, the window reconnects and
+    // re-registers its state without user action.
+    const before = posted.length;
+    disconnectListener();
+    timers.splice(0).forEach(cb => cb());
+    assert.ok(posted.length > before);
+    assert.equal(posted.at(-1).windowId, 42);
 
-  const popup = source('browser-extension/popup.js');
-  assert.ok(popup.includes('autoCloseOnBlur(() => blurGuard.busy > 0 || blurGuard.hold)'));
-  // The hold mirrors pendingGenerated so its password cannot be lost.
-  assert.ok(popup.includes('blurGuard.hold = !!pendingGenerated'));
-  for (const fn of ['startFill', 'startSave', 'startGenerate', 'startStructure'])
-    assert.ok(popup.includes('const ' + fn + ' = async () => {\n    begin();'), fn);
-  // Permission prompts (site enable, frame enable) count as busy.
-  assert.equal(popup.split('begin();').length - 1, 6);
-  assert.ok(popup.includes('blurGuard.busy = 0;'));
+    const popup = source('browser-extension/popup.js');
+    assert.ok(popup.includes(
+      'autoCloseOnBlur(() => ({ busy: blurGuard.busy > 0, hold: blurGuard.hold }))'));
+    // The hold mirrors pendingGenerated so its password cannot be lost.
+    assert.ok(popup.includes('blurGuard.hold = !!pendingGenerated'));
+    for (const fn of ['startFill', 'startSave', 'startGenerate', 'startStructure'])
+      assert.ok(popup.includes('const ' + fn + ' = async () => {\n    begin();'), fn);
+    // Permission prompts (site enable, frame enable) count as busy, and
+    // begin() reports the new state to the worker at once.
+    assert.equal(popup.split('begin();').length - 1, 6);
+    assert.ok(popup.includes('const begin = () => { blurGuard.busy++; checkBlur(); };'));
+    assert.ok(popup.includes('blurGuard.busy = 0;'));
 
-  // Confirm window: blur closes as cancel; the claimed login is cleared
-  // on pagehide and the worker already dropped the pending capture at
-  // claim time, so nothing is saved and nothing pops up again. The save
-  // handoff itself is busy-guarded.
-  const confirm = source('browser-extension/confirm.js');
-  assert.ok(confirm.includes('autoCloseOnBlur(() => blurGuard.busy > 0)'));
-  assert.ok(confirm.includes('addEventListener("pagehide", clear, {once:true})'));
-  assert.ok(confirm.indexOf('blurGuard.busy++;') <
-    confirm.indexOf('sendNativeMessage'));
-  assert.ok(confirm.includes('} finally {\n      blurGuard.busy--;'));
+    // Confirm window: focus loss closes as cancel; the claimed login is
+    // cleared on pagehide and the worker already dropped the pending
+    // capture at claim time, so nothing is saved and nothing pops up
+    // again. The save handoff itself is busy-guarded and reported.
+    const confirm = source('browser-extension/confirm.js');
+    assert.ok(confirm.includes(
+      'autoCloseOnBlur(() => ({ busy: blurGuard.busy > 0, hold: false }))'));
+    assert.ok(confirm.includes('addEventListener("pagehide", clear, {once:true})'));
+    assert.ok(confirm.indexOf('blurGuard.busy++;') <
+      confirm.indexOf('sendNativeMessage'));
+    assert.ok(confirm.includes('} finally {\n      blurGuard.busy--;'));
+  })();
+});
+
+test('worker closes idle popup and confirm windows on focus change', async () => {
+  const instance = worker();
+  await instance.install();
+  // Site-settings popup (menu=1, no automatic action): idle after init,
+  // so clicking the page or another app closes it. This is the reported
+  // failure the blur-only version missed under GNOME Wayland.
+  instance.clickMenu('page-settings', 0);
+  await instance.settle();
+  const settings = instance.windows.at(-1);
+  const settingsPort = instance.connectWindow('popup', settings.id);
+  await settingsPort.report(true);
+  await settingsPort.report(false);
+  instance.advance(600);
+  instance.focusChanged(999);
+  assert.deepEqual(instance.removed, [settings.id]);
+
+  // Busy window (waiting on the app): focus loss does not close it;
+  // finishing while focus is still elsewhere does.
+  instance.clickMenu('page-generate', 0);
+  await instance.settle();
+  const generate = instance.windows.at(-1);
+  const generatePort = instance.connectWindow('popup', generate.id);
+  await generatePort.report(true);
+  instance.advance(600);
+  instance.focusChanged(-1);
+  assert.ok(!instance.removed.includes(generate.id));
+  await generatePort.report(false);
+  assert.ok(instance.removed.includes(generate.id));
+
+  // Hold (generated password awaiting save retry) also protects, and
+  // focus returning before the hold clears cancels the close.
+  instance.clickMenu('page-generate', 0);
+  await instance.settle();
+  const held = instance.windows.at(-1);
+  const heldPort = instance.connectWindow('popup', held.id);
+  await heldPort.report(false, true);
+  instance.advance(600);
+  instance.focusChanged(999);
+  assert.ok(!instance.removed.includes(held.id));
+  instance.focusChanged(held.id);
+  await heldPort.report(false, false);
+  assert.ok(!instance.removed.includes(held.id));
+  // Losing focus again while idle closes it (WINDOW_ID_NONE included).
+  instance.focusChanged(-1);
+  assert.ok(instance.removed.includes(held.id));
+
+  // Opening grace: a focus change inside 500 ms is rechecked at the end
+  // of the grace period, not dropped and not immediate.
+  instance.clickMenu('page-settings', 0);
+  await instance.settle();
+  const fresh = instance.windows.at(-1);
+  instance.focusChanged(999);
+  assert.ok(!instance.removed.includes(fresh.id));
+  instance.advance(600);
+  assert.ok(instance.removed.includes(fresh.id));
+});
+
+test('focus tracking adopts windows after worker restart and cleans up', async () => {
+  // Worker restarted while a popup and a confirm window were open:
+  // tracking starts empty, each window reconnects and re-registers.
+  const instance = worker({ existingWindows: [
+    { id: 55, focused: false }, { id: 56, focused: true }] });
+  const popupPort = instance.connectWindow('popup', 55);
+  await popupPort.report(false);
+  // Already unfocused and idle on adoption: closed at once.
+  assert.deepEqual(instance.removed, [55]);
+  const confirmPort = instance.connectWindow('confirm', 56);
+  await confirmPort.report(false);
+  assert.ok(!instance.removed.includes(56));
+  // Confirm losing focus closes it as cancel.
+  instance.focusChanged(999);
+  assert.ok(instance.removed.includes(56));
+
+  // A window closed by the user is forgotten: later focus changes do
+  // not try to remove it again.
+  const second = worker();
+  await second.install();
+  second.clickMenu('page-settings', 0);
+  await second.settle();
+  const win = second.windows.at(-1);
+  second.advance(600);
+  second.closeWindow(win.id);
+  second.focusChanged(999);
+  assert.deepEqual(second.removed, []);
+
+  // Several popups do not accumulate: opening a new one closes idle
+  // predecessors but leaves busy ones and confirmation windows alone.
+  const third = worker();
+  await third.install();
+  third.clickMenu('page-settings', 0);
+  await third.settle();
+  const first = third.windows.at(-1);
+  third.clickMenu('page-settings', 0);
+  await third.settle();
+  const replacement = third.windows.at(-1);
+  assert.ok(third.removed.includes(first.id));
+  assert.ok(!third.removed.includes(replacement.id));
+  const busyPort = third.connectWindow('popup', replacement.id);
+  await busyPort.report(true);
+  third.clickMenu('page-structure', 0);
+  await third.settle();
+  assert.ok(!third.removed.includes(replacement.id));
+
+  // A page that dies while busy never reconnects: after the reconnect
+  // window its state is treated as idle, so focus loss still closes it
+  // instead of a stuck busy flag keeping it open forever.
+  const fourth = worker();
+  await fourth.install();
+  fourth.clickMenu('page-generate', 0);
+  await fourth.settle();
+  const stuck = fourth.windows.at(-1);
+  const stuckPort = fourth.connectWindow('popup', stuck.id);
+  await stuckPort.report(true);
+  fourth.advance(600);
+  stuckPort.disconnect();
+  fourth.focusChanged(999);
+  assert.ok(!fourth.removed.includes(stuck.id));
+  fourth.advance(2100);
+  assert.ok(fourth.removed.includes(stuck.id));
+});
+
+test('right-click fill and save run in the worker without a popup', async () => {
+  const credential = { ok: true, url: origin, user: 'sample-user',
+    password: 'example-password' };
+  const instance = worker({ nativeReply: message =>
+    message.kind === 'fill' ? credential : { ok: true } });
+  await instance.install();
+  // Fill: inspect, ask the app over the native port, targeted fill --
+  // and no window is created at any point.
+  instance.clickMenu('page-fill', 0);
+  await instance.settle();
+  assert.equal(instance.windows.length, 0);
+  assert.deepEqual(instance.nativeMessages.map(message => message.kind), ['fill']);
+  assert.equal(instance.nativeMessages[0].url, origin);
+  const fillCall = instance.scriptCalls.find(call => call.args[0] === 'fill');
+  assert.deepEqual([...fillCall.target.frameIds], [0]);
+  assert.deepEqual([...fillCall.args.slice(2)],
+    ['sample-user', 'example-password']);
+  // The native request uses a long-lived port (connectNative), which
+  // keeps the worker alive through the record choice; the source must
+  // not fall back to one-shot sendNativeMessage in the shared logic.
+  const actions = source('browser-extension/actions.js');
+  assert.ok(actions.includes('chrome.runtime.connectNative("com.havelight.argovault")'));
+  assert.ok(!actions.includes('sendNativeMessage'));
+  assert.ok(actions.includes('getPlatformInfo'));
+
+  // Save on an enabled site: capture then hand to the app, no popup.
+  instance.clickMenu('page-save', 0);
+  await instance.settle();
+  assert.equal(instance.windows.length, 0);
+  const saveMessage = instance.nativeMessages.at(-1);
+  assert.equal(saveMessage.kind, 'save');
+  assert.equal(saveMessage.user, 'sample-user');
+  assert.equal(saveMessage.password, 'example-password');
+
+  // Toolbar save entry behaves the same.
+  instance.clickMenu('save-site', undefined);
+  await instance.settle();
+  assert.equal(instance.windows.length, 0);
+  assert.equal(instance.nativeMessages.at(-1).kind, 'save');
+});
+
+test('right-click fill falls back to a popup notice instead of failing silently', async () => {
+  const noticeOf = async instance => {
+    await instance.settle();
+    assert.equal(instance.windows.length, 1);
+    const url = new URL(instance.windows[0].url);
+    assert.equal(url.pathname.split('/').at(-1), 'popup.html');
+    const id = url.searchParams.get('notice');
+    assert.ok(id);
+    return instance.send({ type: 'notice', id }, { url: url.href });
+  };
+
+  // Site not enabled: nothing is read, no app request, popup explains
+  // and offers enabling.
+  const disabled = worker({ enabled: false });
+  await disabled.install();
+  disabled.clickMenu('page-fill', 0);
+  const disabledNotice = await noticeOf(disabled);
+  assert.equal(disabledNotice.action, 'fill');
+  assert.equal(disabledNotice.outcome, 'disabled');
+  assert.equal(disabled.scriptCalls.length, 0);
+  assert.equal(disabled.nativeMessages.length, 0);
+
+  // Form refused (one-time-code step in the right-clicked frame): the
+  // popup carries the refusal reason; the app is never asked.
+  const refused = worker({ inspect: [{ frameId: 0, result: { ok: false,
+    frameOrigin: origin, kind: 'otp', reason: 'otp', score: 40, top: true } }] });
+  await refused.install();
+  refused.clickMenu('page-fill', 0);
+  const refusedNotice = await noticeOf(refused);
+  assert.equal(refusedNotice.outcome, 'form');
+  assert.equal(refusedNotice.reason, 'otp');
+  assert.equal(refused.nativeMessages.length, 0);
+
+  // Embedded frame not enabled: popup asks to enable that frame site.
+  const frameOrigin = 'https://frame.example.test';
+  const framed = worker({ inspect: [
+    { frameId: 0, result: { ok: false, frameOrigin: origin, top: true,
+      frames: [frameOrigin] } },
+    { frameId: 5, result: { ok: true, frameOrigin, kind: 'both', score: 120 } }
+  ] });
+  await framed.install();
+  framed.clickMenu('page-fill', 5);
+  const framedNotice = await noticeOf(framed);
+  assert.equal(framedNotice.outcome, 'needEnable');
+  assert.deepEqual([...framedNotice.sites], [frameOrigin]);
+  assert.equal(framed.nativeMessages.length, 0);
+
+  // App unreachable or request cancelled: popup says so.
+  const cancelled = worker({ nativeReply: { ok: false } });
+  await cancelled.install();
+  cancelled.clickMenu('page-fill', 0);
+  const cancelledNotice = await noticeOf(cancelled);
+  assert.equal(cancelledNotice.outcome, 'cancelled');
+  assert.equal(cancelled.scriptCalls
+    .filter(call => call.args[0] === 'fill').length, 0);
+
+  // Notice is one-time and only claimable from the popup page.
+  const again = await cancelled.send(
+    { type: 'notice', id: 'x' }, { url: extension + 'popup.html?tab=3' });
+  assert.equal(again, null);
+});
+
+test('right-click save on a disabled site opens only the blank app dialog', async () => {
+  const instance = worker({ enabled: false, nativeReply: { ok: true } });
+  await instance.install();
+  instance.clickMenu('page-save', 0);
+  await instance.settle();
+  // No popup, and the page is never read: the app dialog opens blank
+  // with only the origin for the user to type into.
+  assert.equal(instance.windows.length, 0);
+  assert.equal(instance.scriptCalls.length, 0);
+  assert.deepEqual({ ...instance.nativeMessages[0] },
+    { kind: 'save', url: origin, user: '', password: '' });
+
+  // If the app cannot be reached, a fallback popup explains instead of
+  // the click doing nothing.
+  const unreachable = worker({ enabled: false, nativeReply: { ok: false } });
+  await unreachable.install();
+  unreachable.clickMenu('page-save', 0);
+  await unreachable.settle();
+  assert.equal(unreachable.windows.length, 1);
+  const url = new URL(unreachable.windows[0].url);
+  const notice = await unreachable.send(
+    { type: 'notice', id: url.searchParams.get('notice') }, { url: url.href });
+  assert.equal(notice.action, 'save');
+  assert.equal(notice.outcome, 'appError');
+
+  // A native request that never answers times out into the same
+  // fallback rather than hanging the worker forever.
+  const hanging = worker({ enabled: false, nativeHang: true });
+  await hanging.install();
+  hanging.clickMenu('page-save', 0);
+  await hanging.settle();
+  assert.equal(hanging.windows.length, 0);
+  hanging.advance(31000);
+  await hanging.settle();
+  assert.equal(hanging.windows.length, 1);
 });

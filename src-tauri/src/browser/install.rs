@@ -11,6 +11,7 @@ const EXTENSION: &[(&str, &[u8])] = &[
     ("background.js", include_bytes!("../../../browser-extension/background.js")),
     ("content.js", include_bytes!("../../../browser-extension/content.js")),
     ("fill.js", include_bytes!("../../../browser-extension/fill.js")),
+    ("actions.js", include_bytes!("../../../browser-extension/actions.js")),
     ("popup.html", include_bytes!("../../../browser-extension/popup.html")),
     ("popup.js", include_bytes!("../../../browser-extension/popup.js")),
     ("confirm.html", include_bytes!("../../../browser-extension/confirm.html")),

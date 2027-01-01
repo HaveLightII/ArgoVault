@@ -1,9 +1,11 @@
-// Busy/hold state for auto-close on blur lives outside the async body so
-// the failure path below can release it too. hold mirrors
-// pendingGenerated (synced in end()) so a generated password awaiting
-// its save retry is never lost to a focus-loss close.
+// Busy/hold state for focus-loss auto-close lives outside the async
+// body so the failure path below can release it too. It is reported to
+// the background worker, whose windows.onFocusChanged is the primary
+// detector; hold mirrors pendingGenerated (synced in end()) so a
+// generated password awaiting its save retry is never lost to a
+// focus-loss close.
 const blurGuard = { busy: 1, hold: false };
-const checkBlur = autoCloseOnBlur(() => blurGuard.busy > 0 || blurGuard.hold);
+const checkBlur = autoCloseOnBlur(() => ({ busy: blurGuard.busy > 0, hold: blurGuard.hold }));
 (async () => {
   const button = el("action"), fillButton = el("fill"), saveButton = el("save"),
     generateButton = el("generate"), structureButton = el("structure"),
@@ -19,7 +21,7 @@ const checkBlur = autoCloseOnBlur(() => blurGuard.busy > 0 || blurGuard.hold);
   // while waiting) and never while a generated password still needs its
   // save retried, since it exists only in this window's memory. Starts
   // busy until initialisation has dispatched any automatic action.
-  const begin = () => { blurGuard.busy++; };
+  const begin = () => { blurGuard.busy++; checkBlur(); };
   const end = () => { blurGuard.hold = !!pendingGenerated; blurGuard.busy--; checkBlur(); };
   const tab = await chrome.tabs.get(Number(params.get("tab")));
   const url = tab?.url && new URL(tab.url);
@@ -39,15 +41,15 @@ const checkBlur = autoCloseOnBlur(() => blurGuard.busy > 0 || blurGuard.hold);
   // alongside (topUrl) so the app can show both. Both origins must be
   // enabled before anything is read from or filled into the frame.
   const origin = url.origin, pattern = "https://" + url.hostname + "/*";
-  const patternFor = site => "https://" + new URL(site).hostname + "/*";
+  // Fill/save and their checks are shared with the background worker
+  // (actions.js) so right-click fill/save without a popup and this
+  // window's buttons cannot drift apart.
+  const { patternFor, isEnabled, nativeRequest } = ArgoVaultActions;
   const siteId = async site => {
     const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(site));
     return "site-" + [...new Uint8Array(bytes)].map(n => n.toString(16).padStart(2, "0")).join("");
   };
   const id = await siteId(origin);
-  const isEnabled = async site =>
-    (await chrome.storage.local.get(site))[site] === true &&
-    await chrome.permissions.contains({ origins: [patternFor(site)] });
   let enabled = await isEnabled(origin);
   // A generated password that was filled but whose save request could not
   // reach the app is kept only in this window's memory so saving can be
@@ -106,15 +108,13 @@ const checkBlur = autoCloseOnBlur(() => blurGuard.busy > 0 || blurGuard.hold);
     for (const frameButton of frameBox.querySelectorAll("button")) frameButton.disabled = true;
   }
 
-  async function tabSameOrigin() {
-    const current = await chrome.tabs.get(tab.id).catch(() => null);
-    return !!current && new URL(current.url).origin === origin;
-  }
-
-  async function stillEnabled(site = origin) {
-    return await tabSameOrigin() && await isEnabled(origin) &&
-      (site === origin || await isEnabled(site));
-  }
+  const tabSameOrigin = () => ArgoVaultActions.tabSameOrigin(tab, origin);
+  const stillEnabled = site => ArgoVaultActions.stillEnabled(tab, origin, site);
+  const chooseInspected = (mode, preferPassword) =>
+    ArgoVaultActions.chooseInspected(tab, origin, mode, preferPassword, preferredFrameId);
+  const pageCall = (mode, chosen, user, password) =>
+    ArgoVaultActions.pageCall(tab.id, mode, chosen, user, password);
+  const topUrlFor = chosen => ArgoVaultActions.topUrlFor(origin, chosen);
 
   // Enable one origin (top site or embedded frame site): request only that
   // host's optional permission, register the submit watcher for every
@@ -133,46 +133,6 @@ const checkBlur = autoCloseOnBlur(() => blurGuard.busy > 0 || blurGuard.hold);
       files: ["content.js"] }).catch(() => {});
     return true;
   }
-
-  // Inspect every frame the extension may access. Frames of origins that
-  // are not enabled are skipped by Chrome (activeTab does not reach
-  // cross-origin subframes); the parent frame reports large embedded
-  // frames so the user can be asked to enable that origin first.
-  // Inspection carries no field values.
-  async function inspectAll(mode) {
-    const results = await chrome.scripting.executeScript({
-      target: { tabId: tab.id, allFrames: true },
-      func: ArgoVaultFill.page,
-      args: [mode, null, "", ""]
-    });
-    return (results || []).filter(entry => entry && entry.result);
-  }
-
-  async function chooseInspected(mode, preferPassword = false) {
-    const entries = await inspectAll(mode);
-    const sites = new Set([origin]);
-    for (const entry of entries) {
-      if (entry.result.frameOrigin) sites.add(entry.result.frameOrigin);
-      for (const frameOrigin of entry.result.frames || []) sites.add(frameOrigin);
-    }
-    const enabledSites = [];
-    for (const site of sites) if (await isEnabled(site)) enabledSites.push(site);
-    return { ...ArgoVaultFill.chooseFrame(entries, origin, enabledSites, preferPassword, preferredFrameId), entries };
-  }
-
-  // Fill / capture / generate run only in the chosen frame, with its
-  // origin checked again inside the frame.
-  async function pageCall(mode, chosen, user = "", password = "") {
-    const results = await chrome.scripting.executeScript({
-      target: { tabId: tab.id, frameIds: [chosen.frameId] },
-      func: ArgoVaultFill.page,
-      args: [mode, chosen.origin, user, password]
-    });
-    const result = results?.[0]?.result;
-    return result && result.frameOrigin === chosen.origin ? result : null;
-  }
-
-  const topUrlFor = chosen => chosen.origin === origin ? {} : { topUrl: origin };
 
   // The form is in an embedded frame whose origin is not enabled yet: name
   // both origins and let the user enable the frame origin, then retry the
@@ -212,10 +172,7 @@ const checkBlur = autoCloseOnBlur(() => blurGuard.busy > 0 || blurGuard.hold);
   // Recognition is scored in fill.js; when no reading is decisive the
   // frame reports why, and the popup says what was found and what to do
   // instead of one generic refusal.
-  const formMessage = entries => {
-    const results = (entries || []).map(entry => entry.result).filter(Boolean);
-    const reason = (results.find(result => result.top) ||
-      [...results].sort((a, b) => (b.score || 0) - (a.score || 0))[0])?.reason;
+  const formMessage = reason => {
     if (reason === "ambiguous") return ambiguousMessage();
     if (reason === "otp") return msg("此頁是驗證碼（一次性密碼）欄位，ArgoVault 不會把密碼填入驗證碼欄。請完成這一步，或在帳號／密碼欄開啟選單。",
       "This page asks for a one-time code, and ArgoVault will not fill your password into a code field. Finish this step, or open the menu on the username/password step.");
@@ -227,6 +184,48 @@ const checkBlur = autoCloseOnBlur(() => blurGuard.busy > 0 || blurGuard.hold);
       "No recognisable sign-in fields were found on this page, so nothing was filled. The form may be in a frame that is not enabled yet, inside a closed shadow DOM, or this may not be a sign-in page. If the form is in front of you, click the username or password field first, then retry.");
   };
 
+  // Fill itself lives in actions.js, shared with the right-click entry
+  // that runs it in the worker without a popup; this window only shows
+  // progress and maps the outcome to status text. The same mapping
+  // renders a fallback notice when a right-click fill could not finish
+  // silently and opened this window instead.
+  const showFillOutcome = result => {
+    if (result.outcome === "needEnable") { showFramePrompt(result.sites, startFill); return; }
+    if (result.outcome === "ambiguous") { status.textContent = ambiguousMessage(); return; }
+    if (result.outcome === "form") { status.textContent = formMessage(result.reason); return; }
+    if (result.outcome === "disabled") {
+      status.textContent = msg("此網站未啟用儲存與填入，未填入。請先在此網站啟用，再從 ArgoVault 填入。",
+        "Save and fill are not enabled for this site, so nothing was filled. Enable this site first, then fill from ArgoVault.");
+      return;
+    }
+    if (result.outcome === "cancelled") {
+      status.textContent = msg("未填入。請求可能已取消、逾時，或 ArgoVault 尚未連接。",
+        "Nothing was filled. The request may have been cancelled or timed out, or ArgoVault may not be connected.");
+      return;
+    }
+    if (result.outcome === "changed") {
+      status.textContent = msg("分頁或網站授權已變更，未填入。", "The tab or site permission changed, so nothing was filled.");
+      return;
+    }
+    if (result.outcome === "filled") {
+      status.textContent = result.change
+        ? msg("已填入目前密碼欄，新密碼欄未動。填好新密碼後自行送出。",
+            "Filled the current-password field only; the new-password fields were left untouched.")
+        : msg("已填入，請核對後自行送出。", "Filled. Check the fields, then submit yourself.");
+      setTimeout(() => window.close(), result.change ? 2500 : 700);
+      return;
+    }
+    if (result.outcome === "noUsername") {
+      status.textContent = msg("所選紀錄沒有帳號，未填入。", "The chosen record has no username, so nothing was filled.");
+      return;
+    }
+    if (result.outcome === "formChanged") {
+      status.textContent = msg("表單已變更，未填入。", "The form changed, so nothing was filled.");
+      return;
+    }
+    status.textContent = msg("無法填入。請確認 ArgoVault 已連接瀏覽器，且此網站已啟用。",
+      "Could not fill. Make sure ArgoVault is connected to the browser and this site is enabled.");
+  };
   const startFill = async () => {
     begin();
     lastAction = "fill";
@@ -234,47 +233,17 @@ const checkBlur = autoCloseOnBlur(() => blurGuard.busy > 0 || blurGuard.hold);
     disableAll();
     status.textContent = msg("正在確認登入表單…", "Checking the sign-in form…");
     try {
-      if (!await stillEnabled()) throw new Error("disabled");
-      const picked = await chooseInspected("inspect");
-      if (picked.needEnable?.length) { showFramePrompt(picked.needEnable, startFill); return; }
-      if (picked.ambiguous) { status.textContent = ambiguousMessage(); return; }
-      const chosen = picked.chosen;
-      if (!chosen) {
-        status.textContent = formMessage(picked.entries);
-        return;
-      }
-      const inspected = chosen.inspected;
-      status.textContent = chosen.origin === origin
-        ? msg("請在 ArgoVault 解鎖並選擇紀錄…", "Unlock ArgoVault and choose a record…")
-        : msg("登入表單在 " + chosen.origin + " 的嵌入頁框內（目前網站 " + origin + "）。請在 ArgoVault 解鎖並選擇紀錄，紀錄以頁框網站比對…",
-            "The sign-in form is in an embedded frame from " + chosen.origin + " (current site " + origin + "). Unlock ArgoVault and choose a record; records are matched against the frame site…");
-      const started = Date.now();
-      const result = await chrome.runtime.sendNativeMessage("com.havelight.argovault",
-        { kind: "fill", url: chosen.origin, ...topUrlFor(chosen), step: inspected.kind });
-      if (!result?.ok || result.url !== chosen.origin || typeof result.user !== "string" ||
-          typeof result.password !== "string" || !result.password ||
-          result.user.length > 16384 || result.password.length > 32768 ||
-          Date.now() - started > 95000) {
-        status.textContent = msg("未填入。請求可能已取消、逾時，或 ArgoVault 尚未連接。",
-          "Nothing was filled. The request may have been cancelled or timed out, or ArgoVault may not be connected.");
-        return;
-      }
-      if (!await stillEnabled(chosen.origin)) {
-        status.textContent = msg("分頁或網站授權已變更，未填入。", "The tab or site permission changed, so nothing was filled.");
-        return;
-      }
-      rememberUsername(result.user);
-      const filled = await pageCall("fill", chosen, result.user, result.password);
-      status.textContent = filled?.ok && filled.kind === inspected.kind
-        ? filled.change
-          ? msg("已填入目前密碼欄，新密碼欄未動。填好新密碼後自行送出。",
-              "Filled the current-password field only; the new-password fields were left untouched.")
-          : msg("已填入，請核對後自行送出。", "Filled. Check the fields, then submit yourself.")
-        : filled?.reason === "user"
-          ? msg("所選紀錄沒有帳號，未填入。", "The chosen record has no username, so nothing was filled.")
-          : msg("表單已變更，未填入。", "The form changed, so nothing was filled.");
-      if (filled?.ok && filled.kind === inspected.kind)
-        setTimeout(() => window.close(), filled.change ? 2500 : 700);
+      const result = await ArgoVaultActions.fill(tab, preferredFrameId, {
+        onStage: (stage, info) => {
+          if (stage !== "waiting") return;
+          status.textContent = info.frameOrigin === origin
+            ? msg("請在 ArgoVault 解鎖並選擇紀錄…", "Unlock ArgoVault and choose a record…")
+            : msg("登入表單在 " + info.frameOrigin + " 的嵌入頁框內（目前網站 " + origin + "）。請在 ArgoVault 解鎖並選擇紀錄，紀錄以頁框網站比對…",
+                "The sign-in form is in an embedded frame from " + info.frameOrigin + " (current site " + origin + "). Unlock ArgoVault and choose a record; records are matched against the frame site…");
+        },
+        onUsername: rememberUsername
+      });
+      showFillOutcome(result);
     } catch {
       status.textContent = msg("無法填入。請確認 ArgoVault 已連接瀏覽器，且此網站已啟用。",
         "Could not fill. Make sure ArgoVault is connected to the browser and this site is enabled.");
@@ -285,15 +254,50 @@ const checkBlur = autoCloseOnBlur(() => blurGuard.busy > 0 || blurGuard.hold);
   };
   fillButton.onclick = startFill;
 
-  // Manual save: on an enabled site, read the current form only on this
-  // explicit click and hand it to the app's save dialog (origin shown,
-  // username and password editable, update confirmed there). The form may
-  // be in an enabled embedded frame; it is then saved against the frame
-  // origin with the top site shown alongside. When the page has no
-  // capturable password field (for example a site's home page), or the
-  // site is not enabled, nothing is read from the page and the same
-  // dialog opens with the top origin and blank fields for the user to
-  // type. The password is never stored by the extension.
+  // Manual save itself lives in actions.js, shared with the right-click
+  // entry that runs it in the worker without a popup: on an enabled
+  // site the current form is captured only on this explicit action and
+  // handed to the app's save dialog; when the page has no capturable
+  // password field, or the site is not enabled, nothing is read from
+  // the page and the same dialog opens with the top origin and blank
+  // fields. The generated-password retry stays here, since that
+  // password exists only in this window's memory. The outcome mapping
+  // also renders a fallback notice from a right-click save.
+  const showSaveOutcome = result => {
+    if (result.outcome === "needEnable") { showFramePrompt(result.sites, startSave); return; }
+    if (result.outcome === "ambiguous") { status.textContent = ambiguousMessage(); return; }
+    if (result.outcome === "changed") {
+      status.textContent = msg("分頁或網站授權已變更，未儲存。", "The tab or site permission changed, so nothing was saved.");
+      return;
+    }
+    if (result.outcome === "formChanged") {
+      status.textContent = msg("表單已變更，未儲存。請重新開啟此選單再試。",
+        "The form changed, so nothing was saved. Reopen this menu and try again.");
+      return;
+    }
+    if (result.outcome === "tooLarge") {
+      status.textContent = msg("無法儲存此表單內容。", "This form cannot be saved.");
+      return;
+    }
+    if (result.outcome === "appError") {
+      status.textContent = msg("無法交給 App。請在 ArgoVault 設定中連接 Chrome／Edge，或完成目前的請求後重試。",
+        "Could not reach the app. Connect Chrome / Edge in ArgoVault settings, or finish the current request and retry.");
+      return;
+    }
+    if (result.outcome === "saved") {
+      status.textContent = result.hasPassword
+        ? msg("已交給 ArgoVault，請在 App 核對網站與帳號後確認儲存。", "Sent to ArgoVault. Check the site and username in the app, then confirm saving.")
+        : result.enabled
+          ? msg("此頁沒有可帶入的密碼，已開啟 App 對話框，請自行填入帳號與密碼後確認儲存。",
+              "No password could be read from this page. The app dialog is open; type the username and password there, then confirm saving.")
+          : msg("此網站未啟用，未讀取頁面。已開啟 App 對話框，請自行填入帳號與密碼後確認儲存。",
+              "This site is not enabled and nothing was read from the page. The app dialog is open; type the username and password there, then confirm saving.");
+      setTimeout(() => window.close(), 700);
+      return;
+    }
+    status.textContent = msg("無法儲存。請確認 ArgoVault 已連接瀏覽器。",
+      "Could not save. Make sure ArgoVault is connected to the browser.");
+  };
   const startSave = async () => {
     begin();
     lastAction = "save";
@@ -307,10 +311,11 @@ const checkBlur = autoCloseOnBlur(() => blurGuard.busy > 0 || blurGuard.hold);
             "The tab changed, so nothing was saved. The generated password is still in the original form; do not submit it, return to that tab and retry saving.");
           return;
         }
-        const retry = await chrome.runtime.sendNativeMessage("com.havelight.argovault",
+        const retry = await nativeRequest(
           { kind: "save", url: pendingGenerated.url,
             ...(pendingGenerated.topUrl ? { topUrl: pendingGenerated.topUrl } : {}),
-            user: pendingGenerated.user, password: pendingGenerated.password, generated: true });
+            user: pendingGenerated.user, password: pendingGenerated.password, generated: true },
+          30000).catch(() => null);
         if (retry?.ok) {
           pendingGenerated = null;
           status.textContent = msg("已交給 ArgoVault，請在 App 核對網站與帳號後確認儲存，再自行送出表單。",
@@ -323,55 +328,9 @@ const checkBlur = autoCloseOnBlur(() => blurGuard.busy > 0 || blurGuard.hold);
         return;
       }
       status.textContent = msg("正在開啟 ArgoVault 儲存對話框…", "Opening the ArgoVault save dialog…");
-      let captured = null, saveSite = origin, saveTop = {};
-      if (enabled) {
-        if (!await stillEnabled()) {
-          status.textContent = msg("分頁或網站授權已變更，未儲存。", "The tab or site permission changed, so nothing was saved.");
-          return;
-        }
-        const picked = await chooseInspected("inspectCapture", true).catch(() => null);
-        if (picked?.needEnable?.length) { showFramePrompt(picked.needEnable, startSave); return; }
-        if (picked?.ambiguous) { status.textContent = ambiguousMessage(); return; }
-        if (picked?.chosen) {
-          captured = await pageCall("capture", picked.chosen).catch(() => null);
-          if (!captured || (captured.reason && captured.reason !== "empty")) {
-            status.textContent = msg("表單已變更，未儲存。請重新開啟此選單再試。",
-              "The form changed, so nothing was saved. Reopen this menu and try again.");
-            return;
-          }
-          saveSite = picked.chosen.origin;
-          saveTop = topUrlFor(picked.chosen);
-        }
-        if (!await stillEnabled(saveSite)) {
-          status.textContent = msg("分頁或網站授權已變更，未儲存。", "The tab or site permission changed, so nothing was saved.");
-          return;
-        }
-      } else if (!await tabSameOrigin()) {
-        status.textContent = msg("分頁已變更，未儲存。", "The tab changed, so nothing was saved.");
-        return;
-      }
-      rememberUsername(captured?.user);
-      const user = typeof captured?.user === "string" ? captured.user : "";
-      const password = captured?.ok && typeof captured.password === "string" ? captured.password : "";
-      if (user.length > 16384 || password.length > 32768) {
-        status.textContent = msg("無法儲存此表單內容。", "This form cannot be saved.");
-        return;
-      }
-      const result = await chrome.runtime.sendNativeMessage("com.havelight.argovault",
-        { kind: "save", url: saveSite, ...saveTop, user, password });
-      if (!result?.ok) {
-        status.textContent = msg("無法交給 App。請在 ArgoVault 設定中連接 Chrome／Edge，或完成目前的請求後重試。",
-          "Could not reach the app. Connect Chrome / Edge in ArgoVault settings, or finish the current request and retry.");
-        return;
-      }
-      status.textContent = password
-        ? msg("已交給 ArgoVault，請在 App 核對網站與帳號後確認儲存。", "Sent to ArgoVault. Check the site and username in the app, then confirm saving.")
-        : enabled
-          ? msg("此頁沒有可帶入的密碼，已開啟 App 對話框，請自行填入帳號與密碼後確認儲存。",
-              "No password could be read from this page. The app dialog is open; type the username and password there, then confirm saving.")
-          : msg("此網站未啟用，未讀取頁面。已開啟 App 對話框，請自行填入帳號與密碼後確認儲存。",
-              "This site is not enabled and nothing was read from the page. The app dialog is open; type the username and password there, then confirm saving.");
-      setTimeout(() => window.close(), 700);
+      const result = await ArgoVaultActions.save(tab, preferredFrameId,
+        { onUsername: rememberUsername });
+      showSaveOutcome(result);
     } catch {
       status.textContent = msg("無法儲存。請確認 ArgoVault 已連接瀏覽器。",
         "Could not save. Make sure ArgoVault is connected to the browser.");
@@ -433,8 +392,9 @@ const checkBlur = autoCloseOnBlur(() => blurGuard.busy > 0 || blurGuard.hold);
         : msg("表單在 " + chosen.origin + " 的嵌入頁框內（目前網站 " + origin + "）。請在 ArgoVault 核對兩個網站並確認生成…",
             "The form is in an embedded frame from " + chosen.origin + " (current site " + origin + "). Check both sites in ArgoVault and confirm generating…");
       const started = Date.now();
-      const result = await chrome.runtime.sendNativeMessage("com.havelight.argovault",
-        { kind: "generate", url: chosen.origin, ...topUrlFor(chosen) });
+      const result = await nativeRequest(
+        { kind: "generate", url: chosen.origin, ...topUrlFor(chosen) }, 100000)
+        .catch(() => null);
       if (!result?.ok || result.url !== chosen.origin || typeof result.password !== "string" ||
           result.password.length < 12 || result.password.length > 64 ||
           Date.now() - started > 95000) {
@@ -456,11 +416,11 @@ const checkBlur = autoCloseOnBlur(() => blurGuard.busy > 0 || blurGuard.hold);
       pendingGenerated = { user: typeof filled.user === "string" ? filled.user : "",
         password: result.password, url: chosen.origin,
         topUrl: chosen.origin === origin ? "" : origin };
-      const saved = await chrome.runtime.sendNativeMessage("com.havelight.argovault",
+      const saved = await nativeRequest(
         { kind: "save", url: pendingGenerated.url,
           ...(pendingGenerated.topUrl ? { topUrl: pendingGenerated.topUrl } : {}),
-          user: pendingGenerated.user, password: pendingGenerated.password, generated: true })
-        .catch(() => null);
+          user: pendingGenerated.user, password: pendingGenerated.password, generated: true },
+        30000).catch(() => null);
       if (saved?.ok) {
         pendingGenerated = null;
         status.textContent = inspected.hasCurrent
@@ -593,14 +553,27 @@ const checkBlur = autoCloseOnBlur(() => blurGuard.busy > 0 || blurGuard.hold);
 
   // Icon click goes straight to filling on enabled sites; the right-click
   // site-settings menu (menu=1) and not-yet-enabled sites wait for a click.
-  // The right-click save menu (save=1) starts a manual save right away: on
-  // an enabled site the form is captured when possible, otherwise (and on
-  // sites that are not enabled) the app dialog opens blank with this
-  // origin and nothing is read from the page. The right-click generate
-  // menu (generate=1) starts generating on enabled sites only. The page
-  // submenu structure entry (structure=1) copies the de-identified form
-  // structure on enabled sites only; elsewhere it reads nothing.
-  if (params.get("save") === "1") startSave();
+  // Right-click fill and save run in the worker without this window; it
+  // opens only as a fallback carrying a one-time notice (notice=...) with
+  // the outcome to explain -- enable prompt, refusal reason, or app
+  // error -- and never re-runs the action on its own. If the notice is
+  // gone (worker restarted), say so and leave the buttons available
+  // rather than failing silently. The save menu mode (save=1) starts a
+  // manual save right away. The right-click generate menu (generate=1)
+  // starts generating on enabled sites only. The page submenu structure
+  // entry (structure=1) copies the de-identified form structure on
+  // enabled sites only; elsewhere it reads nothing.
+  if (params.get("notice")) {
+    lastAction = "fill";
+    const notice = await chrome.runtime.sendMessage(
+      { type: "notice", id: params.get("notice") }).catch(() => null);
+    if (notice?.action === "save") { lastAction = "save"; showSaveOutcome(notice); }
+    else if (notice?.action === "fill") showFillOutcome(notice);
+    else status.textContent = msg("剛才的操作未完成，請確認 ArgoVault 已連接瀏覽器後，再按一次填入或儲存。",
+      "The previous action did not finish. Make sure ArgoVault is connected to the browser, then press fill or save again.");
+    render();
+  }
+  else if (params.get("save") === "1") startSave();
   else if (params.get("structure") === "1") {
     if (enabled) startStructure();
     else status.textContent = msg("此網站未啟用儲存與填入，未讀取頁面，也未複製任何內容。請先啟用此網站，再複製表單結構。",

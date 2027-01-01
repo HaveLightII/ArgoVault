@@ -1,10 +1,11 @@
-// Window-type popup: losing focus closes it, which is the same as
+// Window-type popup: losing focus closes it (the worker tracks focus
+// via windows.onFocusChanged; see ui.js), which is the same as
 // cancelling -- the claimed login is cleared on pagehide and nothing is
 // saved. The pending capture was already removed from the worker when
 // claimed, so closing cannot make it pop up again. While the save
 // handoff is in flight the window stays, then closes if focus is gone.
 const blurGuard = { busy: 1 };
-const checkBlur = autoCloseOnBlur(() => blurGuard.busy > 0);
+const checkBlur = autoCloseOnBlur(() => ({ busy: blurGuard.busy > 0, hold: false }));
 (async () => {
   el("title").textContent = msg("儲存到 ArgoVault？","Save to ArgoVault?");
   const button = el("action"), status = el("status");
@@ -27,6 +28,7 @@ const checkBlur = autoCloseOnBlur(() => blurGuard.busy > 0);
   checkBlur();
   button.onclick = async () => {
     blurGuard.busy++;
+    checkBlur();
     if (!login || Date.now() >= deadline) { expired(); blurGuard.busy--; checkBlur(); return; }
     button.disabled = true;
     try {
