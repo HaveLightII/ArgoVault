@@ -147,6 +147,7 @@ pub(crate) fn focus(app: &AppHandle) {
         }
         return;
     }
+    #[cfg(not(target_os = "macos"))]
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         // GNOME Wayland focus-stealing prevention can leave a visible

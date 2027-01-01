@@ -1,3 +1,5 @@
+#![allow(non_snake_case)]
+
 // Chrome / Edge launch this executable with the extension origin as argv[1].
 // The short-lived host talks to the sole vault UI; it never opens vault files.
 pub(crate) mod install;
@@ -502,7 +504,6 @@ pub fn listen(app: AppHandle, instance: Instance) {
 // activate() 屬協作式請求，瀏覽器未 yield 時系統可拒絕，視窗便留在
 // 瀏覽器後（1.2.13 Mac 實機）；經 LaunchServices 開啟則由系統啟用。
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-#[allow(non_snake_case)]
 fn macosOpenArgs(bundle: &std::path::Path, cold: bool) -> Vec<std::ffi::OsString> {
     let mut args: Vec<std::ffi::OsString> = Vec::new();
     if cold { args.push("-n".into()); }
