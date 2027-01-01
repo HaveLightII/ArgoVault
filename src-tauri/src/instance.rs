@@ -85,9 +85,68 @@ fn hideMode(macos: bool) -> HideMode {
     if macos { HideMode::App } else { HideMode::Window }
 }
 
+// macOS 喚起必須在主執行緒依序 unhide、makeKeyAndOrderFront、
+// NSApplication.activate()：app.show() 只 unhide 且明示不自動聚焦，
+// tao 的 set_focus 仍呼叫 macOS 14 已棄用的 activateIgnoringOtherApps，
+// 經原生通訊 socket 被叫起的背景 App 在現行 macOS 上不會因此到前景
+// （1.2.13 Mac 實機：對話框存活但須手動點 Dock 圖示）。activate()
+// 是協作式啟用請求，系統仍可能拒絕（例如瀏覽器未 yield），故啟用
+// 後仍未 active 時以 Dock 跳動提示，waiting popup 亦保留為後備。
+// 使用者正在使用 App（視窗已聚焦）時不動。
+#[cfg(target_os = "macos")]
+unsafe fn activateMacos(windowAddr: usize) {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSApplication, NSWindow};
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    let nsApp = NSApplication::sharedApplication(mtm);
+    nsApp.unhide(None);
+    if windowAddr != 0 {
+        // SAFETY: windowAddr 來自 Tauri 主視窗 ns_window()，視窗在 App
+        // 存活期間不銷毀；本函數只在主執行緒執行。
+        let window = unsafe { &*(windowAddr as *const NSWindow) };
+        window.deminiaturize(None);
+        window.makeKeyAndOrderFront(None);
+    }
+    nsApp.activate();
+}
+
+#[cfg(target_os = "macos")]
+fn macosActive() -> bool {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::NSApplication;
+    MainThreadMarker::new()
+        .map(|mtm| NSApplication::sharedApplication(mtm).isActive())
+        .unwrap_or(false)
+}
+
 pub(crate) fn focus(app: &AppHandle) {
     #[cfg(target_os = "macos")]
-    let _ = app.show();
+    {
+        if let Some(window) = app.get_webview_window("main") {
+            if window.is_focused().unwrap_or(false) {
+                return;
+            }
+            let windowAddr = window.ns_window().map(|p| p as usize).unwrap_or(0);
+            let _ = app.run_on_main_thread(move || unsafe { activateMacos(windowAddr) });
+            // activate() 是請求而非命令；給系統一點時間後仍未到前景，
+            // 以 Dock 跳動提示使用者點圖示（對話框存活至 TTL）。
+            let app2 = app.clone();
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(400));
+                let _ = app2.run_on_main_thread(|| {
+                    if !macosActive() {
+                        use objc2::MainThreadMarker;
+                        use objc2_app_kit::{NSApplication, NSRequestUserAttentionType};
+                        if let Some(mtm) = MainThreadMarker::new() {
+                            NSApplication::sharedApplication(mtm)
+                                .requestUserAttention(NSRequestUserAttentionType::CriticalRequest);
+                        }
+                    }
+                });
+            });
+        }
+        return;
+    }
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         // GNOME Wayland focus-stealing prevention can leave a visible

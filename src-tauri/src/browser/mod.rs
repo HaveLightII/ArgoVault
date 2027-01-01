@@ -495,14 +495,49 @@ pub fn listen(app: AppHandle, instance: Instance) {
     });
 }
 
+// macOS 以 /usr/bin/open 開啟 bundle 的參數：冷啟動加 -n 開新實例
+// （單一實例鎖判定尚無實例時）；App 已在執行時不加 -n，LaunchServices
+// 會把既有實例叫到前景（等同點 Dock 圖示，觸發 Reopen 經
+// instance::focus 呈現對話框）。只經 socket 送請求時，背景 App 自行
+// activate() 屬協作式請求，瀏覽器未 yield 時系統可拒絕，視窗便留在
+// 瀏覽器後（1.2.13 Mac 實機）；經 LaunchServices 開啟則由系統啟用。
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[allow(non_snake_case)]
+fn macosOpenArgs(bundle: &std::path::Path, cold: bool) -> Vec<std::ffi::OsString> {
+    let mut args: Vec<std::ffi::OsString> = Vec::new();
+    if cold { args.push("-n".into()); }
+    args.push("-a".into());
+    args.push(bundle.as_os_str().to_owned());
+    args
+}
+
+#[cfg(target_os = "macos")]
+fn macosBundle() -> Option<std::path::PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    exe.ancestors()
+        .find(|p| p.extension().is_some_and(|v| v == "app"))
+        .map(|p| p.to_path_buf())
+}
+
+// App 已在執行：請 LaunchServices 把它叫到前景，失敗不影響請求本身
+// （對話框仍呈現，waiting popup 提示手動點圖示）。
+#[cfg(target_os = "macos")]
+fn activateRunning() {
+    if let Some(bundle) = macosBundle() {
+        let _ = Command::new("/usr/bin/open")
+            .args(macosOpenArgs(&bundle, false))
+            .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+            .spawn();
+    }
+}
+
 fn launch() -> io::Result<()> {
     let exe = std::env::current_exe()?;
     #[cfg(target_os = "macos")]
     let mut cmd = {
-        let bundle = exe.ancestors().find(|p| p.extension().is_some_and(|v| v == "app"));
-        if let Some(bundle) = bundle {
+        if let Some(bundle) = macosBundle() {
             let mut open = Command::new("/usr/bin/open");
-            open.args(["-n", "-a"]).arg(bundle);
+            open.args(macosOpenArgs(&bundle, true));
             open
         } else { Command::new(exe) }
     };
@@ -534,6 +569,10 @@ fn forward(bytes: &[u8], parsed: &Parsed) -> io::Result<Vec<u8>> {
         Err(std::fs::TryLockError::WouldBlock) => false,
         Err(std::fs::TryLockError::Error(e)) => return Err(e),
     };
+    // 既有實例經 socket 收到請求不會自動到前景（見 macosOpenArgs）；
+    // 先請 LaunchServices 啟用它，對話框呈現時視窗已在前景。
+    #[cfg(target_os = "macos")]
+    if !cold { activateRunning(); }
     let wait = match parsed {
         Parsed::Fill(..) | Parsed::Generate(..) => TTL + Duration::from_secs(15),
         // The save ack waits for the dialog to be presented (8 s in
@@ -619,6 +658,18 @@ pub fn handle_native_launch() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn macosWarmActivationReusesRunningInstance() {
+        // Warm 喚起不得加 -n（那會開第二個實例且不啟用既有視窗）；
+        // 冷啟動才加 -n。兩者皆以 -a 指定 bundle 交 LaunchServices 啟用。
+        let bundle = std::path::Path::new("/Applications/ArgoVault.app");
+        let warm: Vec<String> = macosOpenArgs(bundle, false)
+            .iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert_eq!(warm, ["-a", "/Applications/ArgoVault.app"]);
+        let cold: Vec<String> = macosOpenArgs(bundle, true)
+            .iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert_eq!(cold, ["-n", "-a", "/Applications/ArgoVault.app"]);
+    }
     #[test]
     fn parses_save_and_fill_requests() {
         assert!(matches!(parse_request(br#"{"url":"https://example.com","user":"u","password":"p"}"#), Some(Parsed::Save(..))));

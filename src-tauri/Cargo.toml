@@ -33,6 +33,16 @@ if-addrs = "0.16.0"
 dirs = "7"
 tempfile = "3"
 
+# NSApplication.activate() (macOS 14 cooperative activation) is not exposed
+# by Tauri/tao: app.show() only unhides and tao set_focus still calls the
+# deprecated activateIgnoringOtherApps, which current macOS ignores for a
+# background app summoned over the native-messaging socket, so the dialog
+# opened behind the browser. objc2/objc2-app-kit are already transitive
+# dependencies of tao/wry; declaring them directly adds no new crate.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSApplication", "NSWindow"] }
+
 [target.'cfg(target_os = "windows")'.dependencies]
 winreg = "0.56"
 windows = { version = "0.62", features = ["Foundation", "Security_Credentials", "Security_Cryptography", "Storage_Streams", "Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }

@@ -2697,6 +2697,8 @@ dependencies = [
  "aes-gcm",
  "dirs",
  "if-addrs",
+ "objc2",
+ "objc2-app-kit",
  "serde",
  "serde_json",
  "sha2",
