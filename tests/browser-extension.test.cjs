@@ -17,6 +17,8 @@ const form = { type: 'submit', user: 'sample-user', password: 'example-password'
 function worker({ granted = true, enabled = true, enabledSites = null,
     tabUrl = origin + '/login', inspect = null, capture = null,
     fillResult = null, nativeReply = null, nativeHang = false,
+    inspectAllFails = false, nativeDisconnectFirst = false,
+    createFocused = true,
     existingWindows = [] } = {}) {
   let onMessage, onInstalled, onMenuClicked, onActionClicked,
     onFocusChanged, onRemoved, onConnect;
@@ -65,6 +67,8 @@ function worker({ granted = true, enabled = true, enabledSites = null,
           onDisconnect: { addListener: listener => disconnectListeners.push(listener) },
           postMessage: message => {
             nativeMessages.push(message);
+            if (nativeDisconnectFirst)
+              for (const listener of disconnectListeners) listener();
             if (!nativeHang) queueMicrotask(() => {
               const reply = typeof nativeReply === 'function'
                 ? nativeReply(message) : nativeReply;
@@ -83,8 +87,8 @@ function worker({ granted = true, enabled = true, enabledSites = null,
       create: async options => {
         const id = nextWindowId++;
         windows.push({ ...options, id });
-        liveWindows.set(id, { id, focused: true });
-        focusedWindowId = id;
+        liveWindows.set(id, { id, focused: createFocused });
+        if (createFocused) focusedWindowId = id;
         return { id };
       },
       remove: async id => {
@@ -96,6 +100,10 @@ function worker({ granted = true, enabled = true, enabledSites = null,
         if (!liveWindows.has(id)) throw new Error('no window');
         return { id, focused: focusedWindowId === id };
       },
+      update: async (id, options) => {
+        if (options.focused && createFocused) focusedWindowId = id;
+        return { id };
+      },
       onFocusChanged: { addListener: listener => { onFocusChanged = listener; } },
       onRemoved: { addListener: listener => { onRemoved = listener; } }
     },
@@ -104,6 +112,8 @@ function worker({ granted = true, enabled = true, enabledSites = null,
       getRegisteredContentScripts: async () => [],
       executeScript: async options => {
         scriptCalls.push(options);
+        if (inspectAllFails && options.target.allFrames)
+          throw new Error('frame inaccessible');
         const mode = options.args[0];
         const pick = value => typeof value === 'function'
           ? value(options) : value;
@@ -165,7 +175,7 @@ function worker({ granted = true, enabled = true, enabledSites = null,
 
 test('native host trusts the bundled extension ID', () => {
   assert.ok(source('src-tauri/src/browser/mod.rs').includes('"' + extension + '"'));
-  assert.equal(manifest.version, '1.2.9');
+  assert.equal(manifest.version, '1.2.10');
   assert.deepEqual(manifest.optional_host_permissions, ['https://*/*']);
   assert.equal(manifest.host_permissions, undefined);
 });
@@ -1422,7 +1432,8 @@ test('window popups report busy/hold and keep blur only as an auxiliary', () => 
     // worker, whose onFocusChanged is the primary close detector.
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual({ ...posted.at(-1) },
-      { type: 'window-state', windowId: 42, busy: true, hold: false });
+      { type: 'window-state', windowId: 42, busy: true, hold: false,
+        focused: true });
     // Auxiliary blur path: idle blur closes, busy/hold blur does not,
     // finishing while still unfocused closes, focus returning cancels.
     const blur = () => { focused = false; listeners.blur(); timers.splice(0).forEach(cb => cb()); };
@@ -1430,7 +1441,8 @@ test('window popups report busy/hold and keep blur only as an auxiliary', () => 
     blur();
     assert.equal(closed, 1);
     assert.deepEqual({ ...posted.at(-1) },
-      { type: 'window-state', windowId: 42, busy: false, hold: false });
+      { type: 'window-state', windowId: 42, busy: false, hold: false,
+        focused: false });
     state = { busy: true, hold: false };
     blur();
     assert.equal(closed, 1);
@@ -1492,6 +1504,7 @@ test('worker closes idle popup and confirm windows on focus change', async () =>
   await instance.settle();
   const settings = instance.windows.at(-1);
   const settingsPort = instance.connectWindow('popup', settings.id);
+  instance.focusChanged(settings.id);
   await settingsPort.report(true);
   await settingsPort.report(false);
   instance.advance(600);
@@ -1504,6 +1517,7 @@ test('worker closes idle popup and confirm windows on focus change', async () =>
   await instance.settle();
   const generate = instance.windows.at(-1);
   const generatePort = instance.connectWindow('popup', generate.id);
+  instance.focusChanged(generate.id);
   await generatePort.report(true);
   instance.advance(600);
   instance.focusChanged(-1);
@@ -1517,6 +1531,7 @@ test('worker closes idle popup and confirm windows on focus change', async () =>
   await instance.settle();
   const held = instance.windows.at(-1);
   const heldPort = instance.connectWindow('popup', held.id);
+  instance.focusChanged(held.id);
   await heldPort.report(false, true);
   instance.advance(600);
   instance.focusChanged(999);
@@ -1533,6 +1548,7 @@ test('worker closes idle popup and confirm windows on focus change', async () =>
   instance.clickMenu('page-settings', 0);
   await instance.settle();
   const fresh = instance.windows.at(-1);
+  instance.focusChanged(fresh.id);
   instance.focusChanged(999);
   assert.ok(!instance.removed.includes(fresh.id));
   instance.advance(600);
@@ -1546,12 +1562,19 @@ test('focus tracking adopts windows after worker restart and cleans up', async (
     { id: 55, focused: false }, { id: 56, focused: true }] });
   const popupPort = instance.connectWindow('popup', 55);
   await popupPort.report(false);
-  // Already unfocused and idle on adoption: closed at once.
+  // Adopted while unfocused: never observed focused, so it is not
+  // closed on adoption (it may simply never have received focus);
+  // once focus is observed and then lost, it closes.
+  assert.deepEqual(instance.removed, []);
+  instance.focusChanged(55);
+  instance.focusChanged(999);
   assert.deepEqual(instance.removed, [55]);
   const confirmPort = instance.connectWindow('confirm', 56);
   await confirmPort.report(false);
   assert.ok(!instance.removed.includes(56));
-  // Confirm losing focus closes it as cancel.
+  // Confirm losing focus (after focus was observed on it) closes it
+  // as cancel.
+  instance.focusChanged(56);
   instance.focusChanged(999);
   assert.ok(instance.removed.includes(56));
 
@@ -1594,6 +1617,7 @@ test('focus tracking adopts windows after worker restart and cleans up', async (
   await fourth.settle();
   const stuck = fourth.windows.at(-1);
   const stuckPort = fourth.connectWindow('popup', stuck.id);
+  fourth.focusChanged(stuck.id);
   await stuckPort.report(true);
   fourth.advance(600);
   stuckPort.disconnect();
@@ -1741,4 +1765,114 @@ test('right-click save on a disabled site opens only the blank app dialog', asyn
   hanging.advance(31000);
   await hanging.settle();
   assert.equal(hanging.windows.length, 1);
+});
+
+test('a popup that never received focus does not close itself', async () => {
+  // 1.2.9 field failure: under GNOME Wayland focus-stealing prevention
+  // the site-settings popup was created focused:true but never actually
+  // focused; onFocusChanged reported the browser window and the popup
+  // closed itself untouched after the grace period.
+  const instance = worker({ createFocused: false });
+  await instance.install();
+  instance.clickMenu('page-settings', 0);
+  await instance.settle();
+  const settings = instance.windows.at(-1);
+  const port = instance.connectWindow('popup', settings.id);
+  await port.report(true);
+  await port.report(false);
+  instance.focusChanged(999);
+  instance.advance(5000);
+  await instance.settle();
+  assert.deepEqual(instance.removed, []);
+  // Once the user clicks it (focus observed) and then clicks away, the
+  // focus-loss close works as intended.
+  instance.focusChanged(settings.id);
+  instance.focusChanged(-1);
+  assert.deepEqual(instance.removed, [settings.id]);
+
+  // Same for the auxiliary blur path in the window itself.
+  const listeners = {}, timers = [];
+  let closed = 0;
+  const context = {
+    chrome: { i18n: { getUILanguage: () => 'zh-TW' },
+      windows: { getCurrent: async () => ({ id: 7 }) },
+      runtime: { connect: () => ({
+        postMessage: () => {},
+        onDisconnect: { addListener: () => {} }
+      }) } },
+    document: { documentElement: {}, hasFocus: () => false,
+      getElementById: () => null },
+    window: { close: () => { closed++; } },
+    addEventListener: (type, listener) => { listeners[type] = listener; },
+    setTimeout: callback => { timers.push(callback); }
+  };
+  vm.runInNewContext(source('browser-extension/ui.js'), context);
+  const check = context.autoCloseOnBlur(() => ({ busy: false, hold: false }));
+  await new Promise(resolve => setImmediate(resolve));
+  listeners.blur();
+  timers.splice(0).forEach(cb => cb());
+  check();
+  assert.equal(closed, 0);
+  listeners.focus();
+  listeners.blur();
+  timers.splice(0).forEach(cb => cb());
+  assert.equal(closed, 1);
+});
+
+test('direct fill/save survive missing tab URL, frame inspection failure and native disconnect race', async () => {
+  const credential = { ok: true, url: origin, user: 'sample-user',
+    password: 'example-password' };
+  // Context-menu tab without a URL: resolved through tabs.get.
+  const noUrl = worker({ nativeReply: message =>
+    message.kind === 'fill' ? credential : { ok: true } });
+  await noUrl.install();
+  noUrl.clickMenu('page-fill', 0, { id: 3 });
+  await noUrl.settle();
+  assert.equal(noUrl.windows.length, 0);
+  assert.deepEqual(noUrl.nativeMessages.map(message => message.kind), ['fill']);
+
+  // allFrames inspection rejecting (one inaccessible frame) falls back
+  // to targeted frame inspection instead of a form refusal.
+  const framed = worker({ inspectAllFails: true,
+    nativeReply: message => message.kind === 'fill' ? credential : { ok: true } });
+  await framed.install();
+  framed.clickMenu('page-fill', 0);
+  await framed.settle();
+  assert.equal(framed.windows.length, 0);
+  assert.deepEqual(framed.nativeMessages.map(message => message.kind), ['fill']);
+
+  // Native host disconnect delivered before its one reply must not turn
+  // a successful save into a failure.
+  const race = worker({ nativeDisconnectFirst: true,
+    nativeReply: { ok: true } });
+  await race.install();
+  race.clickMenu('page-save', 0);
+  await race.settle();
+  race.advance(1000);
+  await race.settle();
+  assert.equal(race.windows.length, 0);
+  assert.deepEqual(race.nativeMessages.map(message => message.kind), ['save']);
+});
+
+test('a second direct action while one is running explains instead of staying silent', async () => {
+  const instance = worker({ nativeHang: true });
+  await instance.install();
+  instance.clickMenu('page-fill', 0);
+  await instance.settle();
+  assert.equal(instance.windows.length, 0);
+  // Save clicked while the fill request is still waiting on the app:
+  // a fallback popup carries the busy outcome (and, never having been
+  // focused, does not immediately close itself).
+  instance.clickMenu('page-save', 0);
+  await instance.settle();
+  assert.equal(instance.windows.length, 1);
+  const url = new URL(instance.windows[0].url);
+  const notice = await instance.send(
+    { type: 'notice', id: url.searchParams.get('notice') }, { url: url.href });
+  assert.equal(notice.action, 'save');
+  assert.equal(notice.outcome, 'busy');
+  instance.focusChanged(999);
+  instance.advance(5000);
+  await instance.settle();
+  assert.deepEqual(instance.removed, []);
 });

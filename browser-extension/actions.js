@@ -55,8 +55,13 @@ globalThis.ArgoVaultActions = (() => {
         return;
       }
       port.onMessage.addListener(reply => finish(resolve, reply));
-      port.onDisconnect.addListener(() =>
-        finish(reject, new Error("native-disconnected")));
+      // The host writes its one reply and exits at once; if the
+      // disconnect is delivered before that reply, rejecting here would
+      // turn a successful save/fill into a spurious failure. Give a
+      // queued reply a brief chance to arrive first.
+      port.onDisconnect.addListener(() => {
+        setTimeout(() => finish(reject, new Error("native-disconnected")), 300);
+      });
       try {
         port.postMessage(message);
       } catch (error) {
@@ -71,6 +76,16 @@ globalThis.ArgoVaultActions = (() => {
       return url.protocol === "https:" ? url.origin : null;
     } catch { return null; }
   };
+
+  // The tab object handed to a context-menu click may carry no URL
+  // (no tabs permission; host permission is per enabled site). Resolve
+  // it through tabs.get, where the enabled site's host permission (or
+  // the activeTab grant from the click) exposes the URL, instead of
+  // misreporting an enabled HTTPS page as notHttps.
+  async function resolveTab(tab) {
+    if (tabOrigin(tab) || !Number.isInteger(tab?.id)) return tab;
+    return await chrome.tabs.get(tab.id).catch(() => tab);
+  }
 
   async function tabSameOrigin(tab, origin) {
     const current = await chrome.tabs.get(tab.id).catch(() => null);
@@ -87,17 +102,38 @@ globalThis.ArgoVaultActions = (() => {
   // cross-origin subframes); the parent frame reports large embedded
   // frames so the user can be asked to enable that origin first.
   // Inspection carries no field values.
-  async function inspectAll(tabId, mode) {
-    const results = await chrome.scripting.executeScript({
-      target: { tabId, allFrames: true },
-      func: ArgoVaultFill.page,
-      args: [mode, null, "", ""]
-    });
-    return (results || []).filter(entry => entry && entry.result);
+  async function inspectAll(tabId, mode, preferredFrameId) {
+    try {
+      const results = await chrome.scripting.executeScript({
+        target: { tabId, allFrames: true },
+        func: ArgoVaultFill.page,
+        args: [mode, null, "", ""]
+      });
+      return (results || []).filter(entry => entry && entry.result);
+    } catch {
+      // One inaccessible frame must not fail the whole inspection in
+      // the worker: retry the right-clicked frame and the top frame
+      // individually and keep whatever answered. Enablement and
+      // scoring checks downstream are unchanged.
+      const frameIds = [...new Set(
+        [preferredFrameId, 0].filter(id => Number.isInteger(id) && id >= 0))];
+      const entries = [];
+      for (const frameId of frameIds) {
+        const results = await chrome.scripting.executeScript({
+          target: { tabId, frameIds: [frameId] },
+          func: ArgoVaultFill.page,
+          args: [mode, null, "", ""]
+        }).catch(() => null);
+        for (const entry of results || [])
+          if (entry && entry.result) entries.push(entry);
+      }
+      if (!entries.length) throw new Error("inspect-failed");
+      return entries;
+    }
   }
 
   async function chooseInspected(tab, origin, mode, preferPassword = false, preferredFrameId) {
-    const entries = await inspectAll(tab.id, mode);
+    const entries = await inspectAll(tab.id, mode, preferredFrameId);
     const sites = new Set([origin]);
     for (const entry of entries) {
       if (entry.result.frameOrigin) sites.add(entry.result.frameOrigin);
@@ -136,6 +172,7 @@ globalThis.ArgoVaultActions = (() => {
   // the outcome. hooks.onUsername(user) remembers the filled username in
   // the popup session for the structure export masking.
   async function fill(tab, preferredFrameId, hooks = {}) {
+    tab = await resolveTab(tab);
     const origin = tabOrigin(tab);
     if (!origin) return { outcome: "notHttps" };
     try {
@@ -179,6 +216,7 @@ globalThis.ArgoVaultActions = (() => {
   // is read from the page and the same dialog opens with the top origin
   // and blank fields. The password is never stored by the extension.
   async function save(tab, preferredFrameId, hooks = {}) {
+    tab = await resolveTab(tab);
     const origin = tabOrigin(tab);
     if (!origin) return { outcome: "notHttps" };
     try {

@@ -24,6 +24,11 @@ const el = id => document.getElementById(id);
 function autoCloseOnBlur(state) {
   const opened = Date.now();
   let blurred = false;
+  // Only a window that actually held focus can lose it. Under GNOME
+  // Wayland focus-stealing prevention this popup may never be focused
+  // on creation; an early blur (or hasFocus() staying false) must not
+  // close a window the user has not even touched yet.
+  let everFocused = document.hasFocus();
   let port = null;
   let windowId;
   const report = () => {
@@ -31,7 +36,7 @@ function autoCloseOnBlur(state) {
     const { busy, hold } = state();
     try {
       port.postMessage({ type: "window-state", windowId,
-        busy: !!busy, hold: !!hold });
+        busy: !!busy, hold: !!hold, focused: document.hasFocus() });
     } catch {}
   };
   const connect = () => {
@@ -50,13 +55,14 @@ function autoCloseOnBlur(state) {
   }).catch(() => {});
   const check = () => {
     report();
-    if (blurred && !state().busy && !state().hold && !document.hasFocus())
+    if (everFocused && blurred && !state().busy && !state().hold &&
+        !document.hasFocus())
       window.close();
   };
   addEventListener("blur", () => {
     blurred = true;
     setTimeout(check, Math.max(0, 500 - (Date.now() - opened)));
   });
-  addEventListener("focus", () => { blurred = false; });
+  addEventListener("focus", () => { everFocused = true; blurred = false; });
   return check;
 }

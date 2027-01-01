@@ -36,7 +36,15 @@ function forgetNotice(id) {
 // its save retry). chrome.windows.onFocusChanged moving focus to
 // another window or to WINDOW_ID_NONE closes tracked windows that are
 // idle; busy/hold windows stay, and close when they report idle while
-// focus is still elsewhere. Focus returning cancels the close. A short
+// focus is still elsewhere. Focus returning cancels the close. A window
+// is only ever closed after focus was actually observed on it and then
+// lost: under GNOME Wayland focus-stealing prevention a popup created
+// with focused:true may never receive focus at all (the 1.2.9 field
+// failure: the site-settings popup closed itself untouched, because
+// onFocusChanged reported the browser window and windows.get reported
+// focused:false for a window that had never been focused). Such a
+// never-focused window stays until the user clicks it (then focus loss
+// closes it) or a newer popup replaces it. A short
 // grace period after creation absorbs focus churn. If the worker
 // restarts, tracking is empty until each open window reconnects its
 // port and re-registers with its current state and focus, so idle
@@ -47,7 +55,7 @@ const tracked = new Map();
 const FOCUS_GRACE_MS = 500;
 function maybeCloseWindow(windowId) {
   const entry = tracked.get(windowId);
-  if (!entry || entry.focused || entry.busy || entry.hold) return;
+  if (!entry || !entry.everFocused || entry.focused || entry.busy || entry.hold) return;
   const wait = FOCUS_GRACE_MS - (Date.now() - entry.openedAt);
   if (wait > 0) {
     clearTimeout(entry.timer);
@@ -59,13 +67,14 @@ function maybeCloseWindow(windowId) {
 }
 function trackWindow(windowId, kind) {
   if (!Number.isInteger(windowId) || tracked.has(windowId)) return;
-  tracked.set(windowId, { kind, busy: false, hold: false, focused: true,
-    openedAt: Date.now(), port: null, timer: null, reported: false });
+  tracked.set(windowId, { kind, busy: false, hold: false, focused: false,
+    everFocused: false, openedAt: Date.now(), port: null, timer: null,
+    reported: false });
 }
 chrome.windows.onFocusChanged.addListener(windowId => {
   for (const [id, entry] of tracked) {
     entry.focused = id === windowId;
-    if (entry.focused) clearTimeout(entry.timer);
+    if (entry.focused) { entry.everFocused = true; clearTimeout(entry.timer); }
     else maybeCloseWindow(id);
   }
 });
@@ -91,7 +100,8 @@ chrome.runtime.onConnect.addListener(port => {
       const current = await chrome.windows.get(windowId).catch(() => null);
       if (!current) return;
       tracked.set(windowId, { kind, busy: false, hold: false,
-        focused: !!current.focused, openedAt: Date.now() - FOCUS_GRACE_MS,
+        focused: !!current.focused, everFocused: !!current.focused,
+        openedAt: Date.now() - FOCUS_GRACE_MS,
         port: null, timer: null, reported: true });
     }
     const entry = tracked.get(windowId);
@@ -100,8 +110,12 @@ chrome.runtime.onConnect.addListener(port => {
       // assumed focus, in case focus already moved before tracking.
       entry.reported = true;
       const current = await chrome.windows.get(windowId).catch(() => null);
-      if (current) entry.focused = !!current.focused;
+      if (current?.focused) { entry.focused = true; entry.everFocused = true; }
     }
+    // The window's own focus report is only trusted as a positive
+    // signal: document.hasFocus() proved unreliable in this environment,
+    // so a false report never marks a focused window as unfocused.
+    if (data.focused) { entry.focused = true; entry.everFocused = true; }
     entry.kind = kind;
     entry.port = port;
     entry.busy = !!data.busy;
@@ -194,26 +208,49 @@ async function openMenu(tab, mode, frameId, noticeId) {
       tracked.delete(id);
       chrome.windows.remove(id).catch(() => {});
     }
-  const created = await chrome.windows.create({
+  const options = {
     url:popupUrl + "?tab=" + tab.id +
       (mode ? "&" + mode + "=1" : "") +
       (Number.isInteger(frameId) && frameId >= 0 ? "&frame=" + frameId : "") +
       (noticeId ? "&notice=" + noticeId : ""),
     type:"popup", width:420, height:350, focused:true
-  }).catch(() => null);
+  };
+  // A failed create must not turn a fallback notice into silence:
+  // retry once before giving up.
+  const created = await chrome.windows.create(options).catch(() => null) ||
+    await chrome.windows.create(options).catch(() => null);
   trackWindow(created?.id, "popup");
+  if (Number.isInteger(created?.id))
+    chrome.windows.update(created.id, { focused:true }).catch(() => {});
 }
 
 // One direct fill/save per tab at a time: a repeated right-click while
 // the app dialog is already open must not queue a second request.
 const directRunning = new Set();
 async function directAction(action, tab, frameId) {
-  if (!Number.isInteger(tab?.id) || directRunning.has(tab.id)) return;
+  if (!Number.isInteger(tab?.id)) return;
+  if (directRunning.has(tab.id)) {
+    // A second right-click while the app dialog is already open used to
+    // return silently, which reads as "nothing happened" (the 1.2.9
+    // save report). Explain instead of swallowing the click.
+    const id = crypto.randomUUID();
+    notices.set(id, { expires: Date.now() + 60000,
+      timer: setTimeout(() => forgetNotice(id), 60000),
+      payload: { action, outcome: "busy" } });
+    await openMenu(tab, "menu", frameId, id);
+    return;
+  }
   directRunning.add(tab.id);
   try {
-    const result = action === "fill"
-      ? await ArgoVaultActions.fill(tab, frameId)
-      : await ArgoVaultActions.save(tab, frameId);
+    // Watchdog beyond the native-request timeouts, so a hung inspection
+    // or injection still ends in a fallback popup, never in silence,
+    // and the per-tab lock is always released.
+    const run = action === "fill"
+      ? ArgoVaultActions.fill(tab, frameId)
+      : ArgoVaultActions.save(tab, frameId);
+    const result = await Promise.race([run, new Promise(resolve =>
+      setTimeout(() => resolve({ outcome: "error" }),
+        action === "fill" ? 115000 : 45000))]);
     if (result.outcome === "filled" || result.outcome === "saved") return;
     const id = crypto.randomUUID();
     notices.set(id, { expires: Date.now() + 60000,

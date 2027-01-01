@@ -198,6 +198,11 @@ const checkBlur = autoCloseOnBlur(() => ({ busy: blurGuard.busy > 0, hold: blurG
         "Save and fill are not enabled for this site, so nothing was filled. Enable this site first, then fill from ArgoVault.");
       return;
     }
+    if (result.outcome === "busy") {
+      status.textContent = msg("上一個 ArgoVault 請求仍在進行，請先在 App 完成或取消它，再重試。",
+        "A previous ArgoVault request is still in progress. Finish or cancel it in the app first, then retry.");
+      return;
+    }
     if (result.outcome === "cancelled") {
       status.textContent = msg("未填入。請求可能已取消、逾時，或 ArgoVault 尚未連接。",
         "Nothing was filled. The request may have been cancelled or timed out, or ArgoVault may not be connected.");
@@ -277,6 +282,11 @@ const checkBlur = autoCloseOnBlur(() => ({ busy: blurGuard.busy > 0, hold: blurG
     }
     if (result.outcome === "tooLarge") {
       status.textContent = msg("無法儲存此表單內容。", "This form cannot be saved.");
+      return;
+    }
+    if (result.outcome === "busy") {
+      status.textContent = msg("上一個 ArgoVault 請求仍在進行，請先在 App 完成或取消它，再重試儲存。",
+        "A previous ArgoVault request is still in progress. Finish or cancel it in the app first, then retry saving.");
       return;
     }
     if (result.outcome === "appError") {

@@ -90,8 +90,29 @@ pub(crate) fn focus(app: &AppHandle) {
     let _ = app.show();
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
+        // GNOME Wayland focus-stealing prevention can leave a visible
+        // but unfocused window behind the browser when an extension
+        // request summons it without a popup window in between (the
+        // 1.2.9 right-click fill/save field failure: the dialog opened
+        // in a window the user never saw). Remapping the window raises
+        // it, and the attention request marks it urgent if focus is
+        // still refused. A window the user is already using is left
+        // untouched.
+        #[cfg(target_os = "linux")]
+        if window.is_visible().unwrap_or(false)
+            && !window.is_focused().unwrap_or(false)
+            && !window.is_minimized().unwrap_or(false)
+        {
+            let _ = window.hide();
+        }
         let _ = window.show();
         let _ = window.set_focus();
+        #[cfg(target_os = "linux")]
+        if !window.is_focused().unwrap_or(false) {
+            let _ = window.request_user_attention(Some(
+                tauri::UserAttentionType::Critical,
+            ));
+        }
     }
 }
 
