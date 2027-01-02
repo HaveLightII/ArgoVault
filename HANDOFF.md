@@ -198,8 +198,8 @@ adb install --no-incremental -r src-tauri/gen/android/app/build/outputs/apk/univ
 - `.github/workflows/release.yml`：推送版本號標籤（無 `v` 前綴）觸發，先 `check-versions` 比對標籤，建置三平台桌面安裝檔，`publish` 上傳到已存在的 Release 並核對 SHA-256；不會自動建立 Release，推送標籤後隨即 `gh release create`。CI secret 未設定時不 attach adhoc dmg、保留既有同名資產（Ubuntu 建置 deb、維護者固定簽章 dmg 先行上傳，CI 補 Windows EXE／MSI）。
 - 發行前改版號：`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`package.json` 與兩個 lock 檔，執行 `node scripts/check-versions.mjs <版本>`；Android 版本碼由 Tauri 依版號產生（0.7.6 為 7006）；同步 README 下載說明，新增 Fastlane 兩語系 `changelogs/<版本碼>.txt`，F-Droid metadata 更新至發行版。擴充功能版號獨立 patch 增版。
 - 發行 APK 前 `apksigner verify --print-certs` 確認憑證與前版相同（`1e08a903…187b5953`）；Release 正文寫版本碼與附件 SHA-256；發行後下載五資產核對大小與雜湊、內部版號。標籤附註訊息 `ArgoVault <版本>`，Release 標題同。
-- `README.pdf` 不納入版控：發行時以 `mdtopdf README.md`（`~/.local/bin/mdtopdf`，pandoc 加 xelatex；徽章 SVG 需 `rsvg-convert`）重新產生附 Release。0.7.6 未更新 README.pdf。
-- 絕不納入金鑰（`*.jks`、`*.keystore`、`keystore.properties`）、`*.apk`、`*.dmg`、`README.pdf`、`node_modules`、`src-tauri/target`、vault 資料（`*.bin`、`*.sha256`、`*.bak`、`*.tmp`）；規則在 `.gitignore`。`src-tauri/gen/android`、`src-tauri/icons`、`app-icon.png`、兩個 lock 檔納入版控。
+- `README.pdf` 納入版控：每次改完 `README.md`，須以 `mdtopdf README.md`（`~/.local/bin/mdtopdf`，pandoc 加 xelatex；徽章 SVG 需 `rsvg-convert`）重新產生 `README.pdf` 並一併 commit，發行時附 Release。2027-01-01 已依精簡後 README 更新並納入版控（9 頁，283,230 bytes，SHA-256 `d4b79d19c4fde291c796b322529450dd8faa9a5c9b6ae8b1de827f3077960aeb`）。
+- 絕不納入金鑰（`*.jks`、`*.keystore`、`keystore.properties`）、`*.apk`、`*.dmg`、`node_modules`、`src-tauri/target`、vault 資料（`*.bin`、`*.sha256`、`*.bak`、`*.tmp`）；規則在 `.gitignore`。`src-tauri/gen/android`、`src-tauri/icons`、`app-icon.png`、兩個 lock 檔納入版控。
 
 ## 8. 驗證狀態
 
